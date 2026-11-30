@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import ctypes
+import sys
+from ctypes import wintypes
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class WindowInfo:
+    hwnd: int
+    title: str
+    left: int
+    top: int
+    width: int
+    height: int
+
+
+# Win32 extended window style flags for click-through, non-activating topmost overlay
+GWL_EXSTYLE = -20
+WS_EX_LAYERED = 0x00080000
+WS_EX_TRANSPARENT = 0x00000020
+WS_EX_TOPMOST = 0x00000008
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_NOACTIVATE = 0x08000000
+
+
+def get_foreground_window() -> WindowInfo | None:
+    """Return metadata for the currently active foreground window on Windows."""
+    if sys.platform != "win32":
+        return None
+    user32 = ctypes.windll.user32
+    hwnd = int(user32.GetForegroundWindow())
+    if not hwnd:
+        return None
+
+    length = int(user32.GetWindowTextLengthW(hwnd))
+    buf = ctypes.create_unicode_buffer(length + 1)
+    user32.GetWindowTextW(hwnd, buf, length + 1)
+
+    rect = wintypes.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(rect))
+    return WindowInfo(
+        hwnd=hwnd,
+        title=buf.value,
+        left=rect.left,
+        top=rect.top,
+        width=max(0, rect.right - rect.left),
+        height=max(0, rect.bottom - rect.top),
+    )
+
+
+def is_diablo_foreground(title_match: str = "Diablo IV") -> bool:
+    """Return True if Diablo IV is the active foreground window."""
+    info = get_foreground_window()
+    if info is None:
+        return False
+    return title_match.lower() in info.title.lower()
+
+
+def get_cursor_pos() -> tuple[int, int] | None:
+    """Return current desktop cursor coordinates (x, y) on Windows."""
+    if sys.platform != "win32":
+        return None
+    pt = wintypes.POINT()
+    if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+        return (int(pt.x), int(pt.y))
+    return None
+
+
+def apply_clickthrough_overlay_flags(hwnd: int) -> None:
+    """Apply Win32 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW."""
+    if sys.platform != "win32" or not hwnd:
+        return
+    user32 = ctypes.windll.user32
+    get_long = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+    set_long = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+    style = int(get_long(hwnd, GWL_EXSTYLE))
+    new_style = (
+        style
+        | WS_EX_LAYERED
+        | WS_EX_TRANSPARENT
+        | WS_EX_TOPMOST
+        | WS_EX_TOOLWINDOW
+        | WS_EX_NOACTIVATE
+    )
+    set_long(hwnd, GWL_EXSTYLE, new_style)

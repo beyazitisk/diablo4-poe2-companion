@@ -1,0 +1,220 @@
+{
+  "notes": "Ground truth for 13 unique images in test-images/ (item-01 (2).jpg is an exact MD5 duplicate of item-01 (1).jpg). item-01 (2).png and item-01 (4).png are full-screen negative samples with no tooltip.",
+  "duplicates": {
+    "item-01 (2).jpg": "item-01 (1).jpg"
+  },
+  "negative_fullscreen": [
+    "item-01 (2).png",
+    "item-01 (4).png"
+  ],
+  "items": [
+    {
+      "file": "item-01 (1).png",
+      "kind": "cropped",
+      "era": "modern",
+      "name": "FIST STAR",
+      "type": "Rare Gloves",
+      "item_power": "850",
+      "stats": ["638 Armor (-6.8% Toughness)"],
+      "affixes": [
+        "+141 Strength",
+        "+14.0% Barrier Generation",
+        "+2,130 Fire Resistance"
+      ],
+      "aspect": null,
+      "sockets": []
+    },
+    {
+      "file": "item-01 (8).png",
+      "kind": "cropped",
+      "era": "modern",
+      "name": "KEEN STRIDER'S HANDWRAPS OF CARNAGE",
+      "type": "Magic Gloves",
+      "item_power": "850",
+      "stats": ["638 Armor (-12.4% Toughness)"],
+      "affixes": [
+        "+245 Life On Hit",
+        "+7.1% Attack Speed"
+      ],
+      "aspect": null,
+      "sockets": []
+    },
+    {
+      "file": "item-01 (9).png",
+      "kind": "cropped",
+      "era": "modern",
+      "name": "BLOOD CLASP",
+      "type": "Rare Gloves",
+      "item_power": "850",
+      "stats": ["638 Armor (-12.4% Toughness)"],
+      "affixes": [
+        "+130 Strength",
+        "+220 Life Regeneration",
+        "5.8% Resource Cost Reduction"
+      ],
+      "aspect": null,
+      "sockets": []
+    },
+    {
+      "file": "item-01 (10).png",
+      "kind": "cropped",
+      "era": "modern",
+      "name": "FLAWLESS DIAMOND (2)",
+      "type": "Gem",
+      "item_power": null,
+      "stats": [],
+      "affixes": [
+        "Weapon: x16% All Damage Multiplier",
+        "Armor: +13 All Stats",
+        "Jewelry: +125 Resistance to All Elements"
+      ],
+      "aspect": null,
+      "sockets": []
+    },
+    {
+      "file": "item-01 (11).png",
+      "kind": "cropped",
+      "era": "modern",
+      "name": "SERPENT'S BITE OF LIMITLESS RAGE",
+      "type": "Legendary Sword (Slashing)",
+      "item_power": "850",
+      "stats": [
+        "1,544 Damage Per Second",
+        "[1,148 - 1,660] Damage per Hit",
+        "1.10 Attacks per Second (Fast)"
+      ],
+      "affixes": [
+        "+125 Weapon Damage",
+        "+130 Strength",
+        "+1,560 Maximum Life",
+        "x8% All Damage Multiplier"
+      ],
+      "aspect": "Imprinted: Each point of Fury you generate increases your damage by 0.17%, up to 350 Fury. This bonus is lost after 4 seconds.",
+      "sockets": []
+    },
+    {
+      "file": "item-01 (12).png",
+      "kind": "cropped",
+      "era": "modern",
+      "name": "VIGOROUS STUDDED AXE",
+      "type": "Magic Axe (Slashing)",
+      "item_power": "850",
+      "stats": [
+        "1,406 Damage Per Second (-88)",
+        "[1,023 - 1,535] Damage per Hit",
+        "1.10 Attacks per Second (Fast)"
+      ],
+      "affixes": [
+        "+1,701 Maximum Life"
+      ],
+      "aspect": null,
+      "sockets": []
+    },
+    {
+      "file": "item-01 (13).png",
+      "kind": "cropped",
+      "era": "modern",
+      "name": "THE FURNACE",
+      "type": "Unique Two-Handed Mace (Bludgeoning)",
+      "item_power": "850",
+      "stats": [
+        "3,591 Damage Per Second",
+        "[3,366 - 4,616] Damage per Hit",
+        "0.90 Attacks per Second (Slow)"
+      ],
+      "affixes": [
+        "+238 Weapon Damage",
+        "+348 Strength",
+        "x20% All Damage Multiplier",
+        "Lucky Hit: Up to a 40% Chance to Deal +3,000 Fire Damage"
+      ],
+      "aspect": "You deal 155% more damage to Elites.",
+      "sockets": [
+        "x22% Physical Damage Multiplier",
+        "x20% Physical Damage Multiplier"
+      ]
+    },
+    {
+      "file": "item-01 (1).jpg",
+      "kind": "cropped",
+      "era": "legacy",
+      "name": "SHOCKWAVE SERRATED CLEAVER",
+      "type": "Sacred Legendary Two-Handed Axe",
+      "item_power": "710+20",
+      "stats": [
+        "1,745 Damage Per Second (-616)",
+        "[1,551 - 2,327] Damage per Hit",
+        "0.90 Attacks per Second (Slow Weapon)",
+        "+78.4% Damage to Healthy Enemies [78.4]%"
+      ],
+      "affixes": [
+        "+63.0% Damage to Close Enemies [46.2 - 65.8]%",
+        "+57.4% Critical Strike Damage with Earth Skills [39.2 - 58.8]%",
+        "+100.8% Overpower Damage [58.8 - 117.6]%"
+      ],
+      "aspect": "Imprinted: Pulverize creates a shockwave that travels forward, dealing 120% [120 - 200]% of its damage to targets in the path. (Druid Only)",
+      "sockets": []
+    },
+    {
+      "file": "item-01 (3).png",
+      "kind": "fullscreen",
+      "era": "modern",
+      "name": "TUSKHELM OF JORITZ THE MIGHTY",
+      "type": "Unique Helm",
+      "item_power": "850",
+      "stats": ["1,300 Armor"],
+      "affixes": [
+        "+89 Strength",
+        "+1,112 Maximum Life",
+        "+6.2% Lucky Hit Chance",
+        "+2,105 Poison Resistance"
+      ],
+      "aspect": "When you gain Berserking while already Berserk, you become more enraged granting 41% increased damage, 6 Fury per second, and 10% Cooldown Reduction.",
+      "sockets": [
+        "+60 Strength",
+        "+60 Strength"
+      ]
+    },
+    {
+      "file": "item-01 (5).png",
+      "kind": "fullscreen",
+      "era": "modern",
+      "name": "JUGGERNAUT'S ARCHON FAULDS",
+      "type": "Legendary Pants",
+      "item_power": "850",
+      "stats": ["1,753 Armor"],
+      "affixes": [
+        "+101 Strength",
+        "+1,257 Maximum Life",
+        "+1 Potion Capacity",
+        "+2,422 Poison Resistance"
+      ],
+      "aspect": "Imprinted: You gain 121% Total Armor, but your Evade has 100% increased Cooldown.",
+      "sockets": [
+        "+40 Strength",
+        "+40 Strength"
+      ]
+    },
+    {
+      "file": "item-01 (6).png",
+      "kind": "fullscreen",
+      "era": "modern",
+      "name": "HEAVY HITTING ROOTFIST",
+      "type": "Legendary Mace (Bludgeoning)",
+      "item_power": "850",
+      "stats": [
+        "1,494 Damage Per Second",
+        "[1,103 - 1,615] Damage per Hit",
+        "1.10 Attacks per Second (Fast)"
+      ],
+      "affixes": [
+        "+80 Weapon Damage",
+        "+143 Strength",
+        "+483 Life On Hit",
+        "x9% Fire Damage Multiplier"
+      ],
+      "aspect": "Imprinted: Your skills that create Iron Shrapnel, Earthquakes, or Dust Devils deal 41.0% increased damage.",
+      "sockets": []
+    }
+  ]
+}

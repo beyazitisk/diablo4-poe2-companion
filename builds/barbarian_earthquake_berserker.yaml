@@ -1,0 +1,115 @@
+schema_version: "1.0"
+id: barbarian_earthquake_berserker
+name: Earthquake Berserker Barbarian
+class: Barbarian
+description: >
+  Berserking + Earthquake / Dust Devils Barbarian focusing on Strength,
+  Maximum Life, Weapon Damage, All/Fire Damage Multipliers, and Attack Speed.
+min_item_power: 750
+
+slots:
+  helm:
+    min_rarity: legendary
+    min_matches_keep: 3
+    preferred_uniques:
+      - name: Tuskhelm of Joritz the Mighty
+        min_aspect_value: 35
+        notes: BiS helm for Berserking uptime, Fury/sec, and Cooldown Reduction.
+    affixes:
+      - { key: strength, priority: core }
+      - { key: maximum_life, priority: core }
+      - { key: cooldown_reduction, priority: core }
+      - { key: lucky_hit_chance, priority: useful }
+      - { key: armor, priority: useful }
+
+  chest:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+      - { key: strength, priority: core }
+      - { key: maximum_life, priority: core }
+      - { key: resistance_to_all_elements, priority: high }
+      - { key: armor, priority: useful }
+
+  gloves:
+    min_rarity: rare
+    min_matches_keep: 2
+    affixes:
+      - { key: strength, priority: core }
+      - { key: attack_speed, priority: core }
+      - { key: critical_strike_chance, priority: core }
+      - { key: resource_cost_reduction, priority: high }
+      - { key: lucky_hit_chance, priority: useful }
+
+  pants:
+    min_rarity: rare
+    min_matches_keep: 2
+    preferred_aspects:
+      - name: Juggernaut's Aspect
+        match_phrases: ["Total Armor", "Evade", "Cooldown"]
+    affixes:
+      - { key: strength, priority: core }
+      - { key: maximum_life, priority: core }
+      - { key: armor, priority: high }
+      - { key: dodge_chance, priority: useful }
+      - { key: resistance_to_all_elements, priority: useful }
+
+  boots:
+    min_rarity: rare
+    min_matches_keep: 2
+    affixes:
+      - { key: movement_speed, priority: core }
+      - { key: strength, priority: core }
+      - { key: maximum_life, priority: high }
+      - { key: armor, priority: useful }
+
+  one_handed_weapon:
+    min_rarity: rare
+    min_matches_keep: 3
+    preferred_aspects:
+      - name: Aspect of Limitless Rage
+        match_phrases: ["point of Fury", "increases your damage"]
+      - name: Executioner's / Earthquake Aspect
+        match_phrases: ["Earthquakes", "Dust Devils", "increased damage"]
+    affixes:
+      - { key: strength, priority: core }
+      - { key: weapon_damage, priority: core }
+      - { key: maximum_life, priority: high }
+      - { key: all_damage_multiplier, priority: high }
+      - { key: fire_damage_multiplier, priority: high }
+      - { key: critical_strike_damage, priority: useful }
+      - { key: vulnerable_damage, priority: useful }
+
+  two_handed_weapon:
+    min_rarity: legendary
+    min_matches_keep: 3
+    preferred_uniques:
+      - name: The Furnace
+        min_aspect_value: 140
+        notes: Strong elite-burst 2H Mace with high Strength and All Damage Multiplier.
+    affixes:
+      - { key: strength, priority: core }
+      - { key: weapon_damage, priority: core }
+      - { key: maximum_life, priority: high }
+      - { key: all_damage_multiplier, priority: high }
+      - { key: critical_strike_damage, priority: high }
+      - { key: vulnerable_damage, priority: useful }
+
+  amulet:
+    min_rarity: rare
+    min_matches_keep: 2
+    affixes:
+      - { key: cooldown_reduction, priority: core }
+      - { key: strength, priority: core }
+      - { key: critical_strike_chance, priority: high }
+      - { key: movement_speed, priority: useful }
+
+  ring:
+    min_rarity: rare
+    min_matches_keep: 2
+    affixes:
+      - { key: strength, priority: core }
+      - { key: critical_strike_chance, priority: core }
+      - { key: attack_speed, priority: high }
+      - { key: maximum_life, priority: high }
+      - { key: vulnerable_damage, priority: useful }

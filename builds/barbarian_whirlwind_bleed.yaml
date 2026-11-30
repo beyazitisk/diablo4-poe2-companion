@@ -1,0 +1,60 @@
+schema_version: "1.0"
+id: barbarian_whirlwind_bleed
+name: Whirlwind Bleed Barbarian
+class: Barbarian
+description: >
+  Speed-farming Whirlwind Bleed Barbarian prioritizing Critical Strike Chance,
+  Critical Strike Damage, Vulnerable Damage, Movement Speed, and Fury sustain.
+min_item_power: 800
+
+slots:
+  helm:
+    min_rarity: legendary
+    min_matches_keep: 3
+    preferred_uniques:
+      - name: Harlequin Crest
+        notes: Target Mythic Unique helm for +4 All Skills and Cooldown Reduction.
+    affixes:
+      - { key: cooldown_reduction, priority: core }
+      - { key: maximum_life, priority: core }
+      - { key: maximum_fury, priority: high }
+      - { key: strength, priority: useful }
+
+  gloves:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+      - { key: critical_strike_chance, priority: core }
+      - { key: attack_speed, priority: core }
+      - { key: critical_strike_damage, priority: high }
+      - { key: strength, priority: high }
+
+  pants:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+      - { key: strength, priority: core }
+      - { key: maximum_life, priority: core }
+      - { key: armor, priority: core }
+      - { key: resistance_to_all_elements, priority: high }
+
+  one_handed_weapon:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+      - { key: strength, priority: core }
+      - { key: critical_strike_damage, priority: core }
+      - { key: vulnerable_damage, priority: core }
+      - { key: maximum_life, priority: high }
+
+  two_handed_weapon:
+    min_rarity: legendary
+    min_matches_keep: 3
+    preferred_uniques:
+      - name: The Grandfather
+        notes: Target Mythic 2H Sword for massive Critical Strike Damage multiplier.
+    affixes:
+      - { key: strength, priority: core }
+      - { key: critical_strike_damage, priority: core }
+      - { key: vulnerable_damage, priority: core }
+      - { key: maximum_life, priority: high }

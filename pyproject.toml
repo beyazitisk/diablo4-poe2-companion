@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "d4companion"
+version = "0.1.0"
+description = "Lightweight Diablo IV build companion: tooltip detection, OCR, item parsing, build evaluation, and in-game overlay."
+readme = "PROJECT.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26",
+    "opencv-python-headless>=4.9",
+    "rapidfuzz>=3.6",
+    "PyYAML>=6.0",
+    "mss>=9.0",
+    "PySide6-Essentials>=6.7",
+    "winrt-runtime>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Foundation>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Foundation.Collections>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Globalization>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Graphics.Imaging>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Media.Ocr>=2.0; sys_platform == 'win32'",
+    "winrt-Windows.Storage.Streams>=2.0; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+onnx = [
+    "rapidocr-onnxruntime>=1.3",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+d4companion = "d4companion.cli:main"
+d4companion-overlay = "d4companion.overlay.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

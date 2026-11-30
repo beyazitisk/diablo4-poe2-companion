@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+.venv-bench/
+.venv-paddle/
+venv/
+
+# Local private screenshots & generated debug/benchmark outputs
+test-images/
+test-results/
+debug-captures/
+benchmark/
+*.debug.png
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
