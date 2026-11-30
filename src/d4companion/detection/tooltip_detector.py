@@ -291,9 +291,12 @@ def _detect_fullscreen_candidates(
         py2 = min(h, y2 + pad)
         crop = img[py1:py2, px1:px2].copy()
         rarity = _classify_rarity_from_header(crop)
-        # Heuristic: EQUIPPED banner has a light-grey top band at the very top of the tooltip
+        # Heuristic: EQUIPPED banner is a light-grey LOW-SATURATION metallic bar (rejects bright grass/scenery)
         top_band = crop[: min(crop.shape[0], int(round(42 * scale))), :]
-        is_equipped = bool(top_band.size > 0 and float(top_band.mean()) > 55.0)
+        is_equipped = False
+        if top_band.size > 0:
+            tb_hsv = cv2.cvtColor(top_band, cv2.COLOR_BGR2HSV)
+            is_equipped = bool(float(top_band.mean()) > 65.0 and float(tb_hsv[:, :, 1].mean()) < 28.0)
         results.append(
             DetectedTooltip(
                 box=TooltipBox(px1, py1, px2, py2),

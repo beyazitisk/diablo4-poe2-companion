@@ -1,0 +1,204 @@
+# Curated Diablo IV Drop Source & Farming Guide (Beginner-Friendly)
+# Used to show players where to farm missing Target Uniques, Mythics, and Aspects.
+
+uniques:
+  "Tuskhelm of Joritz the Mighty":
+    source: "Echo of Duriel / Echo of Andariel (Lair Boss)"
+    category: "boss_unique"
+  "The Furnace":
+    source: "World Drops / Lair Bosses / Obols (Gamble 2H Maces)"
+    category: "world_unique"
+  "Harlequin Crest":
+    source: "Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft: 2 Resplendent Sparks + Runes)"
+    category: "mythic"
+  "The Grandfather":
+    source: "Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft: 2 Resplendent Sparks + Runes)"
+    category: "mythic"
+  "Ring of Starless Skies":
+    source: "Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft: 2 Resplendent Sparks + Runes)"
+    category: "mythic"
+  "Tyrael's Might":
+    source: "Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft: 2 Resplendent Sparks + Runes)"
+    category: "mythic"
+  "Shroud of False Death":
+    source: "Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft: 2 Resplendent Sparks + Runes)"
+    category: "mythic"
+  "Heir of Perdition":
+    source: "Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft: 2 Resplendent Sparks + Runes)"
+    category: "mythic"
+  "Doombringer":
+    source: "Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft: 2 Resplendent Sparks + Runes)"
+    category: "mythic"
+  "Andariel's Visage":
+    source: "Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft: 2 Resplendent Sparks + Runes)"
+    category: "mythic"
+  "Melted Heart of Selig":
+    source: "Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft: 2 Resplendent Sparks + Runes)"
+    category: "mythic"
+  "Ramaladni's Magnum Opus":
+    source: "Grigoire (Living Steel — Helltide) / Lord Zir (Exquisite Blood)"
+    category: "boss_unique"
+  "Arreat's Bearing":
+    source: "Echo of Varshan (Malignant Hearts — Tree of Whispers)"
+    category: "boss_unique"
+  "Tibault's Will":
+    source: "Echo of Duriel / Echo of Andariel (Lair Boss)"
+    category: "boss_unique"
+  "Yen's Blessing":
+    source: "Lord Zir (Exquisite Blood — Blood Maiden / World Bosses)"
+    category: "boss_unique"
+  "Twin Strikes":
+    source: "The Beast in the Ice (Distilled Fear — Nightmare Dungeons)"
+    category: "boss_unique"
+  "Rage of Harrogath":
+    source: "Lord Zir (Exquisite Blood — Blood Maiden / World Bosses)"
+    category: "boss_unique"
+  "Ugly Bastard Helm":
+    source: "The Beast in the Ice / Echo of Varshan (Lair Boss)"
+    category: "boss_unique"
+  "Mantle of Mountain's Fury":
+    source: "The Beast in the Ice (Distilled Fear — Nightmare Dungeons)"
+    category: "boss_unique"
+  "Fists of Fate":
+    source: "The Beast in the Ice (Distilled Fear — Nightmare Dungeons)"
+    category: "boss_unique"
+  "Crown of Lucion":
+    source: "Grigoire (Living Steel — Helltide) / Infernal Hordes"
+    category: "boss_unique"
+  "Locran's Talisman":
+    source: "Infernal Hordes / Echo of Varshan"
+    category: "boss_unique"
+  "Banished Lord's Talisman":
+    source: "Echo of Duriel / Echo of Andariel (Lair Boss)"
+    category: "boss_unique"
+  "Ring of Red Furor":
+    source: "Echo of Varshan (Malignant Hearts — Tree of Whispers)"
+    category: "boss_unique"
+  "Battle Trance":
+    source: "Grigoire (Living Steel — Helltide)"
+    category: "boss_unique"
+  "Gohr's Devastating Grips":
+    source: "Echo of Varshan (Malignant Hearts — Tree of Whispers)"
+    category: "boss_unique"
+  "100,000 Steps":
+    source: "Echo of Varshan (Malignant Hearts — Tree of Whispers)"
+    category: "boss_unique"
+  "Ancients' Oath":
+    source: "Grigoire (Living Steel — Helltide)"
+    category: "boss_unique"
+  "Fields of Crimson":
+    source: "Echo of Varshan (Malignant Hearts — Tree of Whispers)"
+    category: "boss_unique"
+  "Hellhammer":
+    source: "The Beast in the Ice (Distilled Fear — Nightmare Dungeons)"
+    category: "boss_unique"
+  "Overkill":
+    source: "Lord Zir (Exquisite Blood — Blood Maiden / World Bosses)"
+    category: "boss_unique"
+  "Razorplate":
+    source: "Lord Zir (Exquisite Blood — Blood Maiden / World Bosses)"
+    category: "boss_unique"
+  "Paingorger's Gauntlets":
+    source: "The Beast in the Ice (Distilled Fear — Nightmare Dungeons)"
+    category: "boss_unique"
+  "Flickerstep":
+    source: "Echo of Duriel / Echo of Andariel (Lair Boss)"
+    category: "boss_unique"
+  "Godslayer Crown":
+    source: "Echo of Duriel / Echo of Andariel (Lair Boss)"
+    category: "boss_unique"
+  "X'Fal's Corroded Signet":
+    source: "Echo of Duriel / Echo of Andariel (Lair Boss)"
+    category: "boss_unique"
+  "Temerity":
+    source: "Lord Zir (Exquisite Blood — Blood Maiden / World Bosses)"
+    category: "boss_unique"
+  "Rakanoth's Wake":
+    source: "Infernal Hordes / Lord Zir"
+    category: "boss_unique"
+  "Tassets of the Dawning Sky":
+    source: "Echo of Duriel / Echo of Andariel (Lair Boss)"
+    category: "boss_unique"
+  "Soulbrand":
+    source: "Echo of Duriel / Echo of Andariel (Lair Boss)"
+    category: "boss_unique"
+
+aspects:
+  "Juggernaut's Aspect":
+    source: "World Drop / Obols (Gamble Pants — Defensive pool)"
+  "Aspect of Limitless Rage":
+    source: "World Drop / Obols (Gamble 1H Weapons or Gloves — Offensive pool)"
+  "Executioner's / Earthquake Aspect":
+    source: "World Drop / Helltide Chests / Obols (Gamble 1H Weapons or Gloves)"
+  "Executioner's Aspect":
+    source: "World Drop / Obols (Gamble 1H Weapons or Gloves — Offensive pool)"
+  "Aspect of Earthquakes":
+    source: "World Drop / Obols (Gamble 1H Weapons or Gloves — Offensive pool)"
+  "Aspect of Fierce Winds":
+    source: "World Drop / Obols (Gamble 1H Weapons or Gloves — Offensive pool)"
+  "Dust Devil's Aspect":
+    source: "World Drop / Obols (Gamble 1H Weapons or Gloves — Offensive pool)"
+  "Aspect of Berserk Ripping":
+    source: "Dungeon: Mournfield (Dry Steppes) — unlocks in Codex"
+  "Aspect of Disobedience":
+    source: "Dungeon: Halls of the Damned (Kehjistan) — unlocks in Codex"
+  "Aspect of Might":
+    source: "Dungeon: Dark Ravine (Dry Steppes) — unlocks in Codex"
+  "Edgemaster's Aspect":
+    source: "Dungeon: Oldstones (Scosglen) — unlocks in Codex"
+  "Aspect of the Expectant":
+    source: "Dungeon: Underroot (Scosglen) — unlocks in Codex"
+  "Ghostwalker Aspect":
+    source: "Dungeon: Broken Bulwark (Scosglen) — unlocks in Codex"
+  "Bold Chieftain's Aspect":
+    source: "World Drop / Obols (Gamble Rings — Resource pool)"
+  "Aspect of Echoing Fury":
+    source: "Dungeon: Sirocco Caverns (Kehjistan) — unlocks in Codex"
+  "Aspect of Ancestral Force":
+    source: "Dungeon: Sunken Ruins (Scosglen) — unlocks in Codex"
+  "Aspect of Inner Calm":
+    source: "Dungeon: Raethwind Wilds (Scosglen) — unlocks in Codex"
+  "Aspect of Retribution":
+    source: "Dungeon: Abandoned Mineworks (Kehjistan) — unlocks in Codex"
+  "Rapid Aspect":
+    source: "Dungeon: Buried Halls (Dry Steppes) — unlocks in Codex"
+  "Accelerating Aspect":
+    source: "World Drop / Obols (Gamble Gloves or 1H Weapons — Offensive pool)"
+  "Aspect of Giant Strides":
+    source: "World Drop / Obols (Gamble Rings — Resource pool)"
+  "Relentless Berserker's Aspect":
+    source: "Dungeon: Hakan's Refuge (Kehjistan) — unlocks in Codex"
+  "Aspect of Unrelenting Fury":
+    source: "Dungeon: Hallowed Ossuary (Fractured Peaks) — unlocks in Codex"
+  "Iron Blood Aspect":
+    source: "Dungeon: Forgotten Ruins (Kehjistan) — unlocks in Codex"
+  "Aspect of Dire Whirlwind":
+    source: "Dungeon: Garan Hold (Scosglen) — unlocks in Codex"
+  "Aspect of Grasping Whirlwind":
+    source: "World Drop / Obols (Gamble Gloves or Amulets)"
+  "Conceited Aspect":
+    source: "World Drop / Obols (Gamble Gloves or 1H Weapons — Offensive pool)"
+  "Eluding Aspect":
+    source: "Dungeon: Caldera Gate (Fractured Peaks) — unlocks in Codex"
+  "Aspect of Elements":
+    source: "World Drop / Obols (Gamble Gloves or 1H Weapons — Offensive pool)"
+  "Aspect of Inner Calm":
+    source: "Dungeon: Raethwind Wilds (Scosglen) — unlocks in Codex"
+  "Vehement Brawler's Aspect":
+    source: "World Drop / Obols (Gamble Gloves or 1H Weapons — Offensive pool)"
+  "Aspect of Incendiary Fissures":
+    source: "World Drop / Obols (Gamble Gloves or 1H Weapons — Offensive pool)"
+  "Aspect of Bul-Kathos":
+    source: "World Drop / Obols (Gamble Pants or Chest — Defensive pool)"
+
+slot_obol_tips:
+  helm: "Purveyor of Curiosities (Obols: Helm) or Helltide Tortured Gift of Protection"
+  chest: "Purveyor of Curiosities (Obols: Chest) or Helltide Tortured Gift of Protection"
+  gloves: "Purveyor of Curiosities (Obols: Gloves — best odds for Offensive aspects)"
+  pants: "Purveyor of Curiosities (Obols: Pants — best odds for Defensive aspects)"
+  boots: "Purveyor of Curiosities (Obols: Boots — best odds for Mobility/Utility aspects)"
+  amulet: "Helltide Mystery/Jewelry Chests or Purveyor of Curiosities (Obols: Amulets)"
+  ring: "Purveyor of Curiosities (Obols: Rings — best odds for Resource aspects)"
+  one_handed_weapon: "Purveyor of Curiosities (Obols: 1H Weapons) or Helltide Weapon Chests"
+  two_handed_weapon: "Purveyor of Curiosities (Obols: 2H Weapons) or Helltide Heavy Weaponry Chests"
+  offhand: "Purveyor of Curiosities (Obols: Offhand — cheap Offensive aspect rolls)"

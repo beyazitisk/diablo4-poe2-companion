@@ -21,6 +21,7 @@ test-images/
 test-results/
 debug-captures/
 benchmark/
+character_gear.json
 *.debug.png
 
 # OS / IDE

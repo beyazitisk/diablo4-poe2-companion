@@ -1,0 +1,67 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller single-folder portable Windows build specification for Diablo IV Build Companion.
+
+Build from PowerShell inside the project venv:
+    .\.venv\Scripts\pip.exe install pyinstaller
+    .\.venv\Scripts\pyinstaller.exe --noconfirm d4companion.spec
+
+Output folder:
+    dist\D4BuildCompanion\D4BuildCompanion.exe
+"""
+
+from pathlib import Path
+
+ROOT = Path(SPECPATH)
+
+datas = [
+    (str(ROOT / "src" / "d4companion" / "data" / "drop_sources.yaml"), "d4companion/data"),
+    (str(ROOT / "builds"), "builds"),
+    (str(ROOT / "models"), "models"),
+]
+
+hiddenimports = [
+    "winrt.windows.foundation",
+    "winrt.windows.foundation.collections",
+    "winrt.windows.globalization",
+    "winrt.windows.graphics.imaging",
+    "winrt.windows.media.ocr",
+    "winrt.windows.storage.streams",
+]
+
+a = Analysis(
+    [str(ROOT / "src" / "d4companion" / "overlay" / "__main__.py")],
+    pathex=[str(ROOT / "src")],
+    binaries=[],
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    excludes=["paddlepaddle", "paddleocr", "tkinter", "matplotlib"],
+    noarchive=False,
+)
+
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="D4BuildCompanion",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=True,
+    console=False,  # Tray app — no console window popping up during gameplay
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=True,
+    upx_exclude=[],
+    name="D4BuildCompanion",
+)

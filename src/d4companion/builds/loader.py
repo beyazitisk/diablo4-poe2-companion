@@ -6,9 +6,24 @@ from typing import Any
 
 import yaml
 
-from .schema import AffixPriority, AspectTarget, BuildProfile, SlotRules, UniqueTarget
+from .schema import (
+    AffixPriority,
+    AspectTarget,
+    BuildProfile,
+    SlotRules,
+    StageConfig,
+    UniqueTarget,
+)
 
 _VALID_PRIORITIES = {"core", "high", "useful"}
+
+
+def _str_list(val: Any) -> list[str]:
+    if not val:
+        return []
+    if isinstance(val, str):
+        return [val.strip()] if val.strip() else []
+    return [str(x).strip() for x in val if str(x).strip()]
 
 
 def _parse_slot_rules(slot: str, raw: dict[str, Any]) -> SlotRules:
@@ -19,7 +34,9 @@ def _parse_slot_rules(slot: str, raw: dict[str, Any]) -> SlotRules:
         elif isinstance(entry, dict):
             prio = str(entry.get("priority", "high")).strip().lower()
             if prio not in _VALID_PRIORITIES:
-                raise ValueError(f"Invalid priority '{prio}' in slot '{slot}'. Expected one of {_VALID_PRIORITIES}.")
+                raise ValueError(
+                    f"Invalid priority '{prio}' in slot '{slot}'. Expected one of {_VALID_PRIORITIES}."
+                )
             affixes.append(
                 AffixPriority(
                     key=str(entry["key"]).strip().lower(),
@@ -41,6 +58,7 @@ def _parse_slot_rules(slot: str, raw: dict[str, Any]) -> SlotRules:
                     name=str(u["name"]).strip(),
                     min_aspect_value=float(u["min_aspect_value"]) if u.get("min_aspect_value") is not None else None,
                     notes=u.get("notes"),
+                    source=u.get("source"),
                 )
             )
 
@@ -55,6 +73,7 @@ def _parse_slot_rules(slot: str, raw: dict[str, Any]) -> SlotRules:
                     name=str(a["name"]).strip(),
                     match_phrases=phrases,
                     min_value=float(a["min_value"]) if a.get("min_value") is not None else None,
+                    source=a.get("source"),
                 )
             )
 
@@ -65,13 +84,41 @@ def _parse_slot_rules(slot: str, raw: dict[str, Any]) -> SlotRules:
         preferred_aspects=aspects,
         min_rarity=str(raw.get("min_rarity", "rare")).strip().lower(),
         min_matches_keep=int(raw.get("min_matches_keep", 2)),
+        min_ga=int(raw.get("min_ga", 0)),
         allow_enchant=bool(raw.get("allow_enchant", True)),
-        notes=raw.get("notes"),
+        recommended_tempers=_str_list(raw.get("recommended_tempers")),
+        recommended_gems=_str_list(raw.get("recommended_gems")),
+        masterwork_targets=_str_list(raw.get("masterwork_targets")),
+        notes=raw.get("notes") or raw.get("slot_notes"),
     )
 
 
-def load_build_profile(path: str | Path) -> BuildProfile:
-    """Load and validate a YAML or JSON build profile."""
+def _parse_stages(raw_stages: dict[str, Any]) -> dict[str, StageConfig]:
+    stages: dict[str, StageConfig] = {}
+    for stage_id, cfg in (raw_stages or {}).items():
+        if not isinstance(cfg, dict):
+            continue
+        key = str(stage_id).strip().lower()
+        stages[key] = StageConfig(
+            id=key,
+            label=str(cfg.get("label", key.title())).strip(),
+            description=str(cfg.get("description", "")).strip(),
+            min_item_power=int(cfg["min_item_power"]) if cfg.get("min_item_power") is not None else None,
+            min_rarity=str(cfg["min_rarity"]).strip().lower() if cfg.get("min_rarity") is not None else None,
+            min_matches_keep=int(cfg["min_matches_keep"]) if cfg.get("min_matches_keep") is not None else None,
+            min_ga=int(cfg["min_ga"]) if cfg.get("min_ga") is not None else None,
+            ignore_uniques=bool(cfg.get("ignore_uniques", False)),
+            slot_overrides={
+                str(k).strip().lower(): dict(v)
+                for k, v in (cfg.get("slot_overrides") or {}).items()
+                if isinstance(v, dict)
+            },
+        )
+    return stages
+
+
+def load_build_profile(path: str | Path, stage: str | None = None) -> BuildProfile:
+    """Load and validate a YAML or JSON build profile, optionally applying a stage."""
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"Build profile not found: {file_path}")
@@ -97,13 +144,18 @@ def load_build_profile(path: str | Path) -> BuildProfile:
         slot_name.strip().lower(): _parse_slot_rules(slot_name.strip().lower(), slot_cfg or {})
         for slot_name, slot_cfg in raw_slots.items()
     }
+    stages = _parse_stages(data.get("stages") or {})
 
-    return BuildProfile(
+    profile = BuildProfile(
         id=str(data["id"]).strip(),
         name=str(data["name"]).strip(),
         class_name=str(data["class"]).strip(),
         description=str(data.get("description", "")).strip(),
-        schema_version=str(data.get("schema_version", "1.0")),
+        schema_version=str(data.get("schema_version", "1.1")),
         min_item_power=int(data.get("min_item_power", 750)),
         slots=slots,
+        stages=stages,
     )
+    if stage is not None:
+        return profile.with_stage(stage)
+    return profile

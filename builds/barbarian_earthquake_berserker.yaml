@@ -1,4 +1,4 @@
-schema_version: "1.0"
+schema_version: "1.1"
 id: barbarian_earthquake_berserker
 name: Earthquake Berserker Barbarian
 class: Barbarian
@@ -6,6 +6,30 @@ description: >
   Berserking + Earthquake / Dust Devils Barbarian focusing on Strength,
   Maximum Life, Weapon Damage, All/Fire Damage Multipliers, and Attack Speed.
 min_item_power: 750
+
+stages:
+  starter:
+    label: "Starter (Leveling / T1)"
+    description: "Accepts Rare/Legendary 750+ gear with 2/3 affixes; budget Legendaries OK before farming Uniques."
+    min_item_power: 700
+    min_rarity: rare
+    min_matches_keep: 2
+    min_ga: 0
+    ignore_uniques: true
+  ancestral:
+    label: "Ancestral (Torment 2-3)"
+    description: "Target 800+ Legendary & core Uniques with solid affix rolls."
+    min_item_power: 750
+    min_rarity: legendary
+    min_matches_keep: 2
+    min_ga: 0
+  endgame:
+    label: "Endgame (Torment 4 / Pit Push)"
+    description: "Strict filter: 800+ Ancestral with at least 1 Greater Affix match or BiS Uniques."
+    min_item_power: 800
+    min_rarity: legendary
+    min_matches_keep: 3
+    min_ga: 1
 
 slots:
   helm:
@@ -15,6 +39,13 @@ slots:
       - name: Tuskhelm of Joritz the Mighty
         min_aspect_value: 35
         notes: BiS helm for Berserking uptime, Fury/sec, and Cooldown Reduction.
+    preferred_aspects:
+      - name: Aspect of Might
+        match_phrases: ["Basic Skills", "Damage Reduction"]
+    recommended_tempers: ["Maximum Life", "Berserking Duration"]
+    recommended_gems: ["Ruby (+Strength) or Bac/Tec Runeword"]
+    masterwork_targets: ["Cooldown Reduction", "Strength"]
+    notes: "Farm Echo of Duriel or Andariel for Tuskhelm; use Aspect of Might on a Rare/Legendary helm until it drops."
     affixes:
       - { key: strength, priority: core }
       - { key: maximum_life, priority: core }
@@ -25,6 +56,13 @@ slots:
   chest:
     min_rarity: legendary
     min_matches_keep: 3
+    preferred_aspects:
+      - name: Aspect of Disobedience
+        match_phrases: ["increased Armor", "deal any form of damage"]
+    recommended_tempers: ["Maximum Life", "Total Armor"]
+    recommended_gems: ["2x Ruby (+Strength)"]
+    masterwork_targets: ["Strength", "Maximum Life"]
+    notes: "Use Armor / All Resistance here to hit the 1,000 Armor and 70% Resistance caps in Torment."
     affixes:
       - { key: strength, priority: core }
       - { key: maximum_life, priority: core }
@@ -34,6 +72,13 @@ slots:
   gloves:
     min_rarity: rare
     min_matches_keep: 2
+    preferred_aspects:
+      - name: Aspect of Fierce Winds
+        match_phrases: ["Dust Devils", "Shout"]
+    recommended_tempers: ["Earthquake Size", "Damage while Berserking"]
+    recommended_gems: []
+    masterwork_targets: ["Attack Speed", "Critical Strike Chance"]
+    notes: "Gloves are one of the best slots to gamble with Obols for Offensive Aspects and Attack Speed."
     affixes:
       - { key: strength, priority: core }
       - { key: attack_speed, priority: core }
@@ -47,6 +92,10 @@ slots:
     preferred_aspects:
       - name: Juggernaut's Aspect
         match_phrases: ["Total Armor", "Evade", "Cooldown"]
+    recommended_tempers: ["Maximum Life", "Total Armor"]
+    recommended_gems: ["2x Ruby (+Strength)"]
+    masterwork_targets: ["Strength", "Maximum Life"]
+    notes: "Defensive anchor slot. Gamble Pants with Obols to find Juggernaut's Aspect quickly."
     affixes:
       - { key: strength, priority: core }
       - { key: maximum_life, priority: core }
@@ -57,6 +106,13 @@ slots:
   boots:
     min_rarity: rare
     min_matches_keep: 2
+    preferred_aspects:
+      - name: Ghostwalker Aspect
+        match_phrases: ["Unstoppable", "Movement Speed"]
+    recommended_tempers: ["Movement Speed", "Evade Cooldown Reduction"]
+    recommended_gems: []
+    masterwork_targets: ["Movement Speed", "Strength"]
+    notes: "Prioritize Movement Speed so you clear dungeons and Helltides much faster."
     affixes:
       - { key: movement_speed, priority: core }
       - { key: strength, priority: core }
@@ -71,6 +127,10 @@ slots:
         match_phrases: ["point of Fury", "increases your damage"]
       - name: Executioner's / Earthquake Aspect
         match_phrases: ["Earthquakes", "Dust Devils", "increased damage"]
+    recommended_tempers: ["Earthquake Duration", "Chance for Earthquakes to Deal Double Damage"]
+    recommended_gems: ["Emerald (+Crit Damage) or Skull (+Physical Multiplier)"]
+    masterwork_targets: ["Weapon Damage", "Strength"]
+    notes: "Look for Weapon Damage + Strength + Max Life or Damage Multiplier; Temper Earthquake manuals first."
     affixes:
       - { key: strength, priority: core }
       - { key: weapon_damage, priority: core }
@@ -87,6 +147,13 @@ slots:
       - name: The Furnace
         min_aspect_value: 140
         notes: Strong elite-burst 2H Mace with high Strength and All Damage Multiplier.
+    preferred_aspects:
+      - name: Aspect of Incendiary Fissures
+        match_phrases: ["Earthquakes", "Fire damage"]
+    recommended_tempers: ["Chance for Earthquakes to Deal Double Damage", "Damage while Berserking"]
+    recommended_gems: ["2x Skull (+Physical Multiplier) or Emerald"]
+    masterwork_targets: ["All Damage Multiplier", "Strength"]
+    notes: "2H weapons double the power of imprinted Aspects — put your strongest multiplier here if not using The Furnace."
     affixes:
       - { key: strength, priority: core }
       - { key: weapon_damage, priority: core }
@@ -98,6 +165,13 @@ slots:
   amulet:
     min_rarity: rare
     min_matches_keep: 2
+    preferred_aspects:
+      - name: Aspect of Earthquakes
+        match_phrases: ["Earthquake", "increased damage"]
+    recommended_tempers: ["Berserking Cooldown Reduction", "Damage while Berserking"]
+    recommended_gems: ["Diamond (+All Resistance)"]
+    masterwork_targets: ["Cooldown Reduction", "Strength"]
+    notes: "Amulets give +50% stronger Aspects and are the best slot for Cooldown Reduction and passive skill ranks."
     affixes:
       - { key: cooldown_reduction, priority: core }
       - { key: strength, priority: core }
@@ -107,6 +181,13 @@ slots:
   ring:
     min_rarity: rare
     min_matches_keep: 2
+    preferred_aspects:
+      - name: Bold Chieftain's Aspect
+        match_phrases: ["Shout", "Cooldown"]
+    recommended_tempers: ["Shout Cooldown Reduction", "Damage while Berserking"]
+    recommended_gems: ["Diamond (+All Resistance) or Skull (+Armor)"]
+    masterwork_targets: ["Critical Strike Chance", "Attack Speed"]
+    notes: "Gamble Rings with Obols specifically to unlock Bold Chieftain's Aspect."
     affixes:
       - { key: strength, priority: core }
       - { key: critical_strike_chance, priority: core }

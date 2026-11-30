@@ -1,4 +1,4 @@
-schema_version: "1.0"
+schema_version: "1.1"
 id: barbarian_whirlwind_bleed
 name: Whirlwind Bleed Barbarian
 class: Barbarian
@@ -7,6 +7,27 @@ description: >
   Critical Strike Damage, Vulnerable Damage, Movement Speed, and Fury sustain.
 min_item_power: 800
 
+stages:
+  starter:
+    label: "Starter (Leveling / T1)"
+    min_item_power: 700
+    min_rarity: rare
+    min_matches_keep: 2
+    min_ga: 0
+    ignore_uniques: true
+  ancestral:
+    label: "Ancestral (Torment 2-3)"
+    min_item_power: 750
+    min_rarity: legendary
+    min_matches_keep: 3
+    min_ga: 0
+  endgame:
+    label: "Endgame (Mythic / T4)"
+    min_item_power: 800
+    min_rarity: legendary
+    min_matches_keep: 3
+    min_ga: 1
+
 slots:
   helm:
     min_rarity: legendary
@@ -14,6 +35,13 @@ slots:
     preferred_uniques:
       - name: Harlequin Crest
         notes: Target Mythic Unique helm for +4 All Skills and Cooldown Reduction.
+    preferred_aspects:
+      - name: Aspect of Might
+        match_phrases: ["Basic Skills", "Damage Reduction"]
+    recommended_tempers: ["Maximum Life", "Crowd Control Duration"]
+    recommended_gems: ["Ruby (+Strength)"]
+    masterwork_targets: ["Cooldown Reduction", "Maximum Life"]
+    notes: "Farm Duriel/Andariel or craft with 2 Resplendent Sparks for Harlequin Crest."
     affixes:
       - { key: cooldown_reduction, priority: core }
       - { key: maximum_life, priority: core }
@@ -23,6 +51,13 @@ slots:
   gloves:
     min_rarity: legendary
     min_matches_keep: 3
+    preferred_aspects:
+      - name: Aspect of Dire Whirlwind
+        match_phrases: ["Whirlwind", "Critical Strike Chance"]
+    recommended_tempers: ["Critical Strike Damage", "Whirlwind Size"]
+    recommended_gems: []
+    masterwork_targets: ["Critical Strike Chance", "Attack Speed"]
+    notes: "Unlock Aspect of Dire Whirlwind directly from Garan Hold Dungeon (Scosglen)."
     affixes:
       - { key: critical_strike_chance, priority: core }
       - { key: attack_speed, priority: core }
@@ -32,6 +67,13 @@ slots:
   pants:
     min_rarity: legendary
     min_matches_keep: 3
+    preferred_aspects:
+      - name: Iron Blood Aspect
+        match_phrases: ["Bleeding", "Damage Reduction"]
+    recommended_tempers: ["Maximum Life", "Total Armor"]
+    recommended_gems: ["2x Ruby (+Strength)"]
+    masterwork_targets: ["Strength", "Maximum Life"]
+    notes: "Unlock Iron Blood Aspect from Forgotten Ruins Dungeon (Kehjistan)."
     affixes:
       - { key: strength, priority: core }
       - { key: maximum_life, priority: core }
@@ -41,6 +83,13 @@ slots:
   one_handed_weapon:
     min_rarity: legendary
     min_matches_keep: 3
+    preferred_aspects:
+      - name: Aspect of Berserk Ripping
+        match_phrases: ["Berserking", "Bleeding"]
+    recommended_tempers: ["Critical Strike Damage", "Dust Devil Size"]
+    recommended_gems: ["Emerald (+Critical Strike Damage)"]
+    masterwork_targets: ["Critical Strike Damage", "Strength"]
+    notes: "Unlock Aspect of Berserk Ripping from Mournfield Dungeon (Dry Steppes)."
     affixes:
       - { key: strength, priority: core }
       - { key: critical_strike_damage, priority: core }
@@ -53,6 +102,13 @@ slots:
     preferred_uniques:
       - name: The Grandfather
         notes: Target Mythic 2H Sword for massive Critical Strike Damage multiplier.
+    preferred_aspects:
+      - name: Edgemaster's Aspect
+        match_phrases: ["Primary Resource", "increased damage"]
+    recommended_tempers: ["Critical Strike Damage", "Vulnerable Damage"]
+    recommended_gems: ["2x Emerald (+Critical Strike Damage)"]
+    masterwork_targets: ["Critical Strike Damage", "Strength"]
+    notes: "Until The Grandfather drops, imprint Edgemaster's Aspect (Oldstones Dungeon, Scosglen) on a 2H Sword."
     affixes:
       - { key: strength, priority: core }
       - { key: critical_strike_damage, priority: core }

@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
 
-from d4companion.builds import EvaluationResult
+from d4companion.builds import EvaluationResult, UpgradeComparison
 from d4companion.live.win32_window import apply_clickthrough_overlay_flags
 
 _VERDICT_THEME: dict[str, tuple[str, str, str]] = {
@@ -17,6 +17,13 @@ _VERDICT_THEME: dict[str, tuple[str, str, str]] = {
     "SALVAGE": ("#c0392b", "#6e1f17", "#ffecea"),
     "IGNORE": ("#7f8c8d", "#3d4647", "#eef2f2"),
     "UNKNOWN": ("#95a5a6", "#464f50", "#f4f6f6"),
+}
+
+_UPGRADE_THEME: dict[str, tuple[str, str, str]] = {
+    # status: (bg_hex, fg_hex, border_hex)
+    "UPGRADE": ("#153d27", "#7ef5b1", "#2ecc71"),
+    "SIDEGRADE": ("#2c2b28", "#e2dcd0", "#95a5a6"),
+    "DOWNGRADE": ("#421a16", "#f5a59d", "#c0392b"),
 }
 
 
@@ -30,7 +37,13 @@ def _fmt_affix_val(value: float | None, is_percent: bool, is_mult: bool) -> str:
 
 
 class OverlayCard(QWidget):
-    """Dark Diablo-themed, always-on-top, click-through, non-activating overlay card."""
+    """Dark Diablo-themed, always-on-top, click-through, non-activating overlay card.
+
+    Supports:
+    - Single item evaluation card (with Crafting Coach + Build Slot Target + Drop Sources + Gear Ledger delta)
+    - Compare View dual-column head-to-head card (Equipped vs Candidate)
+    - Ultra-compact Town Triage floating pill
+    """
 
     def __init__(self, hotkey_label: str = "F2") -> None:
         super().__init__(
@@ -58,8 +71,8 @@ class OverlayCard(QWidget):
         self._body = QLabel(self._frame)
         self._body.setWordWrap(True)
         self._body.setTextFormat(Qt.TextFormat.RichText)
-        self._body.setMaximumWidth(370)
-        self._body.setMinimumWidth(300)
+        self._body.setMaximumWidth(410)
+        self._body.setMinimumWidth(310)
         frame_layout.addWidget(self._body)
 
         outer.addWidget(self._frame)
@@ -74,7 +87,7 @@ class OverlayCard(QWidget):
         self._frame.setStyleSheet(
             f"""
             QFrame#cardFrame {{
-                background-color: rgba(16, 14, 13, 236);
+                background-color: rgba(16, 14, 13, 240);
                 border: 2px solid {border_hex};
                 border-radius: 6px;
             }}
@@ -97,7 +110,6 @@ class OverlayCard(QWidget):
         card_w = self.sizeHint().width()
         card_h = self.sizeHint().height()
 
-        # Determine screen bounds for clamping
         screen = QGuiApplication.primaryScreen()
         geo = screen.geometry() if screen is not None else None
         mon_x, mon_y = monitor_origin
@@ -119,11 +131,11 @@ class OverlayCard(QWidget):
             elif geo is not None and (abs_x2 + margin + card_w) <= geo.x() + geo.width() - 12:
                 pos_x = abs_x2 + margin
             else:
-                pos_x = (geo.x() if geo else 0) + 28
-            pos_y = max((geo.y() if geo else 0) + 24, abs_y1)
+                pos_x = (geo.x() if geo else 0) + 24
+            pos_y = max((geo.y() if geo else 0) + 20, abs_y1)
         else:
-            pos_x = (geo.x() if geo else mon_x) + 28
-            pos_y = (geo.y() if geo else mon_y) + 28
+            pos_x = (geo.x() if geo else mon_x) + 24
+            pos_y = (geo.y() if geo else mon_y) + 24
 
         if geo is not None:
             pos_x = max(geo.x() + 10, min(pos_x, geo.x() + geo.width() - card_w - 10))
@@ -142,7 +154,7 @@ class OverlayCard(QWidget):
         esc = html.escape
 
         parts: list[str] = []
-        # Header table: Verdict pill + Item Name + timing
+        # Header: Verdict badge + Item Name + scan time
         parts.append(
             f"<table width='100%' cellspacing='0' cellpadding='0'><tr>"
             f"<td valign='middle'>"
@@ -154,12 +166,27 @@ class OverlayCard(QWidget):
             f"</tr></table>"
         )
 
-        # Sub-header
+        # Sub-header (Rarity • Slot • Build • Stage)
+        stage_txt = f" &bull; {esc(ev.stage)}" if ev.stage else ""
         parts.append(
             f"<div style='color:#a99d8d; font-size:11px; margin-top:2px;'>"
-            f"{esc(ev.rarity.title())} &bull; {esc(ev.slot.replace('_', ' ').title())} &bull; {esc(ev.build_name)}"
+            f"{esc(ev.rarity.title())} &bull; {esc(ev.slot.replace('_', ' ').title())} &bull; {esc(ev.build_name)}{stage_txt}"
             f"</div>"
         )
+
+        # Upgrade vs Equipped Ledger banner
+        if ev.upgrade_comparison is not None:
+            uc = ev.upgrade_comparison
+            ubg, ufg, _ = _UPGRADE_THEME.get(uc.status, _UPGRADE_THEME["SIDEGRADE"])
+            when_txt = f" ({esc(uc.equipped_scanned_at)})" if uc.equipped_scanned_at else ""
+            deltas_txt = " &bull; ".join(esc(d) for d in uc.deltas[:3])
+            parts.append(
+                f"<table width='100%' cellspacing='0' cellpadding='5' style='margin-top:6px;'><tr>"
+                f"<td style='background-color:{ubg}; color:{ufg}; font-size:11.5px;'>"
+                f"<b>{esc(uc.status)}</b> vs Equipped <i>{esc(uc.equipped_name)}</i>{when_txt}"
+                f"{('<br>' + deltas_txt) if deltas_txt else ''}"
+                f"</td></tr></table>"
+            )
 
         # Headline
         parts.append(
@@ -168,21 +195,21 @@ class OverlayCard(QWidget):
             f"</div>"
         )
 
-        # Unique / Aspect badge
+        # Target Unique / Aspect match
         if ev.unique_match:
             parts.append(
-                f"<div style='color:#e8c474; font-size:12px; margin-top:3px;'>"
+                f"<div style='color:#e8c474; font-size:12px; margin-top:2px;'>"
                 f"&#9733; Target Unique: <b>{esc(ev.unique_match)}</b></div>"
             )
         if ev.aspect_match:
             parts.append(
-                f"<div style='color:#f39c4b; font-size:12px; margin-top:3px;'>"
+                f"<div style='color:#f39c4b; font-size:12px; margin-top:2px;'>"
                 f"&#9733; Target Aspect: <b>{esc(ev.aspect_match)}</b></div>"
             )
 
         # Affixes list
         if ev.matched_affixes or ev.unwanted_affixes:
-            parts.append("<div style='margin-top:6px; border-top:1px solid #302a26; padding-top:6px;'>")
+            parts.append("<div style='margin-top:5px; border-top:1px solid #302a26; padding-top:5px;'>")
             for m in ev.matched_affixes:
                 val = _fmt_affix_val(m.value, m.is_percent, m.is_multiplicative)
                 ga = " <span style='color:#ff6b6b; font-weight:700;'>[GA]</span>" if m.is_greater_affix else ""
@@ -199,30 +226,133 @@ class OverlayCard(QWidget):
                 )
             parts.append("</div>")
 
-        # Reroll hint callout (table cell gives clean solid rectangle in Qt RichText)
-        if ev.reroll_suggestion:
+        # Crafting Coach (safe step-by-step order) OR standalone Enchant Reroll callout
+        if ev.crafting_plan:
+            first = ev.crafting_plan[0]
+            next_steps = " &rarr; ".join(esc(s.action.title()) for s in ev.crafting_plan[1:4])
+            next_line = f"<div style='color:#b9c7c4; font-size:10.5px; margin-top:2px;'>Then: {next_steps}</div>" if next_steps else ""
+            parts.append(
+                f"<table width='100%' cellspacing='0' cellpadding='6' style='margin-top:6px;'><tr>"
+                f"<td style='background-color:#262319; color:#fde3a7; font-size:11.5px;'>"
+                f"<b>Next Craft Step [{esc(first.action)}]:</b> {esc(first.detail)}"
+                f"{next_line}"
+                f"</td></tr></table>"
+            )
+        elif ev.reroll_suggestion:
             parts.append(
                 f"<table width='100%' cellspacing='0' cellpadding='6' style='margin-top:6px;'><tr>"
                 f"<td style='background-color:#3a2810; color:#fde3a7; font-size:12px;'>"
                 f"&#8635;&nbsp;{esc(ev.reroll_suggestion)}</td></tr></table>"
             )
 
-        # Missing desired affixes
-        if ev.missing_affixes and ev.verdict in ("KEEP", "ENCHANT", "SALVAGE"):
-            top_missing = ", ".join(ev.missing_affixes[:3])
+        # Build Target Suggestion for this Slot (Target Unique/Aspect + Boss/Dungeon Drop Source + Top Affixes + Tempers/Gems)
+        if ev.slot_recommendation is not None:
+            rec = ev.slot_recommendation
+            slot_lbl = rec.slot.replace("_", " ").title()
+            rec_rows: list[str] = [
+                f"<div style='color:#d9b878; font-weight:700; font-size:11.5px;'>Build Target for {esc(slot_lbl)}</div>"
+            ]
+            if rec.top_affixes:
+                rec_rows.append(
+                    f"<div style='color:#d4ccc0; font-size:11px;'>Affixes: {esc(', '.join(rec.top_affixes))}</div>"
+                )
+            if rec.target_uniques:
+                u0 = rec.target_uniques[0]
+                rec_rows.append(
+                    f"<div style='color:#e8c474; font-size:11px;'>Unique: <b>{esc(u0['name'])}</b>"
+                    f"<br><span style='color:#a99d8d;'>&nbsp;&nbsp;Drops: {esc(u0['source'])}</span></div>"
+                )
+            elif rec.target_aspects:
+                a0 = rec.target_aspects[0]
+                rec_rows.append(
+                    f"<div style='color:#f0a868; font-size:11px;'>Aspect: <b>{esc(a0['name'])}</b>"
+                    f"<br><span style='color:#a99d8d;'>&nbsp;&nbsp;Source: {esc(a0['source'])}</span></div>"
+                )
+            if rec.recommended_tempers:
+                rec_rows.append(
+                    f"<div style='color:#b5c7d3; font-size:11px;'>Tempers: {esc(', '.join(rec.recommended_tempers))}</div>"
+                )
+            if rec.recommended_gems:
+                rec_rows.append(
+                    f"<div style='color:#b8b0a4; font-size:10.5px;'>Gems: {esc(', '.join(rec.recommended_gems))}</div>"
+                )
             parts.append(
-                f"<div style='color:#9c9184; font-size:11px; margin-top:5px;'>"
-                f"Missing: {esc(top_missing)}</div>"
+                f"<table width='100%' cellspacing='0' cellpadding='6' style='margin-top:6px;'><tr>"
+                f"<td style='background-color:#1c1917; border-top:1px solid #352e27;'>"
+                f"{''.join(rec_rows)}</td></tr></table>"
             )
 
-        # Extra notes (skip redundant aspect note if already shown above)
+        # Extra warnings/reasons (e.g. duplicate resistance warning)
         for r in ev.reasons[:2]:
             parts.append(f"<div style='color:#a69b8e; font-size:11px; margin-top:3px;'>&bull; {esc(r)}</div>")
 
-        # Subtle footer
         parts.append(
-            f"<div style='color:#6b6259; font-size:10px; margin-top:8px; text-align:right;'>"
+            f"<div style='color:#6b6259; font-size:10px; margin-top:6px; text-align:right;'>"
             f"[{esc(self.hotkey_label)}] Scan &bull; Click-through overlay</div>"
+        )
+        return "".join(parts)
+
+    def render_compare_html(
+        self,
+        left_ev: EvaluationResult,
+        right_ev: EvaluationResult,
+        comparison: UpgradeComparison | None,
+        elapsed_ms: float,
+        left_tag: str = "Left Tooltip",
+        right_tag: str = "Right Tooltip",
+    ) -> str:
+        """Render a head-to-head dual-column comparison card for Shift-Compare view."""
+        esc = html.escape
+        parts: list[str] = []
+
+        if comparison is not None:
+            ubg, ufg, _ = _UPGRADE_THEME.get(comparison.status, _UPGRADE_THEME["SIDEGRADE"])
+            deltas = " &bull; ".join(esc(d) for d in comparison.deltas[:4])
+            parts.append(
+                f"<table width='100%' cellspacing='0' cellpadding='6'><tr>"
+                f"<td style='background-color:{ubg}; color:{ufg}; font-size:13px;'>"
+                f"<b>COMPARE VIEW: {esc(comparison.status)}</b> &mdash; {esc(comparison.summary)}"
+                f"{('<div style=\"font-size:11px; margin-top:3px;\">' + deltas + '</div>') if deltas else ''}"
+                f"</td>"
+                f"<td align='right' valign='top' style='background-color:{ubg}; color:#a99d8d; font-size:11px;'>"
+                f"{elapsed_ms:.0f} ms</td></tr></table>"
+            )
+        else:
+            parts.append(
+                f"<div style='color:#f5e6c8; font-weight:700; font-size:13px; margin-bottom:4px;'>"
+                f"COMPARE VIEW (2 Tooltips) &mdash; <span style='color:#8f8579; font-size:11px;'>{elapsed_ms:.0f} ms</span></div>"
+            )
+
+        def _col_html(ev: EvaluationResult, tag: str) -> str:
+            _, bbg, bfg = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
+            rows = [
+                f"<div style='color:#8f8579; font-size:10px; text-transform:uppercase;'>{esc(tag)}</div>",
+                f"<div style='margin-top:2px;'>"
+                f"<span style='background-color:{bbg}; color:{bfg}; font-weight:700; font-size:11px;'>&nbsp;{esc(ev.verdict)}&nbsp;</span> "
+                f"<b style='color:#f5e6c8; font-size:12px;'>{esc(ev.item_name)}</b></div>",
+                f"<div style='color:#a99d8d; font-size:10.5px; margin-top:2px;'>{esc(ev.rarity.title())} &bull; {esc(ev.slot.replace('_', ' ').title())}</div>",
+                "<div style='margin-top:4px;'>",
+            ]
+            for m in ev.matched_affixes:
+                val = _fmt_affix_val(m.value, m.is_percent, m.is_multiplicative)
+                rows.append(f"<div style='color:#58d68d; font-size:11px;'>&#10003; {esc(val)}{esc(m.display_name)}</div>")
+            for u in ev.unwanted_affixes:
+                val = _fmt_affix_val(u.value, u.is_percent, u.is_multiplicative)
+                rows.append(f"<div style='color:#b97a74; font-size:11px;'>&#10007; {esc(val)}{esc(u.display_name)}</div>")
+            if ev.reroll_suggestion:
+                rows.append(f"<div style='color:#fde3a7; font-size:10.5px; margin-top:4px;'>&#8635; {esc(ev.reroll_suggestion)}</div>")
+            rows.append("</div>")
+            return "".join(rows)
+
+        parts.append(
+            f"<table width='100%' cellspacing='6' cellpadding='6' style='margin-top:6px;'><tr>"
+            f"<td width='50%' valign='top' style='background-color:#1c1917;'>{_col_html(left_ev, left_tag)}</td>"
+            f"<td width='50%' valign='top' style='background-color:#1c1917;'>{_col_html(right_ev, right_tag)}</td>"
+            f"</tr></table>"
+        )
+        parts.append(
+            f"<div style='color:#6b6259; font-size:10px; margin-top:5px; text-align:right;'>"
+            f"[{esc(self.hotkey_label)}] Compare Scan &bull; Click-through overlay</div>"
         )
         return "".join(parts)
 
@@ -234,12 +364,64 @@ class OverlayCard(QWidget):
         monitor_origin: tuple[int, int] = (0, 0),
         duration_ms: int = 6500,
     ) -> None:
+        self._body.setMinimumWidth(320)
+        self._body.setMaximumWidth(420)
         border_hex, _, _ = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
         self._apply_border(border_hex)
         self._body.setText(self.render_evaluation_html(ev, elapsed_ms))
         self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)
 
+    def show_compare_evaluation(
+        self,
+        left_ev: EvaluationResult,
+        right_ev: EvaluationResult,
+        comparison: UpgradeComparison | None,
+        elapsed_ms: float,
+        anchor_rect: tuple[int, int, int, int] | None = None,
+        monitor_origin: tuple[int, int] = (0, 0),
+        duration_ms: int = 8000,
+        left_tag: str = "Left Tooltip",
+        right_tag: str = "Right Tooltip",
+    ) -> None:
+        self._body.setMinimumWidth(520)
+        self._body.setMaximumWidth(640)
+        border_hex = _UPGRADE_THEME[comparison.status][2] if comparison else "#c89b3c"
+        self._apply_border(border_hex)
+        self._body.setText(
+            self.render_compare_html(
+                left_ev, right_ev, comparison, elapsed_ms, left_tag=left_tag, right_tag=right_tag
+            )
+        )
+        self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)
+
+    def show_triage_pill(
+        self,
+        ev: EvaluationResult,
+        elapsed_ms: float,
+        anchor_rect: tuple[int, int, int, int] | None = None,
+        monitor_origin: tuple[int, int] = (0, 0),
+        duration_ms: int = 3500,
+    ) -> None:
+        """Ultra-compact 1-2 line verdict badge for Fast Town Triage bag sweeps."""
+        self._body.setMinimumWidth(210)
+        self._body.setMaximumWidth(310)
+        border_hex, badge_bg, badge_fg = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
+        self._apply_border(border_hex)
+        esc = html.escape
+        sub = ev.reroll_suggestion if ev.verdict == "ENCHANT" and ev.reroll_suggestion else ev.headline
+        up_tag = f" &bull; <b>{esc(ev.upgrade_comparison.status)}</b>" if ev.upgrade_comparison else ""
+        self._body.setText(
+            f"<span style='background-color:{badge_bg}; color:{badge_fg}; font-weight:700; font-size:12px;'>"
+            f"&nbsp;&nbsp;{esc(ev.verdict)}&nbsp;&nbsp;</span>"
+            f"&nbsp;<b style='color:#f5e6c8; font-size:12px;'>{esc(ev.item_name)}</b>"
+            f"<div style='color:#c7bfb2; font-size:11px; margin-top:3px;'>{esc(sub)}{up_tag} "
+            f"<span style='color:#7d7469;'>({elapsed_ms:.0f} ms)</span></div>"
+        )
+        self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)
+
     def show_notice(self, title: str, detail: str, duration_ms: int = 2400) -> None:
+        self._body.setMinimumWidth(260)
+        self._body.setMaximumWidth(380)
         self._apply_border("#7f8c8d")
         esc = html.escape
         self._body.setText(

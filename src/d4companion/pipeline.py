@@ -7,11 +7,18 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from d4companion.builds import BuildProfile, EvaluationResult, evaluate_item
+from d4companion.builds import (
+    BuildProfile,
+    EvaluationResult,
+    UpgradeComparison,
+    compare_items,
+    evaluate_item,
+)
 from d4companion.detection import DetectMode, DetectionResult, detect_tooltips
 from d4companion.models import Item
 from d4companion.ocr import OcrBackend, create_ocr_backend
 from d4companion.parsing import parse_tooltip
+from d4companion.state import GearLedger
 
 
 @dataclass
@@ -23,6 +30,9 @@ class ScanResult:
     ocr_engine: str = ""
     total_ms: float = 0.0
     error: str | None = None
+    is_compare_view: bool = False
+    comparison: UpgradeComparison | None = None
+    equipped_recorded: bool = False
 
     @property
     def primary(self) -> Item | None:
@@ -34,17 +44,20 @@ class ScanResult:
 
 
 class TooltipScanner:
-    """End-to-end Diablo IV tooltip scanner: Detect -> OCR -> Parse -> (optional) Evaluate."""
+    """End-to-end Diablo IV tooltip scanner: Detect -> OCR -> Parse -> Evaluate (+ GearLedger & Compare View)."""
 
     def __init__(
         self,
         engine: str = "winrt",
         backend: OcrBackend | None = None,
         build: BuildProfile | None = None,
+        stage: str | None = None,
+        ledger: GearLedger | None = None,
         **backend_kwargs,
     ) -> None:
         self.backend = backend if backend is not None else create_ocr_backend(engine, **backend_kwargs)
-        self.build = build
+        self.build = build.with_stage(stage) if (build is not None and stage) else build
+        self.ledger = ledger
 
     def scan_image(
         self,
@@ -53,6 +66,8 @@ class TooltipScanner:
         cursor_pos: tuple[int, int] | None = None,
         max_tooltips: int = 2,
         build: BuildProfile | None = None,
+        stage: str | None = None,
+        ledger: GearLedger | None = None,
     ) -> ScanResult:
         t0 = time.perf_counter()
         det = detect_tooltips(
@@ -68,8 +83,11 @@ class TooltipScanner:
             )
 
         active_build = build if build is not None else self.build
+        if active_build is not None and stage:
+            active_build = active_build.with_stage(stage)
+        active_ledger = ledger if ledger is not None else self.ledger
+
         items: list[Item] = []
-        evaluations: list[EvaluationResult] = []
         for tt in det.tooltips:
             ocr_res = self.backend.recognize(tt.crop)
             item = parse_tooltip(
@@ -79,8 +97,74 @@ class TooltipScanner:
                 is_equipped_hint=tt.is_equipped,
             )
             items.append(item)
-            if active_build is not None:
-                evaluations.append(evaluate_item(item, active_build))
+
+        equipped_recorded = False
+        if active_ledger is not None:
+            build_key = active_build.id if active_build is not None else "default"
+            for it in items:
+                if active_ledger.record_if_equipped(build_key, it):
+                    equipped_recorded = True
+
+        evaluations: list[EvaluationResult] = []
+        is_compare_view = len(items) == 2
+        comparison: UpgradeComparison | None = None
+
+        if active_build is not None:
+            if is_compare_view:
+                # Identify equipped vs candidate in Shift-Compare view
+                eq_item: Item | None = None
+                cand_item: Item | None = None
+                if items[0].is_equipped and not items[1].is_equipped:
+                    eq_item, cand_item = items[0], items[1]
+                elif items[1].is_equipped and not items[0].is_equipped:
+                    eq_item, cand_item = items[1], items[0]
+
+                if eq_item is not None and cand_item is not None:
+                    comparison = compare_items(
+                        candidate=cand_item,
+                        equipped=eq_item,
+                        build=active_build,
+                        equipped_scanned_at="live compare",
+                    )
+
+                for it in items:
+                    if cand_item is not None and it is cand_item and eq_item is not None:
+                        dup_notes = (
+                            active_ledger.find_duplicate_resistance_notes(active_build.id, it)
+                            if active_ledger
+                            else None
+                        )
+                        ev = evaluate_item(
+                            it,
+                            active_build,
+                            equipped_item=eq_item,
+                            equipped_scanned_at="live compare",
+                            duplicate_resist_notes=dup_notes,
+                        )
+                    else:
+                        ev = evaluate_item(it, active_build)
+                    evaluations.append(ev)
+            else:
+                for it in items:
+                    eq_ref = None
+                    eq_when = None
+                    dup_notes = None
+                    if active_ledger is not None and not it.is_equipped:
+                        rec = active_ledger.get_equipped(active_build.id, it.slot)
+                        if rec is not None:
+                            eq_ref = rec.item
+                            eq_when = rec.age_label()
+                        dup_notes = active_ledger.find_duplicate_resistance_notes(active_build.id, it)
+                    ev = evaluate_item(
+                        it,
+                        active_build,
+                        equipped_item=eq_ref,
+                        equipped_scanned_at=eq_when,
+                        duplicate_resist_notes=dup_notes,
+                    )
+                    evaluations.append(ev)
+                    if ev.upgrade_comparison is not None:
+                        comparison = ev.upgrade_comparison
 
         return ScanResult(
             found=True,
@@ -89,6 +173,9 @@ class TooltipScanner:
             detection=det,
             ocr_engine=self.backend.name,
             total_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+            is_compare_view=is_compare_view,
+            comparison=comparison,
+            equipped_recorded=equipped_recorded,
         )
 
     def scan_file(
@@ -98,6 +185,8 @@ class TooltipScanner:
         cursor_pos: tuple[int, int] | None = None,
         max_tooltips: int = 2,
         build: BuildProfile | None = None,
+        stage: str | None = None,
+        ledger: GearLedger | None = None,
     ) -> ScanResult:
         path = Path(image_path)
         if not path.exists():
@@ -114,5 +203,11 @@ class TooltipScanner:
                 error=f"Failed to decode image: {path}",
             )
         return self.scan_image(
-            img, mode=mode, cursor_pos=cursor_pos, max_tooltips=max_tooltips, build=build
+            img,
+            mode=mode,
+            cursor_pos=cursor_pos,
+            max_tooltips=max_tooltips,
+            build=build,
+            stage=stage,
+            ledger=ledger,
         )

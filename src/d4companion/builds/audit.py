@@ -1,0 +1,202 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+from d4companion.data import lookup_aspect_source, lookup_slot_farm_tip, lookup_unique_source
+from d4companion.state import GearLedger
+
+from .evaluator import EvaluationResult, evaluate_item
+from .schema import BuildProfile
+
+SlotHealth = Literal["STRONG", "NEEDS_WORK", "WEAK", "NOT_SCANNED"]
+
+
+@dataclass
+class FarmTarget:
+    slot: str
+    kind: Literal["unique", "aspect"]
+    name: str
+    source: str
+
+
+@dataclass
+class SlotAuditEntry:
+    slot: str
+    health: SlotHealth
+    equipped_name: str | None = None
+    scanned_age: str | None = None
+    matched_count: int = 0
+    total_affixes: int = 0
+    target_matches_needed: int = 2
+    verdict: str | None = None
+    summary: str = ""
+    crafting_alerts: list[str] = field(default_factory=list)
+    evaluation: EvaluationResult | None = None
+
+
+@dataclass
+class CharacterAuditReport:
+    build_id: str
+    build_name: str
+    stage: str | None
+    scanned_slots: int
+    total_slots: int
+    slot_entries: list[SlotAuditEntry] = field(default_factory=list)
+    farm_targets: list[FarmTarget] = field(default_factory=list)
+    best_obol_slot: str | None = None
+    best_obol_reason: str = ""
+    crafting_alerts: list[str] = field(default_factory=list)
+
+    def format_text(self) -> str:
+        stage_txt = f" [{self.stage}]" if self.stage else ""
+        lines = [
+            f"=== Build Audit: {self.build_name}{stage_txt} ===",
+            f"Scanned Equipped Slots: {self.scanned_slots}/{self.total_slots}",
+        ]
+        if self.best_obol_slot:
+            lines.append(f"Best Obol Gambling Slot Right Now: {self.best_obol_slot.replace('_', ' ').title()}")
+            lines.append(f"  -> {self.best_obol_reason}")
+
+        if self.farm_targets:
+            lines.append("\nMissing Uniques & Aspects (Where to Farm):")
+            for ft in self.farm_targets:
+                lines.append(f"  * [{ft.slot}] {ft.name} ({ft.kind}) -> {ft.source}")
+
+        if self.crafting_alerts:
+            lines.append("\nUnfinished Crafting Actions:")
+            for alert in self.crafting_alerts:
+                lines.append(f"  * {alert}")
+
+        lines.append("\nSlot-by-Slot Status:")
+        for e in self.slot_entries:
+            label = e.slot.replace("_", " ").title()
+            if e.health == "NOT_SCANNED":
+                lines.append(f"  - {label:18s} [NOT SCANNED] Hover your equipped {label} and press F2.")
+            else:
+                lines.append(f"  - {label:18s} [{e.health:10s}] {e.equipped_name} — {e.summary}")
+        return "\n".join(lines)
+
+
+def audit_character(build: BuildProfile, ledger: GearLedger) -> CharacterAuditReport:
+    """Audit all saved equipped gear in GearLedger against a BuildProfile."""
+    equipped_map = ledger.get_all_equipped(build.id)
+    slot_entries: list[SlotAuditEntry] = []
+    farm_targets: list[FarmTarget] = []
+    all_crafting_alerts: list[str] = []
+
+    weakest_gamble_candidate: tuple[float, str, str] | None = None  # (score, slot, reason)
+
+    for slot_name, rules in build.slots.items():
+        rec = equipped_map.get(slot_name)
+        if rec is None:
+            # Slot hasn't been scanned yet — still surface target uniques/aspects to farm
+            for u in rules.preferred_uniques:
+                farm_targets.append(
+                    FarmTarget(
+                        slot=slot_name,
+                        kind="unique",
+                        name=u.name,
+                        source=lookup_unique_source(u.name, u.source),
+                    )
+                )
+            slot_entries.append(
+                SlotAuditEntry(
+                    slot=slot_name,
+                    health="NOT_SCANNED",
+                    target_matches_needed=rules.min_matches_keep,
+                    summary="Not scanned yet.",
+                )
+            )
+            continue
+
+        item = rec.item
+        ev = evaluate_item(item, build)
+        matched_n = len(ev.matched_affixes)
+        total_n = len(item.affixes)
+        needed = rules.min_matches_keep
+
+        if ev.verdict == "KEEP" and (ev.unique_match or matched_n >= needed):
+            health: SlotHealth = "STRONG"
+        elif ev.verdict == "ENCHANT" or matched_n == max(1, needed - 1):
+            health = "NEEDS_WORK"
+        else:
+            health = "WEAK"
+
+        # Missing target Unique?
+        if rules.preferred_uniques and not ev.unique_match:
+            for u in rules.preferred_uniques:
+                farm_targets.append(
+                    FarmTarget(
+                        slot=slot_name,
+                        kind="unique",
+                        name=u.name,
+                        source=lookup_unique_source(u.name, u.source),
+                    )
+                )
+
+        # Missing target Aspect (on non-unique slot or when unique not equipped)?
+        if not ev.unique_match and rules.preferred_aspects and not ev.aspect_match:
+            a = rules.preferred_aspects[0]
+            farm_targets.append(
+                FarmTarget(
+                    slot=slot_name,
+                    kind="aspect",
+                    name=a.name,
+                    source=lookup_aspect_source(a.name, a.source),
+                )
+            )
+
+        # Unfinished crafting alerts
+        slot_alerts: list[str] = []
+        for step in ev.crafting_plan[:2]:
+            alert = f"{slot_name.replace('_', ' ').title()} ({item.name}): [{step.action}] {step.detail}"
+            slot_alerts.append(alert)
+            all_crafting_alerts.append(alert)
+
+        slot_entries.append(
+            SlotAuditEntry(
+                slot=slot_name,
+                health=health,
+                equipped_name=item.name,
+                scanned_age=rec.age_label(),
+                matched_count=matched_n,
+                total_affixes=total_n,
+                target_matches_needed=needed,
+                verdict=ev.verdict,
+                summary=ev.headline,
+                crafting_alerts=slot_alerts,
+                evaluation=ev,
+            )
+        )
+
+        # Score slot for Obol gambling recommendation (lower ratio = bigger upgrade opportunity!)
+        if not ev.unique_match:
+            ratio = matched_n / max(1.0, float(needed))
+            if item.rarity in ("common", "magic"):
+                ratio -= 0.5
+            tip = lookup_slot_farm_tip(slot_name)
+            reason = (
+                f"Currently {matched_n}/{total_n} build affixes ({item.name}, {item.rarity}). "
+                f"Try: {tip}."
+            )
+            if weakest_gamble_candidate is None or ratio < weakest_gamble_candidate[0]:
+                weakest_gamble_candidate = (ratio, slot_name, reason)
+
+    best_slot = weakest_gamble_candidate[1] if weakest_gamble_candidate else None
+    best_reason = weakest_gamble_candidate[2] if weakest_gamble_candidate else (
+        "Scan your equipped gear (hover each piece and press F2) to unlock personalized Obol recommendations."
+    )
+
+    return CharacterAuditReport(
+        build_id=build.id,
+        build_name=build.name,
+        stage=build.stage_label,
+        scanned_slots=len(equipped_map),
+        total_slots=len(build.slots),
+        slot_entries=slot_entries,
+        farm_targets=farm_targets,
+        best_obol_slot=best_slot,
+        best_obol_reason=best_reason,
+        crafting_alerts=all_crafting_alerts,
+    )

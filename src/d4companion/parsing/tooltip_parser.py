@@ -267,7 +267,9 @@ def parse_tooltip(
     lines = _filter_noise_lines(ocr_result.lines, crop_w=crop_w)
     warnings: list[str] = list(ocr_result.warnings)
 
-    is_equipped = is_equipped_hint
+    # Determine equipped status strictly from OCR cues ('EQUIPPED' banner or 'Unequip' vs 'Equip')
+    is_equipped = False
+    saw_equip_action = False
     # 1. Strip EQUIPPED banner and any stray HUD text above it
     for idx, ln in enumerate(lines[:5]):
         if re.fullmatch(r"EQUIPPED", ln.text.strip(), flags=re.I):
@@ -293,6 +295,8 @@ def parse_tooltip(
         txt = ln.text.strip()
         if re.search(r"\bunequip\b", txt, flags=re.I):
             is_equipped = True
+        elif re.search(r"\bequip\b", txt, flags=re.I):
+            saw_equip_action = True
         if required_level is None:
             m_lvl = _REQ_LEVEL_RE.search(txt)
             if m_lvl:
@@ -302,6 +306,9 @@ def parse_tooltip(
             if m_tmp:
                 tempers_current = int(m_tmp.group(1))
                 tempers_max = int(m_tmp.group(2))
+
+    if not is_equipped and not saw_equip_action and is_equipped_hint:
+        is_equipped = True
 
     # 3. Locate Item Power (or Gem marker) to separate header from body
     ip_idx = -1

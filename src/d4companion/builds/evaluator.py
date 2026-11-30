@@ -6,12 +6,14 @@ from typing import Any, Literal
 
 from rapidfuzz import fuzz
 
+from d4companion.data import lookup_aspect_source, lookup_slot_farm_tip, lookup_unique_source
 from d4companion.models import Affix, Item
 from d4companion.parsing.affix_catalog import AFFIX_CATALOG
 
 from .schema import AffixPriority, AspectTarget, BuildProfile, SlotRules, UniqueTarget
 
 Verdict = Literal["KEEP", "ENCHANT", "ASPECT", "SALVAGE", "IGNORE", "UNKNOWN"]
+UpgradeStatus = Literal["UPGRADE", "SIDEGRADE", "DOWNGRADE"]
 
 _RARITY_RANK = {
     "common": 1,
@@ -23,7 +25,19 @@ _RARITY_RANK = {
 }
 
 _PRIORITY_ORDER = {"core": 0, "high": 1, "useful": 2}
+_PRIORITY_WEIGHT = {"core": 3.0, "high": 2.0, "useful": 1.0}
 _CANONICAL_DISPLAY = {a.key: a.display for a in AFFIX_CATALOG}
+
+_SOCKETABLE_SLOTS = {
+    "helm",
+    "chest",
+    "pants",
+    "amulet",
+    "ring",
+    "one_handed_weapon",
+    "two_handed_weapon",
+    "offhand",
+}
 
 
 @dataclass
@@ -41,6 +55,35 @@ class AffixFinding:
 
 
 @dataclass
+class SlotRecommendation:
+    slot: str
+    target_uniques: list[dict[str, str]] = field(default_factory=list)  # [{name, source}]
+    target_aspects: list[dict[str, str]] = field(default_factory=list)  # [{name, source}]
+    top_affixes: list[str] = field(default_factory=list)
+    recommended_tempers: list[str] = field(default_factory=list)
+    recommended_gems: list[str] = field(default_factory=list)
+    masterwork_targets: list[str] = field(default_factory=list)
+    farm_tip: str = ""
+    notes: str | None = None
+
+
+@dataclass
+class CraftingStep:
+    step: int
+    action: Literal["TEMPER", "ENCHANT", "IMPRINT", "SOCKET", "MASTERWORK"]
+    detail: str
+
+
+@dataclass
+class UpgradeComparison:
+    status: UpgradeStatus
+    summary: str
+    equipped_name: str
+    equipped_scanned_at: str | None = None
+    deltas: list[str] = field(default_factory=list)
+
+
+@dataclass
 class EvaluationResult:
     verdict: Verdict
     headline: str
@@ -49,6 +92,7 @@ class EvaluationResult:
     item_name: str
     slot: str
     rarity: str
+    stage: str | None = None
     matched_affixes: list[AffixFinding] = field(default_factory=list)
     unwanted_affixes: list[AffixFinding] = field(default_factory=list)
     missing_affixes: list[str] = field(default_factory=list)
@@ -56,6 +100,9 @@ class EvaluationResult:
     unique_match: str | None = None
     aspect_match: str | None = None
     reasons: list[str] = field(default_factory=list)
+    slot_recommendation: SlotRecommendation | None = None
+    crafting_plan: list[CraftingStep] = field(default_factory=list)
+    upgrade_comparison: UpgradeComparison | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -64,11 +111,20 @@ class EvaluationResult:
         return json.dumps(self.to_dict(), indent=indent, ensure_ascii=False)
 
     def format_summary(self) -> str:
+        stage_suffix = f" [{self.stage}]" if self.stage else ""
         lines = [
             f"[{self.verdict}] {self.item_name} ({self.rarity.title()} / {self.slot})",
-            f"Build: {self.build_name}",
+            f"Build: {self.build_name}{stage_suffix}",
             f"Summary: {self.headline}",
         ]
+        if self.upgrade_comparison is not None:
+            when = f" ({self.upgrade_comparison.equipped_scanned_at})" if self.upgrade_comparison.equipped_scanned_at else ""
+            lines.append(
+                f"  vs Equipped '{self.upgrade_comparison.equipped_name}'{when}: "
+                f"{self.upgrade_comparison.status} — {self.upgrade_comparison.summary}"
+            )
+            for d in self.upgrade_comparison.deltas:
+                lines.append(f"    * {d}")
         if self.unique_match:
             lines.append(f"  * Target Unique: {self.unique_match}")
         if self.aspect_match:
@@ -84,6 +140,21 @@ class EvaluationResult:
             lines.append(f"  -> {self.reroll_suggestion}")
         if self.missing_affixes:
             lines.append(f"  Missing desired: {', '.join(self.missing_affixes[:3])}")
+        if self.crafting_plan:
+            lines.append("  Crafting Coach (safe order):")
+            for step in self.crafting_plan:
+                lines.append(f"    {step.step}. [{step.action}] {step.detail}")
+        if self.slot_recommendation is not None:
+            rec = self.slot_recommendation
+            lines.append(f"  Build Target ({rec.slot}): {', '.join(rec.top_affixes)}")
+            for u in rec.target_uniques:
+                lines.append(f"    Target Unique: {u['name']} -> Drops: {u['source']}")
+            for a in rec.target_aspects:
+                lines.append(f"    Target Aspect: {a['name']} -> Source: {a['source']}")
+            if rec.recommended_tempers:
+                lines.append(f"    Tempers: {', '.join(rec.recommended_tempers)}")
+            if rec.recommended_gems:
+                lines.append(f"    Gems/Runes: {', '.join(rec.recommended_gems)}")
         for r in self.reasons:
             lines.append(f"  Note: {r}")
         return "\n".join(lines)
@@ -102,6 +173,108 @@ def _display_for_priority(ap: AffixPriority) -> str:
     if ap.display_name:
         return ap.display_name
     return _CANONICAL_DISPLAY.get(ap.key, ap.key.replace("_", " ").title())
+
+
+def _build_slot_recommendation(rules: SlotRules) -> SlotRecommendation:
+    sorted_aff = sorted(rules.affixes, key=lambda ap: _PRIORITY_ORDER.get(ap.priority, 9))
+    top_affixes = [_display_for_priority(ap) for ap in sorted_aff[:4]]
+    target_uniques = [
+        {"name": u.name, "source": lookup_unique_source(u.name, u.source)}
+        for u in rules.preferred_uniques
+    ]
+    target_aspects = [
+        {"name": a.name, "source": lookup_aspect_source(a.name, a.source)}
+        for a in rules.preferred_aspects
+    ]
+    return SlotRecommendation(
+        slot=rules.slot,
+        target_uniques=target_uniques,
+        target_aspects=target_aspects,
+        top_affixes=top_affixes,
+        recommended_tempers=list(rules.recommended_tempers),
+        recommended_gems=list(rules.recommended_gems),
+        masterwork_targets=list(rules.masterwork_targets),
+        farm_tip=lookup_slot_farm_tip(rules.slot),
+        notes=rules.notes,
+    )
+
+
+def _build_crafting_plan(
+    item: Item,
+    rules: SlotRules,
+    verdict: Verdict,
+    reroll_suggestion: str | None,
+    aspect_hit: AspectTarget | None,
+) -> list[CraftingStep]:
+    """Produce a safe, beginner-proof Diablo IV crafting order (Temper -> Enchant -> Imprint -> Socket -> Masterwork)."""
+    if verdict not in ("KEEP", "ENCHANT"):
+        return []
+
+    steps: list[CraftingStep] = []
+    is_unique = item.rarity in ("unique", "mythic")
+
+    # 1. Temper FIRST (non-uniques only) — never waste gold Enchanting an item before knowing its Tempers hit!
+    if not is_unique and rules.recommended_tempers:
+        has_unused_tempers = (
+            item.tempers_current is None
+            or item.tempers_max is None
+            or item.tempers_current == item.tempers_max
+        )
+        if has_unused_tempers:
+            steps.append(
+                CraftingStep(
+                    step=len(steps) + 1,
+                    action="TEMPER",
+                    detail=(
+                        f"Temper FIRST at Blacksmith ({', '.join(rules.recommended_tempers)}) "
+                        "before spending gold on Enchanting."
+                    ),
+                )
+            )
+
+    # 2. Enchant unwanted affix at Occultist
+    if not is_unique and reroll_suggestion:
+        steps.append(
+            CraftingStep(
+                step=len(steps) + 1,
+                action="ENCHANT",
+                detail=f"At Occultist: {reroll_suggestion}.",
+            )
+        )
+
+    # 3. Imprint build's preferred Legendary Aspect if not already present
+    if not is_unique and rules.preferred_aspects and aspect_hit is None:
+        first_asp = rules.preferred_aspects[0]
+        src = lookup_aspect_source(first_asp.name, first_asp.source)
+        steps.append(
+            CraftingStep(
+                step=len(steps) + 1,
+                action="IMPRINT",
+                detail=f"Imprint '{first_asp.name}' at Occultist (Source: {src}).",
+            )
+        )
+
+    # 4. Add sockets & insert recommended Gems/Runes
+    if item.slot in _SOCKETABLE_SLOTS and rules.recommended_gems and len(item.sockets) == 0:
+        steps.append(
+            CraftingStep(
+                step=len(steps) + 1,
+                action="SOCKET",
+                detail=f"Add socket(s) at Jeweler and insert {', '.join(rules.recommended_gems)}.",
+            )
+        )
+
+    # 5. Masterwork / Quality upgrades last
+    if rules.masterwork_targets and (item.quality is None or item.quality < 25):
+        steps.append(
+            CraftingStep(
+                step=len(steps) + 1,
+                action="MASTERWORK",
+                detail=f"Masterwork at Blacksmith — aim crits on {', '.join(rules.masterwork_targets)}.",
+            )
+        )
+
+    return steps
 
 
 def _match_unique(item: Item, targets: list[UniqueTarget]) -> UniqueTarget | None:
@@ -126,7 +299,6 @@ def _match_aspect(item: Item, targets: list[AspectTarget]) -> AspectTarget | Non
             p_low = phrase.lower()
             if p_low in text_low or fuzz.partial_ratio(p_low, text_low) >= 85.0:
                 hits += 1
-        # Require all phrases if <=2 phrases, else at least ceil(65%)
         needed = len(t.match_phrases) if len(t.match_phrases) <= 2 else max(2, (len(t.match_phrases) * 2 + 2) // 3)
         if hits >= needed:
             return t
@@ -150,7 +322,10 @@ def _evaluate_affixes(
             if spec.min_value is not None and aff.value is not None:
                 meets_min = aff.value >= spec.min_value
                 if not meets_min:
-                    reason = f"Matches {spec.priority} affix, but roll ({aff.value:g}) is below target ({spec.min_value:g})"
+                    reason = (
+                        f"Matches {spec.priority} affix, but roll ({aff.value:g}) "
+                        f"is below target ({spec.min_value:g})"
+                    )
             matched.append(
                 AffixFinding(
                     canonical_name=aff.canonical_name,
@@ -187,8 +362,112 @@ def _evaluate_affixes(
     return matched, unwanted, missing_names
 
 
-def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
+def _base_stat_value(item: Item, kind: str) -> float | None:
+    for st in item.stats:
+        if st.kind == kind and st.value is not None:
+            return st.value
+    return None
+
+
+def _item_build_strength(item: Item, rules: SlotRules) -> tuple[float, int, int, bool]:
+    """Transparent comparison tuple: (weighted_affix_score, matched_count, ga_matched, has_target_unique)."""
+    matched, _, _ = _evaluate_affixes(item.affixes, rules)
+    weight = sum(_PRIORITY_WEIGHT.get(m.priority or "useful", 1.0) + (1.5 if m.is_greater_affix else 0.0) for m in matched)
+    ga_count = sum(1 for m in matched if m.is_greater_affix)
+    unique_hit = _match_unique(item, rules.preferred_uniques) is not None
+    if unique_hit:
+        weight += 5.0
+    return weight, len(matched), ga_count, unique_hit
+
+
+def compare_items(
+    candidate: Item,
+    equipped: Item,
+    build: BuildProfile,
+    equipped_scanned_at: str | None = None,
+) -> UpgradeComparison:
+    """Compare a candidate item head-to-head against an equipped item for the same slot."""
+    rules = build.get_slot_rules(candidate.slot)
+    deltas: list[str] = []
+
+    if rules is None:
+        return UpgradeComparison(
+            status="SIDEGRADE",
+            summary=f"No build rules for slot '{candidate.slot}' to compare.",
+            equipped_name=equipped.name,
+            equipped_scanned_at=equipped_scanned_at,
+        )
+
+    c_w, c_n, c_ga, c_uniq = _item_build_strength(candidate, rules)
+    e_w, e_n, e_ga, e_uniq = _item_build_strength(equipped, rules)
+
+    if c_uniq and not e_uniq:
+        deltas.append("Gains target build Unique")
+    elif e_uniq and not c_uniq:
+        deltas.append("Loses target build Unique")
+
+    if c_n != e_n:
+        deltas.append(f"Priority affixes: {c_n} vs {e_n} equipped ({c_n - e_n:+d})")
+    else:
+        deltas.append(f"Same priority affix count ({c_n})")
+
+    if c_ga != e_ga:
+        deltas.append(f"Greater Affix matches: {c_ga} vs {e_ga} ({c_ga - e_ga:+d})")
+
+    # Compare shared matched affix rolls directly (e.g. +141 vs +130 Strength)
+    eq_by_key = {a.canonical_name: a for a in equipped.affixes if a.value is not None}
+    wanted_keys = {ap.key for ap in rules.affixes}
+    shared_val_delta = 0.0
+    for aff in candidate.affixes:
+        if aff.canonical_name in wanted_keys and aff.canonical_name in eq_by_key and aff.value is not None:
+            eq_val = eq_by_key[aff.canonical_name].value or 0.0
+            diff = aff.value - eq_val
+            if abs(diff) >= 0.05:
+                unit = "%" if aff.is_percent else ""
+                deltas.append(f"{aff.display_name}: {diff:+.1f}{unit}".replace(".0", ""))
+                shared_val_delta += diff / max(1.0, abs(eq_val))
+
+    # Compare base DPS or Armor
+    for kind, label in (("dps", "DPS"), ("armor", "Armor")):
+        cv = _base_stat_value(candidate, kind)
+        ev = _base_stat_value(equipped, kind)
+        if cv is not None and ev is not None and abs(cv - ev) >= 1.0:
+            deltas.append(f"{label}: {cv - ev:+.0f}")
+
+    # Item Power delta
+    if candidate.item_power is not None and equipped.item_power is not None and candidate.item_power != equipped.item_power:
+        deltas.append(f"Item Power: {candidate.item_power - equipped.item_power:+d}")
+
+    # Decide clear status
+    if c_w >= e_w + 0.75 or (abs(c_w - e_w) < 0.75 and shared_val_delta > 0.08):
+        status: UpgradeStatus = "UPGRADE"
+        summary = f"Better for {build.name} ({c_n} matched affixes vs {e_n} equipped)"
+    elif e_w >= c_w + 0.75 or (abs(c_w - e_w) < 0.75 and shared_val_delta < -0.08):
+        status = "DOWNGRADE"
+        summary = f"Weaker than equipped '{equipped.name}' ({c_n} matched affixes vs {e_n})"
+    else:
+        status = "SIDEGRADE"
+        summary = f"Similar build value to equipped '{equipped.name}' ({c_n} vs {e_n} matches)"
+
+    return UpgradeComparison(
+        status=status,
+        summary=summary,
+        equipped_name=equipped.name,
+        equipped_scanned_at=equipped_scanned_at,
+        deltas=deltas[:4],
+    )
+
+
+def evaluate_item(
+    item: Item,
+    build: BuildProfile,
+    equipped_item: Item | None = None,
+    equipped_scanned_at: str | None = None,
+    duplicate_resist_notes: list[str] | None = None,
+) -> EvaluationResult:
     """Evaluate a parsed Diablo IV Item against a BuildProfile with transparent reasoning."""
+    stage_name = build.stage_label
+
     # 1. Non-equipment items (Gems)
     if item.rarity == "gem" or item.slot == "gem":
         return EvaluationResult(
@@ -199,6 +478,7 @@ def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
             item_name=item.name,
             slot=item.slot,
             rarity=item.rarity,
+            stage=stage_name,
             reasons=["Gems are not evaluated against armor/weapon slot rules."],
         )
 
@@ -213,13 +493,26 @@ def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
             item_name=item.name,
             slot=item.slot,
             rarity=item.rarity,
+            stage=stage_name,
             reasons=[
                 f"Active build '{build.name}' does not configure priorities for slot '{item.slot}'."
             ],
         )
 
+    slot_rec = _build_slot_recommendation(rules)
     matched, unwanted, missing = _evaluate_affixes(item.affixes, rules)
     reasons: list[str] = []
+    if duplicate_resist_notes:
+        reasons.extend(duplicate_resist_notes)
+
+    upgrade_cmp: UpgradeComparison | None = None
+    if equipped_item is not None and not item.is_equipped and equipped_item.slot == item.slot:
+        upgrade_cmp = compare_items(
+            candidate=item,
+            equipped=equipped_item,
+            build=build,
+            equipped_scanned_at=equipped_scanned_at,
+        )
 
     # Check Item Power threshold
     below_ip = item.item_power is not None and item.item_power < build.min_item_power
@@ -247,19 +540,24 @@ def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
         )
         if not aspect_ok:
             headline += " — low unique power roll"
+        verdict: Verdict = "KEEP" if not below_ip else "SALVAGE"
         return EvaluationResult(
-            verdict="KEEP" if not below_ip else "SALVAGE",
+            verdict=verdict,
             headline=headline,
             build_id=build.id,
             build_name=build.name,
             item_name=item.name,
             slot=item.slot,
             rarity=item.rarity,
+            stage=stage_name,
             matched_affixes=matched,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             unique_match=unique_hit.name,
             reasons=reasons,
+            slot_recommendation=slot_rec,
+            crafting_plan=_build_crafting_plan(item, rules, verdict, None, None),
+            upgrade_comparison=upgrade_cmp,
         )
 
     # Non-target Unique item: Uniques cannot be Enchanted or have Aspects imprinted!
@@ -276,13 +574,16 @@ def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
             item_name=item.name,
             slot=item.slot,
             rarity=item.rarity,
+            stage=stage_name,
             matched_affixes=matched,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             reasons=reasons,
+            slot_recommendation=slot_rec,
+            upgrade_comparison=upgrade_cmp,
         )
 
-    # Check minimum rarity (e.g. Magic items when slot wants Rare/Legendary+)
+    # Check minimum rarity
     item_rank = _RARITY_RANK.get(item.rarity, 0)
     min_rank = _RARITY_RANK.get(rules.min_rarity, 3)
     if item_rank < min_rank:
@@ -297,10 +598,13 @@ def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
             item_name=item.name,
             slot=item.slot,
             rarity=item.rarity,
+            stage=stage_name,
             matched_affixes=matched,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             reasons=reasons,
+            slot_recommendation=slot_rec,
+            upgrade_comparison=upgrade_cmp,
         )
 
     n_matched = len(matched)
@@ -311,11 +615,24 @@ def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
     if aspect_hit is not None:
         reasons.append(f"Has desired build aspect '{aspect_hit.name}'.")
 
+    # Stage Greater Affix gate (e.g. Endgame stage requires >= 1 GA match)
+    below_ga = rules.min_ga > 0 and ga_matches < rules.min_ga
+    if below_ga:
+        reasons.append(
+            f"Stage '{stage_name or build.active_stage}' requires at least {rules.min_ga} Greater Affix match (found {ga_matches})."
+        )
+
     # Decide verdict: KEEP vs ENCHANT vs ASPECT vs SALVAGE
-    if not below_ip and n_matched >= rules.min_matches_keep:
+    if not below_ip and not below_ga and n_matched >= rules.min_matches_keep:
         headline = f"Matches {n_matched}/{n_total} desired affixes for {item.slot}"
         if aspect_hit:
             headline += f" + target aspect ({aspect_hit.name})"
+        # If there is still an unwanted affix on a KEEP item, still offer a helpful reroll hint
+        reroll_hint = None
+        if rules.allow_enchant and item.rarity not in ("unique", "mythic") and unwanted and missing:
+            src = unwanted[0]
+            src_val = _fmt_value(src.value, src.is_percent, src.is_multiplicative)
+            reroll_hint = f"Reroll '{src_val}{src.display_name}' -> '{' or '.join(missing[:2])}'"
         return EvaluationResult(
             verdict="KEEP",
             headline=headline,
@@ -324,17 +641,23 @@ def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
             item_name=item.name,
             slot=item.slot,
             rarity=item.rarity,
+            stage=stage_name,
             matched_affixes=matched,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
+            reroll_suggestion=reroll_hint,
             aspect_match=aspect_hit.name if aspect_hit else None,
             reasons=reasons,
+            slot_recommendation=slot_rec,
+            crafting_plan=_build_crafting_plan(item, rules, "KEEP", reroll_hint, aspect_hit),
+            upgrade_comparison=upgrade_cmp,
         )
 
-    # Enchant candidate: exactly 1 affix away from min_matches_keep, has a rerollable unwanted affix, and not a Unique
+    # Enchant candidate: 1 affix away from min_matches_keep
     can_enchant = (
         rules.allow_enchant
         and not below_ip
+        and not below_ga
         and item.rarity not in ("unique", "mythic")
         and n_matched == max(1, rules.min_matches_keep - 1)
         and len(unwanted) >= 1
@@ -354,15 +677,19 @@ def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
             item_name=item.name,
             slot=item.slot,
             rarity=item.rarity,
+            stage=stage_name,
             matched_affixes=matched,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             reroll_suggestion=suggestion,
             aspect_match=aspect_hit.name if aspect_hit else None,
             reasons=reasons,
+            slot_recommendation=slot_rec,
+            crafting_plan=_build_crafting_plan(item, rules, "ENCHANT", suggestion, aspect_hit),
+            upgrade_comparison=upgrade_cmp,
         )
 
-    # Not enough affixes, but carries a desired Legendary Aspect -> Codex / Aspect salvage!
+    # Codex / Aspect extraction candidate
     if aspect_hit is not None:
         headline = f"Low affix match ({n_matched}/{n_total}), but carries target aspect '{aspect_hit.name}'."
         return EvaluationResult(
@@ -373,11 +700,14 @@ def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
             item_name=item.name,
             slot=item.slot,
             rarity=item.rarity,
+            stage=stage_name,
             matched_affixes=matched,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             aspect_match=aspect_hit.name,
             reasons=reasons,
+            slot_recommendation=slot_rec,
+            upgrade_comparison=upgrade_cmp,
         )
 
     return EvaluationResult(
@@ -388,8 +718,11 @@ def evaluate_item(item: Item, build: BuildProfile) -> EvaluationResult:
         item_name=item.name,
         slot=item.slot,
         rarity=item.rarity,
+        stage=stage_name,
         matched_affixes=matched,
         unwanted_affixes=unwanted,
         missing_affixes=missing,
         reasons=reasons,
+        slot_recommendation=slot_rec,
+        upgrade_comparison=upgrade_cmp,
     )

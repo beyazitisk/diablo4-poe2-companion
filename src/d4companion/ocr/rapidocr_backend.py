@@ -5,9 +5,11 @@ from pathlib import Path
 
 import numpy as np
 
+from d4companion.paths import get_models_dir
+
 from .base import BBox, OcrLine, OcrResult
 
-_DEFAULT_MODELS_DIR = Path(__file__).resolve().parents[3] / "models"
+_DEFAULT_MODELS_DIR = get_models_dir()
 
 
 class RapidOcrBackend:
