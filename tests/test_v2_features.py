@@ -131,8 +131,9 @@ def test_bilingual_tr_coach_and_lord_of_hatred_talisman_evaluator():
     ev_tr = evaluate_item(gloves, build, dlc_config=DlcConfig(), lang="tr")
     assert ev_tr.verdict == "ENCHANT"
     assert verdict_label(ev_tr.verdict, "tr") == "ENCHANT YAP"
-    assert any("Blacksmith -> Tempering tab" in s.detail and "ÖNCE" in s.detail for s in ev_tr.crafting_plan)
-    assert any("Occultist -> Enchant Item tab" in s.detail for s in ev_tr.crafting_plan)
+    assert "Hedefe 1 stat kaldı" in ev_tr.headline
+    assert any("Demirci (Blacksmith → Tempering)" in s.detail and "ÖNCE" in s.detail for s in ev_tr.crafting_plan)
+    assert any("Büyücü (Occultist → Enchant Item)" in s.detail for s in ev_tr.crafting_plan)
 
     # Lord of Hatred Charm evaluation: IGNORE with No-DLC alternative when LoH=False, KEEP when LoH=True
     charm = Item(
@@ -375,3 +376,85 @@ def test_v2_overlay_widgets_render_cleanly(tmp_path: Path):
     html_out = card.render_evaluation_html(ev, elapsed_ms=72.0)
     assert "ENCHANT YAP" in html_out or "PARÇALA" in html_out
     assert tr("build_target_for", "tr") in html_out
+    assert "Eldiven" in html_out
+
+    # Unified Control Center + Clean 6-group Tray Menu test
+    from d4companion.overlay.app import CompanionController
+    from d4companion.overlay.control_center import ControlCenterDialog
+
+    cc = ControlCenterDialog(
+        builds_dir=BUILDS_DIR,
+        active_build=build,
+        dlc_config=DlcConfig(),
+        progress=progress,
+        ledger=ledger,
+        town_checklist=tc,
+        lang="tr",
+    )
+    cc.show()
+    app.processEvents()
+    cc_png = tmp_path / "control_center.png"
+    assert cc.grab().save(str(cc_png)) and cc_png.stat().st_size > 10000
+    cc.hide()
+
+    ctrl = CompanionController(
+        app=app,
+        builds_dir=BUILDS_DIR,
+        initial_build_path=BUILDS_DIR / "barbarian_earthquake_berserker.yaml",
+        lang="tr",
+        ledger_path=tmp_path / "g.json",
+    )
+    # Clean 6-group tray menu (header x2 + sep + 5 actions/submenus + sep + quit = 10 actions max)
+    assert len(ctrl._tray_menu.actions()) <= 11
+    assert any("Kontrol Merkezini Aç" in a.text() for a in ctrl._tray_menu.actions())
+    ctrl.tray.hide()
+
+
+def test_full_page_ctrl_a_paste_and_local_saved_html_import(tmp_path: Path):
+    from d4companion.builds import import_build
+
+    # Full-page Ctrl+A -> Ctrl+C paste with navigation noise + bare Gems/Runes
+    noisy_page = """
+    Mobalytics
+    Sign In
+    Tier List
+    Builds
+    Weapon
+    Paragon
+    Whirlwind Barbarian Guide
+    Helm
+    Tuskhelm of Joritz the Mighty
+    Strength
+    Cooldown Reduction
+    Ruby
+    Gloves
+    Aspect of Fierce Winds
+    Attack Speed
+    Critical Strike Chance
+    Maximum Life (Worldly Endurance - Defensive)
+    Cookie Policy
+    Privacy Policy
+    """
+    res = import_build(noisy_page, builds_dir=tmp_path)
+    assert res.success and res.profile is not None
+    # Empty nav 'Weapon' bucket must be pruned, real Helm & Gloves preserved!
+    assert "helm" in res.profile.slots and "gloves" in res.profile.slots
+    assert "one_handed_weapon" not in res.profile.slots
+    assert "Ruby" in res.profile.slots["helm"].recommended_gems
+
+    # Local saved HTML file (Ctrl+S from normal browser)
+    saved_html = tmp_path / "mobalytics_saved.html"
+    saved_html.write_text(
+        """<html><head><title>Hammer Barbarian - Mobalytics</title></head>
+        <body><nav>Sign In | Tier List | Weapon</nav>
+        <main>
+        <h3>Helm</h3><p>Harlequin Crest</p><p>Cooldown Reduction</p><p>Maximum Life</p>
+        <h3>Pants</h3><p>Juggernaut's Aspect</p><p>Strength</p><p>Armor</p>
+        </main><footer>Privacy Policy</footer></body></html>""",
+        encoding="utf-8",
+    )
+    res_html = import_build(saved_html, builds_dir=tmp_path)
+    assert res_html.success and res_html.source_kind == "html" and res_html.profile is not None
+    assert "helm" in res_html.profile.slots and "pants" in res_html.profile.slots
+    assert res_html.profile.slots["helm"].preferred_uniques[0].name == "Harlequin Crest"
+

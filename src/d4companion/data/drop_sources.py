@@ -193,6 +193,46 @@ def lookup_aspect_source(name: str, explicit_source: str | None = None) -> str:
     return "World Drops / Purveyor of Curiosities (Obols)"
 
 
-def lookup_slot_farm_tip(slot: str) -> str:
+def localize_source_text(text: str, lang: str = "en") -> str:
+    """Translate common drop-source phrasing into clean natural Turkish while keeping proper nouns intact."""
+    if lang != "tr" or not text:
+        return text
+    s = text
+    replacements = (
+        ("Lair Bosses / World Drops / Purveyor of Curiosities (Obols)", "Lair Boss'ları / Dünya Düşüşü / Purveyor of Curiosities (Obols)"),
+        ("World Drops / Purveyor of Curiosities (Obols)", "Dünya Düşüşü / Purveyor of Curiosities (Obols)"),
+        ("Helltide Chests / Purveyor of Curiosities (Obols)", "Helltide Sandıkları / Purveyor of Curiosities (Obols)"),
+        ("Purveyor of Curiosities (Obols:", "Purveyor of Curiosities (Obols Çek:"),
+        ("or Helltide Tortured Gift of Protection", "veya Helltide Koruma Sandığı"),
+        ("or Helltide Tortured Gift of Heavy Weaponry", "veya Helltide Silah Sandığı"),
+        ("or Helltide Tortured Gift of Light Weaponry", "veya Helltide Hafif Silah Sandığı"),
+        ("or Helltide Tortured Gift of Jewelry", "veya Helltide Takı Sandığı"),
+        ("World Drop / Obols (Gamble ", "Dünya Düşüşü / Obols (Çek: "),
+        ("Offensive pool)", "Ofansif havuz)"),
+        ("Defensive pool)", "Defansif havuz)"),
+        ("Resource pool)", "Kaynak havuzu)"),
+        ("Utility pool)", "Yardımcı havuz)"),
+        ("Mobility pool)", "Hareketlilik havuzu)"),
+        ("— unlocks in Codex", "— Codex of Power'da açılır"),
+        ("Dungeon:", "Zindan:"),
+        ("(Lair Boss)", "(Lair Boss)"),
+        ("1H Weapons or Gloves", "Tek El Silah veya Eldiven"),
+        ("Boots or Pants", "Bot veya Pantolon"),
+        ("Rings", "Yüzük"),
+        ("Pants", "Pantolon"),
+        ("Gloves", "Eldiven"),
+        ("Helm", "Miğfer"),
+        ("Chest", "Göğüslük"),
+        ("Boots", "Bot"),
+        ("Amulet", "Kolye"),
+        ("Ring", "Yüzük"),
+    )
+    for src, dst in replacements:
+        s = s.replace(src, dst)
+    return s
+
+
+def lookup_slot_farm_tip(slot: str, lang: str = "en") -> str:
     tips: dict[str, str] = _load_catalog()["slot_obol_tips"]
-    return tips.get(slot.lower(), "Helltide Chests / Purveyor of Curiosities (Obols)")
+    raw = tips.get(slot.lower(), "Helltide Chests / Purveyor of Curiosities (Obols)")
+    return localize_source_text(raw, lang=lang)

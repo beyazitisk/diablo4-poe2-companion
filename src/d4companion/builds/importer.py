@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html as html_lib
 import json
 import re
 import urllib.error
@@ -11,10 +12,10 @@ from typing import Any
 import yaml
 from rapidfuzz import fuzz, process
 
-from d4companion.data.drop_sources import _load_catalog, lookup_aspect_source, lookup_unique_source
-from d4companion.parsing.affix_catalog import match_affix_label, slugify_affix
+from d4companion.data.drop_sources import _load_catalog, is_dlc_rune, lookup_aspect_source, lookup_unique_source
+from d4companion.parsing.affix_catalog import GEM_NAMES, match_affix_label, slugify_affix
 
-from .d4builds_importer import dump_js_rendered_dom, import_d4builds_url, is_d4builds_url
+from .d4builds_importer import dump_js_rendered_dom, import_d4builds_url, is_d4builds_url, parse_d4builds_dom
 from .loader import load_build_profile
 from .maxroll_importer import import_maxroll_url, is_maxroll_url
 from .schema import BuildProfile
@@ -157,7 +158,45 @@ _NOISE_PASTE_LINES = {
     "item stat priorities",
     "gear & aspects",
     "equipment",
+    "sign in",
+    "log in",
+    "register",
+    "tier list",
+    "builds",
+    "build guides",
+    "paragon",
+    "skills",
+    "skill tree",
+    "changelog",
+    "guides",
+    "cookie policy",
+    "privacy policy",
+    "terms of service",
+    "mobalytics",
+    "d4builds",
+    "maxroll",
+    "diablo 4",
+    "diablo iv",
+    "overview",
+    "gameplay",
+    "leveling",
+    "endgame",
+    "pit push",
+    "speedfarming",
+    "copy link",
+    "share",
 }
+
+_GEM_NAMES_LOWER = {g.lower() for g in GEM_NAMES}
+
+
+def _looks_like_gem_or_rune(line: str) -> str | None:
+    cleaned = line.strip()
+    if not cleaned or len(cleaned) > 32:
+        return None
+    if cleaned.lower() in _GEM_NAMES_LOWER or is_dlc_rune(cleaned):
+        return cleaned
+    return None
 
 
 @dataclass
@@ -526,6 +565,12 @@ def parse_build_text(
                 bucket["uniques" if ua[0] == "unique" else "aspects"].append(ua[1])
                 continue
 
+            # Bare Gem or Rune line copied from browser (e.g. 'Ruby', 'Grand Diamond', 'Igni', 'Bac+Tec')
+            gr = _looks_like_gem_or_rune(line)
+            if gr is not None:
+                bucket["gems"].append(gr)
+                continue
+
             # Bare known affix line copied from browser (e.g. 'Strength', 'Cooldown Reduction', 'Primary Core Stat')
             if len(line) <= 65:
                 k, d, ok = _normalize_affix_token(line, primary_stat=primary_stat)
@@ -533,7 +578,46 @@ def parse_build_text(
                     bucket["affixes"].append((k, d))
                     continue
 
-    return _build_yaml_dict(build_name, class_name, description, slots_acc), warnings
+    # Prune empty slot buckets accidentally triggered by sidebar nav labels (e.g. 'Weapon' in top menu)
+    non_empty_slots = {
+        sl: b
+        for sl, b in slots_acc.items()
+        if b["affixes"] or b["uniques"] or b["aspects"] or b["tempers"] or b["gems"]
+    }
+    return _build_yaml_dict(build_name, class_name, description, non_empty_slots or slots_acc), warnings
+
+
+def _extract_from_local_html(html_text: str, filename_stem: str) -> tuple[dict[str, Any] | None, list[str], str | None]:
+    """Parse a user-saved local browser HTML file (Ctrl+S) without any network requests."""
+    if "builder__gear__item" in html_text or "builder__stats__group" in html_text:
+        d4_data, d4_warns, d4_err = parse_d4builds_dom(html_text, url=f"local:{filename_stem}")
+        if d4_data and not d4_err:
+            d4_data["description"] = f"Imported from local saved HTML ({filename_stem})"
+            return d4_data, d4_warns, None
+
+    m_title = re.search(r"<title[^>]*>(.*?)</title>", html_text, re.I | re.S)
+    page_title = (
+        html_lib.unescape(re.sub(r"\s+", " ", m_title.group(1))).strip()
+        if m_title
+        else filename_stem.replace("_", " ").title()
+    )
+    page_title = re.sub(r"\s*[\-|–|·]\s*(?:Maxroll|Mobalytics|D4\s*Builds|Diablo\s*4).*$", "", page_title, flags=re.I).strip()
+
+    cleaned = re.sub(r"<(script|style|nav|footer|svg|noscript)[^>]*>.*?</\1>", "\n", html_text, flags=re.I | re.S)
+    cleaned = re.sub(r"<[^>]+>", "\n", cleaned)
+    cleaned = html_lib.unescape(cleaned)
+    cleaned = re.sub(r"\n{2,}", "\n", cleaned)
+
+    data, warnings = parse_build_text(cleaned, default_name=page_title or filename_stem)
+    if not data.get("slots"):
+        return (
+            None,
+            warnings,
+            "Could not extract gear slots from the saved HTML file. "
+            "Try opening the build in your browser, pressing Ctrl+A then Ctrl+C, and pasting the text directly.",
+        )
+    data["description"] = f"Imported from local saved HTML ({filename_stem})"
+    return data, warnings, None
 
 
 def _extract_from_html_or_next_data(html_text: str, url: str) -> tuple[dict[str, Any] | None, list[str], str | None]:
@@ -608,9 +692,9 @@ def import_build(
                     success=False,
                     source_kind="url",
                     error=(
-                        "Mobalytics protects pages with Cloudflare bot verification against automated requests. "
-                        "Open the Mobalytics guide in your browser, highlight the Gear & Stat Priorities section, "
-                        "press Ctrl+C, and paste it directly into the box below!"
+                        "Mobalytics protects pages with Cloudflare anti-bot verification (automated bypass is disabled). "
+                        "Fast 2-step workaround: open the guide in your normal browser, press Ctrl+A then Ctrl+C "
+                        "(or Save Page Ctrl+S as .html), and import it right here!"
                     ),
                 )
             req = urllib.request.Request(
@@ -658,13 +742,18 @@ def import_build(
         # 2. Local file path or pasted raw text/JSON
         p = Path(raw)
         if "\n" not in raw and len(raw) < 260 and p.exists() and p.is_file():
-            content = p.read_text(encoding="utf-8")
+            content = p.read_text(encoding="utf-8", errors="replace")
             if p.suffix.lower() in (".yaml", ".yml"):
                 data = yaml.safe_load(content)
                 source_kind = "yaml"
             elif p.suffix.lower() == ".json":
                 data = json.loads(content)
                 source_kind = "json"
+            elif p.suffix.lower() in (".html", ".htm"):
+                data, warnings, err = _extract_from_local_html(content, p.stem)
+                source_kind = "html"
+                if err:
+                    return ImportResult(success=False, source_kind="html", warnings=warnings, error=err)
             else:
                 data, warnings = parse_build_text(content, default_name=p.stem.replace("_", " ").title())
                 source_kind = "text"

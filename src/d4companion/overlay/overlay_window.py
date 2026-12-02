@@ -7,7 +7,15 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
 
 from d4companion.builds import EvaluationResult, UpgradeComparison
-from d4companion.i18n import tr, upgrade_label, verdict_label
+from d4companion.i18n import (
+    action_label,
+    priority_label,
+    rarity_label,
+    slot_label,
+    tr,
+    upgrade_label,
+    verdict_label,
+)
 from d4companion.live.win32_window import apply_clickthrough_overlay_flags
 
 _VERDICT_THEME: dict[str, tuple[str, str, str]] = {
@@ -174,7 +182,7 @@ class OverlayCard(QWidget):
         stage_txt = f" &bull; {esc(ev.stage)}" if ev.stage else ""
         parts.append(
             f"<div style='color:#a99d8d; font-size:11px; margin-top:2px;'>"
-            f"{esc(ev.rarity.title())} &bull; {esc(ev.slot.replace('_', ' ').title())} &bull; {esc(ev.build_name)}{stage_txt}"
+            f"{esc(rarity_label(ev.rarity, lang))} &bull; {esc(slot_label(ev.slot, lang))} &bull; {esc(ev.build_name)}{stage_txt}"
             f"</div>"
         )
 
@@ -217,10 +225,11 @@ class OverlayCard(QWidget):
             for m in ev.matched_affixes:
                 val = _fmt_affix_val(m.value, m.is_percent, m.is_multiplicative)
                 ga = " <span style='color:#ff6b6b; font-weight:700;'>[GA]</span>" if m.is_greater_affix else ""
+                p_lbl = priority_label(m.priority, lang)
                 parts.append(
                     f"<div style='color:#58d68d; font-size:12px; margin-bottom:2px;'>"
                     f"&#10003; {esc(val)}{esc(m.display_name)}{ga} "
-                    f"<span style='color:#8f8579; font-size:11px;'>({esc(m.priority or '')})</span></div>"
+                    f"<span style='color:#8f8579; font-size:11px;'>({esc(p_lbl)})</span></div>"
                 )
             for u in ev.unwanted_affixes:
                 val = _fmt_affix_val(u.value, u.is_percent, u.is_multiplicative)
@@ -233,7 +242,7 @@ class OverlayCard(QWidget):
         # Crafting Coach (safe step-by-step order) OR standalone Enchant Reroll callout
         if ev.crafting_plan:
             first = ev.crafting_plan[0]
-            next_steps = " &rarr; ".join(esc(s.action.title()) for s in ev.crafting_plan[1:4])
+            next_steps = " &rarr; ".join(esc(action_label(s.action, lang)) for s in ev.crafting_plan[1:4])
             next_line = (
                 f"<div style='color:#b9c7c4; font-size:10.5px; margin-top:2px;'>"
                 f"{esc(tr('then_steps', lang))}: {next_steps}</div>"
@@ -243,7 +252,7 @@ class OverlayCard(QWidget):
             parts.append(
                 f"<table width='100%' cellspacing='0' cellpadding='6' style='margin-top:6px;'><tr>"
                 f"<td style='background-color:#262319; color:#fde3a7; font-size:11.5px;'>"
-                f"<b>{esc(tr('next_craft_step', lang))} [{esc(first.action)}]:</b> {esc(first.detail)}"
+                f"<b>{esc(tr('next_craft_step', lang))} [{esc(action_label(first.action, lang))}]:</b> {esc(first.detail)}"
                 f"{next_line}"
                 f"</td></tr></table>"
             )
@@ -257,10 +266,10 @@ class OverlayCard(QWidget):
         # Build Target Suggestion for this Slot (Target Unique/Aspect + Boss/Dungeon Drop Source + Top Affixes + Tempers/Gems)
         if ev.slot_recommendation is not None:
             rec = ev.slot_recommendation
-            slot_lbl = rec.slot.replace("_", " ").title()
+            slot_lbl = slot_label(rec.slot, lang)
             rec_rows: list[str] = [
                 f"<div style='color:#d9b878; font-weight:700; font-size:11.5px;'>"
-                f"{esc(tr('build_target_for', lang))} {esc(slot_lbl)}</div>"
+                f"{esc(tr('build_target_for', lang))}: {esc(slot_lbl)}</div>"
             ]
             if rec.top_affixes:
                 rec_rows.append(
@@ -318,6 +327,7 @@ class OverlayCard(QWidget):
     ) -> str:
         """Render a head-to-head dual-column comparison card for Shift-Compare view."""
         esc = html.escape
+        lang = self.lang
         parts: list[str] = []
 
         if comparison is not None:
@@ -326,7 +336,7 @@ class OverlayCard(QWidget):
             parts.append(
                 f"<table width='100%' cellspacing='0' cellpadding='6'><tr>"
                 f"<td style='background-color:{ubg}; color:{ufg}; font-size:13px;'>"
-                f"<b>COMPARE VIEW: {esc(comparison.status)}</b> &mdash; {esc(comparison.summary)}"
+                f"<b>{esc(tr('compare_view', lang).upper())}: {esc(upgrade_label(comparison.status, lang))}</b> &mdash; {esc(comparison.summary)}"
                 f"{('<div style=\"font-size:11px; margin-top:3px;\">' + deltas + '</div>') if deltas else ''}"
                 f"</td>"
                 f"<td align='right' valign='top' style='background-color:{ubg}; color:#a99d8d; font-size:11px;'>"
@@ -335,7 +345,7 @@ class OverlayCard(QWidget):
         else:
             parts.append(
                 f"<div style='color:#f5e6c8; font-weight:700; font-size:13px; margin-bottom:4px;'>"
-                f"COMPARE VIEW (2 Tooltips) &mdash; <span style='color:#8f8579; font-size:11px;'>{elapsed_ms:.0f} ms</span></div>"
+                f"{esc(tr('compare_view', lang).upper())} &mdash; <span style='color:#8f8579; font-size:11px;'>{elapsed_ms:.0f} ms</span></div>"
             )
 
         def _col_html(ev: EvaluationResult, tag: str) -> str:
@@ -343,9 +353,9 @@ class OverlayCard(QWidget):
             rows = [
                 f"<div style='color:#8f8579; font-size:10px; text-transform:uppercase;'>{esc(tag)}</div>",
                 f"<div style='margin-top:2px;'>"
-                f"<span style='background-color:{bbg}; color:{bfg}; font-weight:700; font-size:11px;'>&nbsp;{esc(ev.verdict)}&nbsp;</span> "
+                f"<span style='background-color:{bbg}; color:{bfg}; font-weight:700; font-size:11px;'>&nbsp;{esc(verdict_label(ev.verdict, lang))}&nbsp;</span> "
                 f"<b style='color:#f5e6c8; font-size:12px;'>{esc(ev.item_name)}</b></div>",
-                f"<div style='color:#a99d8d; font-size:10.5px; margin-top:2px;'>{esc(ev.rarity.title())} &bull; {esc(ev.slot.replace('_', ' ').title())}</div>",
+                f"<div style='color:#a99d8d; font-size:10.5px; margin-top:2px;'>{esc(rarity_label(ev.rarity, lang))} &bull; {esc(slot_label(ev.slot, lang))}</div>",
                 "<div style='margin-top:4px;'>",
             ]
             for m in ev.matched_affixes:
@@ -367,7 +377,7 @@ class OverlayCard(QWidget):
         )
         parts.append(
             f"<div style='color:#6b6259; font-size:10px; margin-top:5px; text-align:right;'>"
-            f"[{esc(self.hotkey_label)}] Compare Scan &bull; Click-through overlay</div>"
+            f"[{esc(self.hotkey_label)}] {esc(tr('compare_footer', lang))}</div>"
         )
         return "".join(parts)
 
@@ -423,11 +433,12 @@ class OverlayCard(QWidget):
         border_hex, badge_bg, badge_fg = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
         self._apply_border(border_hex)
         esc = html.escape
+        lang = self.lang
         sub = ev.reroll_suggestion if ev.verdict == "ENCHANT" and ev.reroll_suggestion else ev.headline
-        up_tag = f" &bull; <b>{esc(ev.upgrade_comparison.status)}</b>" if ev.upgrade_comparison else ""
+        up_tag = f" &bull; <b>{esc(upgrade_label(ev.upgrade_comparison.status, lang))}</b>" if ev.upgrade_comparison else ""
         self._body.setText(
             f"<span style='background-color:{badge_bg}; color:{badge_fg}; font-weight:700; font-size:12px;'>"
-            f"&nbsp;&nbsp;{esc(ev.verdict)}&nbsp;&nbsp;</span>"
+            f"&nbsp;&nbsp;{esc(verdict_label(ev.verdict, lang))}&nbsp;&nbsp;</span>"
             f"&nbsp;<b style='color:#f5e6c8; font-size:12px;'>{esc(ev.item_name)}</b>"
             f"<div style='color:#c7bfb2; font-size:11px; margin-top:3px;'>{esc(sub)}{up_tag} "
             f"<span style='color:#7d7469;'>({elapsed_ms:.0f} ms)</span></div>"

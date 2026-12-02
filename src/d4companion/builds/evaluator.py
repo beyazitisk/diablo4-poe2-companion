@@ -16,6 +16,7 @@ from d4companion.data import (
     lookup_unique_source,
     resolve_socket_recommendations,
 )
+from d4companion.i18n import rarity_label, slot_label
 from d4companion.models import Affix, Item
 from d4companion.parsing.affix_catalog import AFFIX_CATALOG
 
@@ -279,8 +280,8 @@ def _build_crafting_plan(
         if has_unused_tempers:
             tempers_str = ", ".join(rules.recommended_tempers)
             detail = (
-                f"ÖNCE Blacksmith -> Tempering tab'a git: {tempers_str} bas "
-                "(Tempering Manual kullanır — Enchant için altın harcamadan önce Temper tuttur)."
+                f"ÖNCE Demirci (Blacksmith → Tempering) sekmesine git: {tempers_str} bas "
+                "(Tempering Manual gerekir — Enchant için altın harcamadan önce mutlaka Temper tuttur)."
                 if lang == "tr"
                 else f"Go to Blacksmith -> Tempering tab FIRST: roll {tempers_str} "
                 "(uses Tempering Manuals — always Temper before spending gold on Enchanting)."
@@ -290,8 +291,8 @@ def _build_crafting_plan(
     # 2. Enchant unwanted affix at Occultist
     if not is_unique and reroll_suggestion:
         detail = (
-            f"Occultist -> Enchant Item tab'a git: {reroll_suggestion} "
-            "(Gold + Forgotten Souls / Veiled Crystals kullanır)."
+            f"Büyücü (Occultist → Enchant Item) sekmesine git: {reroll_suggestion} "
+            "(Altın + Forgotten Souls / Veiled Crystals kullanır)."
             if lang == "tr"
             else f"Go to Occultist -> Enchant Item tab: {reroll_suggestion} "
             "(uses Gold + Forgotten Souls / Veiled Crystals)."
@@ -305,7 +306,7 @@ def _build_crafting_plan(
             lookup_aspect_source(first_asp.name, first_asp.source), eff_dlc, lang=lang
         )
         detail = (
-            f"Occultist -> Imprint Aspect tab'a git: Codex'ten '{first_asp.name}' bas (Kaynak: {src})."
+            f"Büyücü (Occultist → Imprint Aspect) sekmesine git: Codex'ten '{first_asp.name}' bas (Kaynak: {src})."
             if lang == "tr"
             else f"Go to Occultist -> Imprint Aspect tab: imprint '{first_asp.name}' from Codex (Source: {src})."
         )
@@ -321,7 +322,7 @@ def _build_crafting_plan(
         )
         gems_str = ", ".join(resolved_gems)
         detail = (
-            f"Jeweler -> Add Sockets tab'a git (Scattered Prism gerekir), sonra sokete {gems_str} tak."
+            f"Kuyumcu (Jeweler → Add Sockets) sekmesine git (Scattered Prism gerekir), sonra sokete {gems_str} tak."
             if lang == "tr"
             else f"Go to Jeweler -> Add Sockets tab (needs Scattered Prism), then insert {gems_str}."
         )
@@ -331,7 +332,7 @@ def _build_crafting_plan(
     if rules.masterwork_targets and (item.quality is None or item.quality < 25):
         mw_str = ", ".join(rules.masterwork_targets)
         detail = (
-            f"Blacksmith -> Masterworking tab'a git (Pit/Nightmare Dungeons'tan Obducite gerekir) — "
+            f"Demirci (Blacksmith → Masterworking) sekmesine git (Pit / Nightmare Dungeons'tan Obducite gerekir) — "
             f"crit hedefi: {mw_str}."
             if lang == "tr"
             else f"Go to Blacksmith -> Masterworking tab (uses Obducite from Pit/Nightmare Dungeons) — "
@@ -450,15 +451,21 @@ def compare_items(
     equipped: Item,
     build: BuildProfile,
     equipped_scanned_at: str | None = None,
+    lang: str = "en",
 ) -> UpgradeComparison:
     """Compare a candidate item head-to-head against an equipped item for the same slot."""
     rules = build.get_slot_rules(candidate.slot)
     deltas: list[str] = []
+    slbl = slot_label(candidate.slot, lang)
 
     if rules is None:
         return UpgradeComparison(
             status="SIDEGRADE",
-            summary=f"No build rules for slot '{candidate.slot}' to compare.",
+            summary=(
+                f"'{slbl}' slotu için karşılaştırma kuralı tanımlı değil."
+                if lang == "tr"
+                else f"No build rules for slot '{candidate.slot}' to compare."
+            ),
             equipped_name=equipped.name,
             equipped_scanned_at=equipped_scanned_at,
         )
@@ -467,17 +474,29 @@ def compare_items(
     e_w, e_n, e_ga, e_uniq = _item_build_strength(equipped, rules)
 
     if c_uniq and not e_uniq:
-        deltas.append("Gains target build Unique")
+        deltas.append("Build'in hedef Unique eşyasını kazandırır" if lang == "tr" else "Gains target build Unique")
     elif e_uniq and not c_uniq:
-        deltas.append("Loses target build Unique")
+        deltas.append("Üstündeki hedef Unique eşyasını kaybedersin" if lang == "tr" else "Loses target build Unique")
 
     if c_n != e_n:
-        deltas.append(f"Priority affixes: {c_n} vs {e_n} equipped ({c_n - e_n:+d})")
+        deltas.append(
+            f"Uyan stat: {c_n} (üstündeki: {e_n}, {c_n - e_n:+d})"
+            if lang == "tr"
+            else f"Priority affixes: {c_n} vs {e_n} equipped ({c_n - e_n:+d})"
+        )
     else:
-        deltas.append(f"Same priority affix count ({c_n})")
+        deltas.append(
+            f"Aynı sayıda hedef stat ({c_n})"
+            if lang == "tr"
+            else f"Same priority affix count ({c_n})"
+        )
 
     if c_ga != e_ga:
-        deltas.append(f"Greater Affix matches: {c_ga} vs {e_ga} ({c_ga - e_ga:+d})")
+        deltas.append(
+            f"Greater Affix (GA) uyumu: {c_ga} (üstündeki: {e_ga}, {c_ga - e_ga:+d})"
+            if lang == "tr"
+            else f"Greater Affix matches: {c_ga} vs {e_ga} ({c_ga - e_ga:+d})"
+        )
 
     # Compare shared matched affix rolls directly (e.g. +141 vs +130 Strength)
     eq_by_key = {a.canonical_name: a for a in equipped.affixes if a.value is not None}
@@ -506,13 +525,25 @@ def compare_items(
     # Decide clear status
     if c_w >= e_w + 0.75 or (abs(c_w - e_w) < 0.75 and shared_val_delta > 0.08):
         status: UpgradeStatus = "UPGRADE"
-        summary = f"Better for {build.name} ({c_n} matched affixes vs {e_n} equipped)"
+        summary = (
+            f"{build.name} için daha güçlü ({c_n} uyan stat, üstündeki: {e_n})"
+            if lang == "tr"
+            else f"Better for {build.name} ({c_n} matched affixes vs {e_n} equipped)"
+        )
     elif e_w >= c_w + 0.75 or (abs(c_w - e_w) < 0.75 and shared_val_delta < -0.08):
         status = "DOWNGRADE"
-        summary = f"Weaker than equipped '{equipped.name}' ({c_n} matched affixes vs {e_n})"
+        summary = (
+            f"Üstündeki '{equipped.name}' eşyasından daha zayıf ({c_n} uyan stat, üstündeki: {e_n})"
+            if lang == "tr"
+            else f"Weaker than equipped '{equipped.name}' ({c_n} matched affixes vs {e_n})"
+        )
     else:
         status = "SIDEGRADE"
-        summary = f"Similar build value to equipped '{equipped.name}' ({c_n} vs {e_n} matches)"
+        summary = (
+            f"Üstündeki '{equipped.name}' ile yakın güçte ({c_n} / {e_n} uyan stat)"
+            if lang == "tr"
+            else f"Similar build value to equipped '{equipped.name}' ({c_n} vs {e_n} matches)"
+        )
 
     return UpgradeComparison(
         status=status,
@@ -644,26 +675,7 @@ def evaluate_item(
     if item.rarity == "gem" or item.slot == "gem":
         return EvaluationResult(
             verdict="IGNORE",
-            headline="Gem / soket taşı (ekipman slotu değil)." if lang == "tr" else "Gem / socketable item (not an equipment slot).",
-            build_id=build.id,
-            build_name=build.name,
-            item_name=item.name,
-            slot=item.slot,
-            rarity=item.rarity,
-            stage=stage_name,
-            reasons=["Gems are not evaluated against armor/weapon slot rules."],
-        )
-
-    # 1b. Lord of Hatred Talisman / Seal / Charm
-    if item.slot in ("talisman", "seal", "charm"):
-        return _evaluate_talisman_or_charm(item, build, eff_dlc, lang=lang)
-
-    # 2. Missing slot rules -> refuse to guess
-    rules = build.get_slot_rules(item.slot)
-    if rules is None:
-        return EvaluationResult(
-            verdict="UNKNOWN",
-            headline=f"No build rules defined for slot '{item.slot}'.",
+            headline="Soket taşı (ekipman slotu değil)." if lang == "tr" else "Gem / socketable item (not an equipment slot).",
             build_id=build.id,
             build_name=build.name,
             item_name=item.name,
@@ -671,7 +683,39 @@ def evaluate_item(
             rarity=item.rarity,
             stage=stage_name,
             reasons=[
-                f"Active build '{build.name}' does not configure priorities for slot '{item.slot}'."
+                "Taşlar (Gem) zırh/silah slot kurallarına göre puanlanmaz."
+                if lang == "tr"
+                else "Gems are not evaluated against armor/weapon slot rules."
+            ],
+        )
+
+    # 1b. Lord of Hatred Talisman / Seal / Charm
+    if item.slot in ("talisman", "seal", "charm"):
+        return _evaluate_talisman_or_charm(item, build, eff_dlc, lang=lang)
+
+    slbl = slot_label(item.slot, lang)
+    rlbl = rarity_label(item.rarity, lang)
+
+    # 2. Missing slot rules -> refuse to guess
+    rules = build.get_slot_rules(item.slot)
+    if rules is None:
+        return EvaluationResult(
+            verdict="UNKNOWN",
+            headline=(
+                f"'{slbl}' slotu için aktif build kuralı tanımlı değil."
+                if lang == "tr"
+                else f"No build rules defined for slot '{item.slot}'."
+            ),
+            build_id=build.id,
+            build_name=build.name,
+            item_name=item.name,
+            slot=item.slot,
+            rarity=item.rarity,
+            stage=stage_name,
+            reasons=[
+                f"'{build.name}' profili '{slbl}' slotu için öncelik tanımlamamış."
+                if lang == "tr"
+                else f"Active build '{build.name}' does not configure priorities for slot '{item.slot}'."
             ],
         )
 
@@ -688,12 +732,17 @@ def evaluate_item(
             equipped=equipped_item,
             build=build,
             equipped_scanned_at=equipped_scanned_at,
+            lang=lang,
         )
 
     # Check Item Power threshold
     below_ip = item.item_power is not None and item.item_power < build.min_item_power
     if below_ip:
-        reasons.append(f"Item Power {item.item_power} is below build minimum {build.min_item_power}.")
+        reasons.append(
+            f"Item Power ({item.item_power}) bu aşamanın alt sınırından ({build.min_item_power}) düşük."
+            if lang == "tr"
+            else f"Item Power {item.item_power} is below build minimum {build.min_item_power}."
+        )
 
     # Check Unique target match first
     unique_hit = _match_unique(item, rules.preferred_uniques)
@@ -706,16 +755,26 @@ def evaluate_item(
             if top_val < unique_hit.min_aspect_value:
                 aspect_ok = False
                 reasons.append(
-                    f"Unique power roll ({top_val:g}) is below target minimum ({unique_hit.min_aspect_value:g})."
+                    f"Unique özel güç değeri ({top_val:g}) hedef sınırın ({unique_hit.min_aspect_value:g}) altında."
+                    if lang == "tr"
+                    else f"Unique power roll ({top_val:g}) is below target minimum ({unique_hit.min_aspect_value:g})."
                 )
         if unique_hit.notes:
             reasons.append(unique_hit.notes)
-        headline = (
-            f"Target Unique '{unique_hit.name}' for {item.slot}"
-            + (f" ({len(matched)}/{len(item.affixes)} prioritized affixes)" if item.affixes else "")
-        )
-        if not aspect_ok:
-            headline += " — low unique power roll"
+        if lang == "tr":
+            headline = (
+                f"{slbl} için aranan Hedef Unique: '{unique_hit.name}'"
+                + (f" ({len(matched)}/{len(item.affixes)} öncelikli stat)" if item.affixes else "")
+            )
+            if not aspect_ok:
+                headline += " — özel güç değeri düşük"
+        else:
+            headline = (
+                f"Target Unique '{unique_hit.name}' for {item.slot}"
+                + (f" ({len(matched)}/{len(item.affixes)} prioritized affixes)" if item.affixes else "")
+            )
+            if not aspect_ok:
+                headline += " — low unique power roll"
         verdict: Verdict = "KEEP" if not below_ip else "SALVAGE"
         return EvaluationResult(
             verdict=verdict,
@@ -742,7 +801,9 @@ def evaluate_item(
     if item.rarity in ("unique", "mythic") and rules.preferred_uniques:
         target_names = ", ".join(u.name for u in rules.preferred_uniques)
         reasons.append(
-            f"Unique item '{item.name}' does not match this build's target unique(s) for {item.slot} ({target_names})."
+            f"'{item.name}' bu build'in {slbl} hedefindeki Unique ile eşleşmiyor ({target_names})."
+            if lang == "tr"
+            else f"Unique item '{item.name}' does not match this build's target unique(s) for {item.slot} ({target_names})."
         )
         if eff_dlc.lord_of_hatred and (item.item_power or 0) >= 800:
             reasons.append(
@@ -752,7 +813,7 @@ def evaluate_item(
             )
         return EvaluationResult(
             verdict="SALVAGE",
-            headline=f"Off-build Unique for {item.slot}.",
+            headline=(f"{slbl} için build dışı Unique." if lang == "tr" else f"Off-build Unique for {item.slot}."),
             build_id=build.id,
             build_name=build.name,
             item_name=item.name,
@@ -771,12 +832,19 @@ def evaluate_item(
     item_rank = _RARITY_RANK.get(item.rarity, 0)
     min_rank = _RARITY_RANK.get(rules.min_rarity, 3)
     if item_rank < min_rank:
+        min_rlbl = rarity_label(rules.min_rarity, lang)
         reasons.append(
-            f"Rarity '{item.rarity}' is below this build's minimum '{rules.min_rarity}' for {item.slot}."
+            f"Eşya kalitesi ({rlbl}), {slbl} için gereken en düşük seviyenin ({min_rlbl}) altında."
+            if lang == "tr"
+            else f"Rarity '{item.rarity}' is below this build's minimum '{rules.min_rarity}' for {item.slot}."
         )
         return EvaluationResult(
             verdict="SALVAGE",
-            headline=f"Too low rarity ({item.rarity}) for {item.slot}.",
+            headline=(
+                f"{slbl} için eşya kalitesi çok düşük ({rlbl})."
+                if lang == "tr"
+                else f"Too low rarity ({item.rarity}) for {item.slot}."
+            ),
             build_id=build.id,
             build_name=build.name,
             item_name=item.name,
@@ -795,28 +863,46 @@ def evaluate_item(
     n_total = len(item.affixes)
     ga_matches = sum(1 for m in matched if m.is_greater_affix)
     if ga_matches > 0:
-        reasons.append(f"Contains {ga_matches} Greater Affix match(es).")
+        reasons.append(
+            f"{ga_matches} adet hedef Greater Affix (GA) uyumu var."
+            if lang == "tr"
+            else f"Contains {ga_matches} Greater Affix match(es)."
+        )
     if aspect_hit is not None:
-        reasons.append(f"Has desired build aspect '{aspect_hit.name}'.")
+        reasons.append(
+            f"Build'in aradığı '{aspect_hit.name}' Aspect'ini taşıyor."
+            if lang == "tr"
+            else f"Has desired build aspect '{aspect_hit.name}'."
+        )
 
     # Stage Greater Affix gate (e.g. Endgame stage requires >= 1 GA match)
     below_ga = rules.min_ga > 0 and ga_matches < rules.min_ga
     if below_ga:
+        st_lbl = stage_name or build.active_stage
         reasons.append(
-            f"Stage '{stage_name or build.active_stage}' requires at least {rules.min_ga} Greater Affix match (found {ga_matches})."
+            f"'{st_lbl}' aşaması en az {rules.min_ga} Greater Affix (GA) uyumu istiyor (bulunan: {ga_matches})."
+            if lang == "tr"
+            else f"Stage '{st_lbl}' requires at least {rules.min_ga} Greater Affix match (found {ga_matches})."
         )
 
     # Decide verdict: KEEP vs ENCHANT vs ASPECT vs SALVAGE
     if not below_ip and not below_ga and n_matched >= rules.min_matches_keep:
-        headline = f"Matches {n_matched}/{n_total} desired affixes for {item.slot}"
-        if aspect_hit:
-            headline += f" + target aspect ({aspect_hit.name})"
+        if lang == "tr":
+            headline = f"{slbl} için {n_matched}/{n_total} istenen stat eşleşti"
+            if aspect_hit:
+                headline += f" + hedef Aspect ({aspect_hit.name})"
+        else:
+            headline = f"Matches {n_matched}/{n_total} desired affixes for {item.slot}"
+            if aspect_hit:
+                headline += f" + target aspect ({aspect_hit.name})"
         # If there is still an unwanted affix on a KEEP item, still offer a helpful reroll hint
         reroll_hint = None
         if rules.allow_enchant and item.rarity not in ("unique", "mythic") and unwanted and missing:
             src = unwanted[0]
             src_val = _fmt_value(src.value, src.is_percent, src.is_multiplicative)
-            reroll_hint = f"Reroll '{src_val}{src.display_name}' -> '{' or '.join(missing[:2])}'"
+            sep = " veya " if lang == "tr" else " or "
+            verb = "Değiştir" if lang == "tr" else "Reroll"
+            reroll_hint = f"{verb}: '{src_val}{src.display_name}' -> '{sep.join(missing[:2])}'"
         return EvaluationResult(
             verdict="KEEP",
             headline=headline,
@@ -852,9 +938,15 @@ def evaluate_item(
     if can_enchant:
         reroll_src = unwanted[0]
         src_val = _fmt_value(reroll_src.value, reroll_src.is_percent, reroll_src.is_multiplicative)
-        targets_str = " or ".join(missing[:2])
-        suggestion = f"Reroll '{src_val}{reroll_src.display_name}' -> '{targets_str}'"
-        headline = f"1 affix away ({n_matched}/{n_total} matches) — Enchant candidate"
+        sep = " veya " if lang == "tr" else " or "
+        verb = "Değiştir" if lang == "tr" else "Reroll"
+        targets_str = sep.join(missing[:2])
+        suggestion = f"{verb}: '{src_val}{reroll_src.display_name}' -> '{targets_str}'"
+        headline = (
+            f"Hedefe 1 stat kaldı ({n_matched}/{n_total} uyum) — Enchant adayı"
+            if lang == "tr"
+            else f"1 affix away ({n_matched}/{n_total} matches) — Enchant candidate"
+        )
         return EvaluationResult(
             verdict="ENCHANT",
             headline=headline,
@@ -879,9 +971,13 @@ def evaluate_item(
 
     # Codex / Aspect extraction candidate
     if aspect_hit is not None:
-        headline = f"Low affix match ({n_matched}/{n_total}), but carries target aspect '{aspect_hit.name}'."
+        headline = (
+            f"Stat uyumu düşük ({n_matched}/{n_total}) ama aranan '{aspect_hit.name}' Aspect'ini taşıyor."
+            if lang == "tr"
+            else f"Low affix match ({n_matched}/{n_total}), but carries target aspect '{aspect_hit.name}'."
+        )
         reasons.append(
-            "İpucu: Blacksmith -> Salvage tab'da parçalayarak bu Aspect'i Codex of Power'a kalıcı kaydet/yükselt."
+            "İpucu: Demirci'de (Blacksmith -> Salvage) parçalayarak bu Aspect'i Codex of Power'a kalıcı kaydet/yükselt."
             if lang == "tr"
             else "Tip: Salvage at Blacksmith -> Salvage tab to save/upgrade this Aspect in your Codex of Power."
         )
@@ -905,7 +1001,11 @@ def evaluate_item(
 
     return EvaluationResult(
         verdict="SALVAGE",
-        headline=f"Only {n_matched}/{n_total} desired affixes for {item.slot} (need {rules.min_matches_keep}).",
+        headline=(
+            f"{slbl} için sadece {n_matched}/{n_total} hedef stat tuttu (en az {rules.min_matches_keep} gerekir)."
+            if lang == "tr"
+            else f"Only {n_matched}/{n_total} desired affixes for {item.slot} (need {rules.min_matches_keep})."
+        ),
         build_id=build.id,
         build_name=build.name,
         item_name=item.name,

@@ -11,6 +11,7 @@ from d4companion.data import (
     lookup_slot_farm_tip,
     lookup_unique_source,
 )
+from d4companion.i18n import action_label, slot_label
 from d4companion.state import GearLedger
 
 from .evaluator import EvaluationResult, evaluate_item
@@ -174,7 +175,9 @@ def audit_character(
         # Unfinished crafting alerts
         slot_alerts: list[str] = []
         for step in ev.crafting_plan[:2]:
-            alert = f"{slot_name.replace('_', ' ').title()} ({item.name}): [{step.action}] {step.detail}"
+            sl_disp = slot_label(slot_name, lang)
+            act_disp = action_label(step.action, lang)
+            alert = f"{sl_disp} ({item.name}): [{act_disp}] {step.detail}"
             slot_alerts.append(alert)
             all_crafting_alerts.append(alert)
 
@@ -199,17 +202,20 @@ def audit_character(
             ratio = matched_n / max(1.0, float(needed))
             if item.rarity in ("common", "magic"):
                 ratio -= 0.5
-            tip = lookup_slot_farm_tip(slot_name)
+            tip = lookup_slot_farm_tip(slot_name, lang=lang)
             reason = (
-                f"Currently {matched_n}/{total_n} build affixes ({item.name}, {item.rarity}). "
-                f"Try: {tip}."
+                f"Şu an {matched_n}/{total_n} hedef stat var ({item.name}). Öneri: {tip}."
+                if lang == "tr"
+                else f"Currently {matched_n}/{total_n} build affixes ({item.name}, {item.rarity}). Try: {tip}."
             )
             if weakest_gamble_candidate is None or ratio < weakest_gamble_candidate[0]:
                 weakest_gamble_candidate = (ratio, slot_name, reason)
 
     best_slot = weakest_gamble_candidate[1] if weakest_gamble_candidate else None
     best_reason = weakest_gamble_candidate[2] if weakest_gamble_candidate else (
-        "Scan your equipped gear (hover each piece and press F2) to unlock personalized Obol recommendations."
+        "Üstündeki ekipmanların üzerine gelip F2 ile taradıkça en zayıf Obol slotun otomatik hesaplanır."
+        if lang == "tr"
+        else "Scan your equipped gear (hover each piece and press F2) to unlock personalized Obol recommendations."
     )
 
     return CharacterAuditReport(

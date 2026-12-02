@@ -50,7 +50,9 @@ Hover any item in Diablo IV and press **`F2`** for an instant click-through over
   4. **Torment Survival Cap Checker** (checks **1,000 Armor** & **70% Elemental Resistance** across Torment 1–4 with GearLedger pre-fill + exact fixes)
   5. **Interactive Jargon Glossary** (searchable in EN & TR: *Lucky Hit, Overpower, Vulnerable, Fortify, Berserking, GA, Brick, Obducite, Pit, Infernal Hordes*)
   6. **Smart Town Return Checklist**
-- **Build Manager, Website Importer & Loot Filter Exporter (`build-manager.bat`):** Import from **Maxroll**, **D4Builds**, or **Mobalytics** (1-click clipboard paste), inspect all slots/skills/paragon, and export to a **Loot Checklist (`.txt`)** or **d4lf-compatible YAML (`.yaml`)**.
+- **Unified Control Center (`Open Control Center...` / double-click tray icon):** One clean, left-sidebar Sanctuary Obsidian desktop workspace uniting **Overview & Audit**, **Builds & Importer** (supports Maxroll URLs, D4Builds URLs, full-page `Ctrl+A → Ctrl+C` paste, and local browser-saved `.html` files for Cloudflare-protected sites like Mobalytics), **No-DLC & Expansions**, **Town Checklist & Torment Survival Caps**, **Beginner Guides & Glossary**, and **Settings**.
+- **Clean 6-Group Dark System Tray Menu:** Right-clicking the **`D4`** tray icon shows a concise, dark-themed, fully localized (`TR` / `EN`) menu: live status header, **Open Control Center**, **Scan Hovered Item (`F2`)**, **In-Game Panels (`F4`/`F5`)**, **Quick Switch** (*Build / Stage / Auto-Scan / World Events*), **Settings**, and **Quit**.
+- **Loot Filter Exporter (`build-manager.bat` / Control Center):** Export any active build to a **Loot Checklist (`.txt`)** or **d4lf-compatible YAML (`.yaml`)**.
 - **Live World Event Timers:** Offline-capable deterministic **Helltide** countdown + optional public **World Boss / Legion** timer shown in the tray tooltip & notice popup.
 
 ---

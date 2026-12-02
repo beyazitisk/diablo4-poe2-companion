@@ -21,7 +21,8 @@ from PySide6.QtWidgets import (
 
 from d4companion.builds import BuildProfile
 from d4companion.data import DlcConfig, lookup_dlc_class, lookup_dlc_skill
-from d4companion.i18n import tr
+from d4companion.i18n import cluster_label, tr
+from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.state import ProgressStore
 
 _SKILL_NOTES_PATH = Path(__file__).resolve().parents[1] / "data" / "skill_notes.yaml"
@@ -96,48 +97,35 @@ class SkillTreeHelperWindow(QWidget):
 
         self.setWindowTitle(tr("skill_helper_title", self.lang))
         self.resize(450, 720)
-        self.setStyleSheet(
-            """
-            QWidget { background-color: #141210; color: #e8e0d5; font-family: "Segoe UI", sans-serif; }
-            QFrame#card { background-color: #1c1916; border: 1px solid #3c3329; border-radius: 6px; }
-            QFrame#dlcWarn { background-color: #2f2014; border: 1px solid #c97a2b; border-radius: 6px; }
-            QPushButton { background-color: #26201b; border: 1px solid #5a4b3c; padding: 4px 10px; border-radius: 4px; color: #f0e6d8; }
-            QPushButton:hover { background-color: #362d25; }
-            QCheckBox { font-weight: 700; font-size: 12.5px; color: #f5e6c8; spacing: 8px; }
-            QCheckBox::indicator { width: 16px; height: 16px; border-radius: 3px; border: 1px solid #8a7355; background: #141210; }
-            QCheckBox::indicator:checked { background: #2ecc71; border-color: #2ecc71; }
-            QProgressBar { background: #221d18; border: 1px solid #4a3f34; border-radius: 4px; text-align: center; height: 18px; color: #f5e6c8; font-size: 11px; }
-            QProgressBar::chunk { background: #c89b3c; border-radius: 3px; }
-            """
-        )
+        self.setStyleSheet(DESKTOP_THEME_QSS)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
+        root.setContentsMargins(12, 12, 12, 10)
         root.setSpacing(8)
 
         # Header
         hdr = QHBoxLayout()
         self._title_lbl = QLabel(tr("skill_helper_title", self.lang))
-        self._title_lbl.setStyleSheet("font-size: 15px; font-weight: 700; color: #f5e6c8;")
+        self._title_lbl.setStyleSheet("font-size: 15px; font-weight: 700; color: #f5ecde;")
         hdr.addWidget(self._title_lbl, 1)
 
-        op_lbl = QLabel("Opacity")
-        op_lbl.setStyleSheet("font-size: 11px; color: #a99d8d;")
-        hdr.addWidget(op_lbl)
+        self._op_lbl = QLabel(tr("opacity_label", self.lang))
+        self._op_lbl.setStyleSheet("font-size: 11px; color: #a89e92;")
+        hdr.addWidget(self._op_lbl)
         self._opacity = QSlider(Qt.Orientation.Horizontal)
         self._opacity.setRange(55, 100)
         self._opacity.setValue(94)
-        self._opacity.setFixedWidth(72)
+        self._opacity.setFixedWidth(70)
         self._opacity.valueChanged.connect(lambda v: self.setWindowOpacity(v / 100.0))
         hdr.addWidget(self._opacity)
 
-        self._btn_reset = QPushButton("Reset")
+        self._btn_reset = QPushButton(tr("reset_btn", self.lang))
         self._btn_reset.clicked.connect(self._reset_progress)
         hdr.addWidget(self._btn_reset)
         root.addLayout(hdr)
 
         self._sub_lbl = QLabel("")
-        self._sub_lbl.setStyleSheet("font-size: 11.5px; color: #b5a998;")
+        self._sub_lbl.setStyleSheet("font-size: 11.5px; color: #a89e92;")
         self._sub_lbl.setWordWrap(True)
         root.addWidget(self._sub_lbl)
 
@@ -155,14 +143,9 @@ class SkillTreeHelperWindow(QWidget):
         scroll.setWidget(self._content)
         root.addWidget(scroll, 1)
 
-        footer = QLabel(
-            "Oyun içinde 'A' (Skill Tree) açıp yanına koy • [F4] Aç/Kapat"
-            if self.lang == "tr"
-            else "Dock beside Diablo IV Skill Tree ('A') — no Alt-Tab needed • [F4] Toggle"
-        )
-        footer.setStyleSheet("font-size: 10.5px; color: #8c8276;")
-        self._footer_lbl = footer
-        root.addWidget(footer)
+        self._footer_lbl = QLabel(tr("skill_footer", self.lang, hotkey="F4"))
+        self._footer_lbl.setStyleSheet("font-size: 10.5px; color: #7c7267;")
+        root.addWidget(self._footer_lbl)
 
     def _clear_content(self) -> None:
         self._checkboxes.clear()
@@ -178,11 +161,9 @@ class SkillTreeHelperWindow(QWidget):
         self.lang = lang
         self.setWindowTitle(tr("skill_helper_title", self.lang))
         self._title_lbl.setText(tr("skill_helper_title", self.lang))
-        self._footer_lbl.setText(
-            "Oyun içinde 'A' (Skill Tree) açıp yanına koy • [F4] Aç/Kapat"
-            if self.lang == "tr"
-            else "Dock beside Diablo IV Skill Tree ('A') — no Alt-Tab needed • [F4] Toggle"
-        )
+        self._op_lbl.setText(tr("opacity_label", self.lang))
+        self._btn_reset.setText(tr("reset_btn", self.lang))
+        self._footer_lbl.setText(tr("skill_footer", self.lang, hotkey="F4"))
         self._rebuild()
 
     def _rebuild(self) -> None:
@@ -201,13 +182,13 @@ class SkillTreeHelperWindow(QWidget):
         cls_adv = lookup_dlc_class(self._build.class_name, self.dlc_config, lang=self.lang)
         if cls_adv is not None and not cls_adv.is_owned:
             warn_card = QFrame()
-            warn_card.setObjectName("dlcWarn")
+            warn_card.setObjectName("warnCard")
             wl = QVBoxLayout(warn_card)
             lbl = QLabel(
                 f"<b>{tr('no_dlc_alert', self.lang)}: {cls_adv.title}</b><br>{cls_adv.alternative}"
             )
             lbl.setWordWrap(True)
-            lbl.setStyleSheet("color: #fde3a7; font-size: 11.5px;")
+            lbl.setStyleSheet("color: #f5c26b; font-size: 11.5px;")
             wl.addWidget(lbl)
             self._content_layout.addWidget(warn_card)
 
@@ -216,14 +197,7 @@ class SkillTreeHelperWindow(QWidget):
             empty = QFrame()
             empty.setObjectName("card")
             el = QVBoxLayout(empty)
-            msg = (
-                "Bu build dosyasında Skill Tree verisi bulunmuyor.\n"
-                "Build Manager'dan bir Maxroll rehberi aktarırsan tüm yetenek puanları, Action Bar ve sınıf mekaniği otomatik çıkar!"
-                if self.lang == "tr"
-                else "This build profile does not include Skill Tree data yet.\n"
-                "Import any Maxroll build URL in Build Manager to auto-extract full Skill Tree points, Action Bar, and Class Mechanics!"
-            )
-            l = QLabel(msg)
+            l = QLabel(tr("no_skills_msg", self.lang))
             l.setWordWrap(True)
             l.setStyleSheet("color: #c4b9aa; font-size: 12px;")
             el.addWidget(l)
@@ -240,17 +214,21 @@ class SkillTreeHelperWindow(QWidget):
             bl = QVBoxLayout(bar_card)
             bl.setSpacing(6)
             hdr = QLabel(f"<b>{tr('action_bar', self.lang)}</b>")
-            hdr.setStyleSheet("color: #d9b878; font-size: 12px;")
+            hdr.setStyleSheet("color: #cfa254; font-size: 12px;")
             bl.addWidget(hdr)
 
+            bar_keys = ["Sol", "Sağ", "1", "2", "3", "4"] if self.lang == "tr" else _BAR_KEYS
             row = QHBoxLayout()
             row.setSpacing(4)
             for idx, sk_name in enumerate(skills.skill_bar[:6]):
-                key_lbl = _BAR_KEYS[idx] if idx < len(_BAR_KEYS) else str(idx + 1)
-                slot_box = QLabel(f"<div style='text-align:center;'><span style='color:#9e9283;font-size:9.5px;'>{key_lbl}</span><br><b style='color:#f5e6c8;font-size:10.5px;'>{sk_name}</b></div>")
+                key_lbl = bar_keys[idx] if idx < len(bar_keys) else str(idx + 1)
+                slot_box = QLabel(
+                    f"<div style='text-align:center;'><span style='color:#9e9283;font-size:9.5px;'>{key_lbl}</span>"
+                    f"<br><b style='color:#f5ecde;font-size:10.5px;'>{sk_name}</b></div>"
+                )
                 slot_box.setWordWrap(True)
                 slot_box.setStyleSheet(
-                    "background-color: #25201b; border: 1px solid #4e4235; border-radius: 4px; padding: 4px;"
+                    "background-color: #211d19; border: 1px solid #3c342c; border-radius: 5px; padding: 4px;"
                 )
                 row.addWidget(slot_box, 1)
             bl.addLayout(row)
@@ -261,12 +239,12 @@ class SkillTreeHelperWindow(QWidget):
             cm_card = QFrame()
             cm_card.setObjectName("card")
             cl = QVBoxLayout(cm_card)
-            lines = [f"<b style='color:#d9b878;'>{tr('class_mechanic', self.lang)}</b>"]
+            lines = [f"<b style='color:#cfa254;'>{tr('class_mechanic', self.lang)}</b>"]
             if skills.class_mechanic.get("technique"):
-                lines.append(f"Technique Slot: <b>{skills.class_mechanic['technique']}</b>")
+                lines.append(f"{tr('technique_slot', self.lang)}: <b>{skills.class_mechanic['technique']}</b>")
             if isinstance(skills.class_mechanic.get("weapon_assignments"), dict):
-                assigns = ", ".join(f"{k} -> {v}" for k, v in skills.class_mechanic["weapon_assignments"].items())
-                lines.append(f"Arsenal: {assigns}")
+                assigns = ", ".join(f"{k} → {v}" for k, v in skills.class_mechanic["weapon_assignments"].items())
+                lines.append(f"{tr('weapon_assignments', self.lang)}: {assigns}")
             for k, v in skills.class_mechanic.items():
                 if k not in ("technique", "weapon_assignments"):
                     lines.append(f"{k.replace('_', ' ').title()}: <b>{v}</b>")
@@ -288,20 +266,24 @@ class SkillTreeHelperWindow(QWidget):
             except ValueError:
                 return (99, c)
 
+        kind_tr = {"passive": "PASİF", "key_passive": "ANA PASİF", "upgrade": "GELİŞTİRME"}
+        kind_en = {"passive": "PASSIVE", "key_passive": "KEY PASSIVE", "upgrade": "UPGRADE"}
+        kmap = kind_tr if self.lang == "tr" else kind_en
+
         for cluster in sorted(by_cluster.keys(), key=_cluster_sort_key):
-            cl_hdr = QLabel(f"  {cluster.upper()}")
-            cl_hdr.setStyleSheet("color: #c89b3c; font-weight: 700; font-size: 11px; margin-top: 4px;")
+            cl_hdr = QLabel(f"  {cluster_label(cluster, self.lang).upper()}")
+            cl_hdr.setStyleSheet("color: #cfa254; font-weight: 700; font-size: 11px; margin-top: 4px;")
             self._content_layout.addWidget(cl_hdr)
 
             for alloc in by_cluster[cluster]:
                 card = QFrame()
                 card.setObjectName("card")
                 vl = QVBoxLayout(card)
-                vl.setContentsMargins(8, 6, 8, 6)
+                vl.setContentsMargins(10, 7, 10, 7)
                 vl.setSpacing(3)
 
-                pts_str = f"{alloc.points}/{alloc.max_points}" if alloc.max_points else f"{alloc.points} pts"
-                kind_tag = f" [{alloc.kind.replace('_', ' ').upper()}]" if alloc.kind != "active" else ""
+                pts_str = f"{alloc.points}/{alloc.max_points}" if alloc.max_points else f"{alloc.points}"
+                kind_tag = f" [{kmap[alloc.kind]}]" if alloc.kind in kmap else ""
                 cb = QCheckBox(f"{alloc.name}  ({pts_str}){kind_tag}")
                 cb.setChecked(alloc.name in checked_set)
                 cb.toggled.connect(lambda state, n=alloc.name: self._on_toggle_skill(n, state))
@@ -356,6 +338,4 @@ class SkillTreeHelperWindow(QWidget):
         done = sum(1 for _n, cb in self._checkboxes if cb.isChecked())
         self._prog.setRange(0, max(1, total))
         self._prog.setValue(done)
-        self._prog.setFormat(
-            f"{done}/{total} yetenek tamamlandı" if self.lang == "tr" else f"{done}/{total} skills allocated"
-        )
+        self._prog.setFormat(tr("skills_progress", self.lang, done=done, total=total))

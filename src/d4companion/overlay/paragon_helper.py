@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from d4companion.builds import BuildProfile, ParagonBoardSpec
 from d4companion.i18n import tr
+from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.state import ProgressStore
 
 _GRID_SIZE = 21
@@ -140,47 +141,34 @@ class ParagonHelperWindow(QWidget):
 
         self.setWindowTitle(tr("paragon_helper_title", self.lang))
         self.resize(450, 760)
-        self.setStyleSheet(
-            """
-            QWidget { background-color: #141210; color: #e8e0d5; font-family: "Segoe UI", sans-serif; }
-            QFrame#card { background-color: #1c1916; border: 1px solid #3c3329; border-radius: 6px; }
-            QFrame#tipCard { background-color: #1b2820; border: 1px solid #2e7d53; border-radius: 6px; }
-            QPushButton { background-color: #26201b; border: 1px solid #5a4b3c; padding: 5px 10px; border-radius: 4px; color: #f0e6d8; font-weight: 600; }
-            QPushButton:hover { background-color: #362d25; }
-            QPushButton:disabled { color: #665e55; border-color: #352e27; }
-            QSpinBox { background-color: #12100e; border: 1px solid #5a4b3c; border-radius: 3px; padding: 2px 4px; color: #f5e6c8; }
-            QCheckBox { font-weight: 700; color: #7ef5b1; spacing: 8px; background: transparent; }
-            QCheckBox::indicator { width: 16px; height: 16px; border-radius: 3px; border: 1px solid #8a7355; background: #141210; }
-            QCheckBox::indicator:checked { background: #2ecc71; border-color: #2ecc71; }
-            """
-        )
+        self.setStyleSheet(DESKTOP_THEME_QSS)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
+        root.setContentsMargins(12, 12, 12, 10)
         root.setSpacing(8)
 
         # Header
         hdr = QHBoxLayout()
         self._title_lbl = QLabel(tr("paragon_helper_title", self.lang))
-        self._title_lbl.setStyleSheet("font-size: 15px; font-weight: 700; color: #f5e6c8;")
+        self._title_lbl.setStyleSheet("font-size: 15px; font-weight: 700; color: #f5ecde;")
         hdr.addWidget(self._title_lbl, 1)
 
-        op_lbl = QLabel("Opacity")
-        op_lbl.setStyleSheet("font-size: 11px; color: #a99d8d;")
-        hdr.addWidget(op_lbl)
+        self._op_lbl = QLabel(tr("opacity_label", self.lang))
+        self._op_lbl.setStyleSheet("font-size: 11px; color: #a89e92;")
+        hdr.addWidget(self._op_lbl)
         self._opacity = QSlider(Qt.Orientation.Horizontal)
         self._opacity.setRange(55, 100)
         self._opacity.setValue(94)
-        self._opacity.setFixedWidth(72)
+        self._opacity.setFixedWidth(70)
         self._opacity.valueChanged.connect(lambda v: self.setWindowOpacity(v / 100.0))
         hdr.addWidget(self._opacity)
         root.addLayout(hdr)
 
         # Ctrl+Click Pro Tip Banner
         tip_frame = QFrame()
-        tip_frame.setObjectName("tipCard")
+        tip_frame.setObjectName("okCard")
         tl = QVBoxLayout(tip_frame)
-        tl.setContentsMargins(8, 6, 8, 6)
+        tl.setContentsMargins(10, 7, 10, 7)
         self._tip_lbl = QLabel(tr("ctrl_click_tip", self.lang))
         self._tip_lbl.setWordWrap(True)
         self._tip_lbl.setStyleSheet("color: #b7f5d0; font-size: 11.5px;")
@@ -189,12 +177,12 @@ class ParagonHelperWindow(QWidget):
 
         # Board Navigation Stepper
         nav = QHBoxLayout()
-        self._btn_prev = QPushButton("< Prev")
+        self._btn_prev = QPushButton(f"< {tr('prev_btn', self.lang)}")
         self._btn_prev.clicked.connect(self._prev_board)
-        self._board_pos_lbl = QLabel("Board 1 of 1")
+        self._board_pos_lbl = QLabel("")
         self._board_pos_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._board_pos_lbl.setStyleSheet("font-size: 13px; font-weight: 700; color: #f5e6c8;")
-        self._btn_next = QPushButton("Next >")
+        self._board_pos_lbl.setStyleSheet("font-size: 13px; font-weight: 700; color: #f5ecde;")
+        self._btn_next = QPushButton(f"{tr('next_btn', self.lang)} >")
         self._btn_next.clicked.connect(self._next_board)
         nav.addWidget(self._btn_prev)
         nav.addWidget(self._board_pos_lbl, 1)
@@ -216,10 +204,11 @@ class ParagonHelperWindow(QWidget):
         self._info_card = QFrame()
         self._info_card.setObjectName("card")
         il = QVBoxLayout(self._info_card)
-        il.setSpacing(4)
+        il.setContentsMargins(12, 10, 12, 10)
+        il.setSpacing(5)
         self._board_meta_lbl = QLabel("")
         self._board_meta_lbl.setWordWrap(True)
-        self._board_meta_lbl.setStyleSheet("font-size: 12px; color: #e8e0d5;")
+        self._board_meta_lbl.setStyleSheet("font-size: 12px; color: #efe8de;")
         il.addWidget(self._board_meta_lbl)
 
         self._cb_done = QCheckBox(tr("mark_board_done", self.lang))
@@ -231,33 +220,29 @@ class ParagonHelperWindow(QWidget):
         map_card = QFrame()
         map_card.setObjectName("card")
         ml = QVBoxLayout(map_card)
+        ml.setContentsMargins(10, 10, 10, 10)
         ml.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self._minimap = ParagonMiniMapWidget()
         ml.addWidget(self._minimap, alignment=Qt.AlignmentFlag.AlignHCenter)
 
-        legend = QLabel(
-            "<span style='color:#e8c474;'>&#9679;</span> Path &nbsp; "
-            "<span style='color:#e74c3c;'>&#9679;</span> Glyph Socket &nbsp; "
-            "<span style='color:#ff9f1a;'>&#9632;</span> Legendary &nbsp; "
-            "<span style='color:#5dade2;'>&#9679;</span> Rare &nbsp; "
-            "<span style='color:#2ecc71;'>&#9632;</span> Gate"
-        )
-        legend.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        legend.setStyleSheet("font-size: 10.5px; color: #b5a998;")
-        ml.addWidget(legend)
+        self._legend_lbl = QLabel("")
+        self._legend_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._legend_lbl.setStyleSheet("font-size: 10.5px; color: #a89e92;")
+        ml.addWidget(self._legend_lbl)
         self._body_layout.addWidget(map_card)
 
         # Pit Glyph Leveling Tracker Card
         self._glyph_card = QFrame()
         self._glyph_card.setObjectName("card")
         self._glyph_layout = QVBoxLayout(self._glyph_card)
-        self._glyph_layout.setSpacing(5)
+        self._glyph_layout.setContentsMargins(12, 10, 12, 10)
+        self._glyph_layout.setSpacing(6)
         self._glyph_hdr = QLabel(f"<b>{tr('glyph_tracker', self.lang)}</b>")
-        self._glyph_hdr.setStyleSheet("color: #d9b878; font-size: 12px;")
+        self._glyph_hdr.setStyleSheet("color: #cfa254; font-size: 12px;")
         self._glyph_layout.addWidget(self._glyph_hdr)
         self._glyph_next_lbl = QLabel("")
         self._glyph_next_lbl.setWordWrap(True)
-        self._glyph_next_lbl.setStyleSheet("color: #fde3a7; font-size: 11.5px;")
+        self._glyph_next_lbl.setStyleSheet("color: #f5c26b; font-size: 11.5px;")
         self._glyph_layout.addWidget(self._glyph_next_lbl)
         self._glyph_rows_container = QVBoxLayout()
         self._glyph_layout.addLayout(self._glyph_rows_container)
@@ -265,9 +250,19 @@ class ParagonHelperWindow(QWidget):
 
         self._body_layout.addStretch(1)
 
-        self._footer_lbl = QLabel("Dock beside Paragon screen ('P') • [F5] Toggle")
-        self._footer_lbl.setStyleSheet("font-size: 10.5px; color: #8c8276;")
+        self._footer_lbl = QLabel(tr("paragon_footer", self.lang, hotkey="F5"))
+        self._footer_lbl.setStyleSheet("font-size: 10.5px; color: #7c7267;")
         root.addWidget(self._footer_lbl)
+        self._update_legend()
+
+    def _update_legend(self) -> None:
+        self._legend_lbl.setText(
+            f"<span style='color:#e8c474;'>&#9679;</span> {tr('legend_path', self.lang)} &nbsp; "
+            f"<span style='color:#e74c3c;'>&#9679;</span> {tr('legend_socket', self.lang)} &nbsp; "
+            f"<span style='color:#ff9f1a;'>&#9632;</span> {tr('legend_legendary', self.lang)} &nbsp; "
+            f"<span style='color:#5dade2;'>&#9679;</span> {tr('legend_rare', self.lang)} &nbsp; "
+            f"<span style='color:#2ecc71;'>&#9632;</span> {tr('legend_gate', self.lang)}"
+        )
 
     def set_context(self, build: BuildProfile | None, lang: str) -> None:
         self._build = build
@@ -275,14 +270,14 @@ class ParagonHelperWindow(QWidget):
         self._board_idx = 0
         self.setWindowTitle(tr("paragon_helper_title", self.lang))
         self._title_lbl.setText(tr("paragon_helper_title", self.lang))
+        self._op_lbl.setText(tr("opacity_label", self.lang))
+        self._btn_prev.setText(f"< {tr('prev_btn', self.lang)}")
+        self._btn_next.setText(f"{tr('next_btn', self.lang)} >")
         self._tip_lbl.setText(tr("ctrl_click_tip", self.lang))
         self._cb_done.setText(tr("mark_board_done", self.lang))
         self._glyph_hdr.setText(f"<b>{tr('glyph_tracker', self.lang)}</b>")
-        self._footer_lbl.setText(
-            "Oyun içinde 'P' (Paragon) açıp yanına koy • [F5] Aç/Kapat"
-            if self.lang == "tr"
-            else "Dock beside Paragon screen ('P') • [F5] Toggle"
-        )
+        self._footer_lbl.setText(tr("paragon_footer", self.lang, hotkey="F5"))
+        self._update_legend()
         self._render()
 
     def _prev_board(self) -> None:
@@ -340,7 +335,8 @@ class ParagonHelperWindow(QWidget):
         ]
         if b.glyph:
             lines.append(
-                f"{tr('socket_glyph', self.lang)}: <b style='color:#ff8a80;'>{b.glyph}</b> (Target Lv {b.glyph_target_level})"
+                f"{tr('socket_glyph', self.lang)}: <b style='color:#ff8a80;'>{b.glyph}</b> "
+                f"({tr('target_lv', self.lang, lv=b.glyph_target_level)})"
             )
         if b.legendary_node:
             lines.append(
@@ -351,7 +347,7 @@ class ParagonHelperWindow(QWidget):
                 f"{tr('rare_nodes', self.lang)}: <span style='color:#7cc4f5;'>{', '.join(b.rare_nodes)}</span>"
             )
         lines.append(
-            f"<span style='color:#9c9285; font-size:11px;'>Nodes allocated on this board: {len(b.allocated_indices)}</span>"
+            f"<span style='color:#9c9285; font-size:11px;'>{tr('nodes_allocated', self.lang, n=len(b.allocated_indices))}</span>"
         )
         self._board_meta_lbl.setText("<br>".join(lines))
 
@@ -385,7 +381,7 @@ class ParagonHelperWindow(QWidget):
             return
 
         prio = self._build.paragon.glyph_priority
-        _next_g, advice = self.progress.next_glyph_to_level(self._build.id, prio)
+        _next_g, advice = self.progress.next_glyph_to_level(self._build.id, prio, lang=self.lang)
         self._glyph_next_lbl.setText(f"Pit: {advice}")
 
         for idx, gname in enumerate(prio, start=1):
@@ -395,15 +391,19 @@ class ParagonHelperWindow(QWidget):
             row.addWidget(lbl, 1)
 
             lv = self.progress.get_glyph_level(self._build.id, gname)
-            tier_txt = "Legendary (46+)" if lv >= 46 else ("Radius+ (15+)" if lv >= 15 else "Base (<15)")
-            tier_col = "#58d68d" if lv >= 46 else ("#f5b041" if lv >= 15 else "#a99d8d")
+            tier_txt = (
+                tr("glyph_tier_leg", self.lang)
+                if lv >= 46
+                else (tr("glyph_tier_rad", self.lang) if lv >= 15 else tr("glyph_tier_base", self.lang))
+            )
+            tier_col = "#5fe39d" if lv >= 46 else ("#f5c26b" if lv >= 15 else "#a89e92")
             tlbl = QLabel(tier_txt)
             tlbl.setStyleSheet(f"color: {tier_col}; font-size: 11px;")
             row.addWidget(tlbl)
 
             spin = QSpinBox()
             spin.setRange(1, 100)
-            spin.setPrefix("Lv ")
+            spin.setPrefix(tr("level_prefix", self.lang))
             spin.setValue(lv)
             spin.setFixedWidth(74)
             spin.valueChanged.connect(lambda val, g=gname, t=tlbl: self._on_glyph_level_changed(g, val, t))
@@ -414,9 +414,15 @@ class ParagonHelperWindow(QWidget):
         if self._build is None or self._build.paragon is None:
             return
         self.progress.set_glyph_level(self._build.id, glyph_name, level)
-        tier_txt = "Legendary (46+)" if level >= 46 else ("Radius+ (15+)" if level >= 15 else "Base (<15)")
-        tier_col = "#58d68d" if level >= 46 else ("#f5b041" if level >= 15 else "#a99d8d")
+        tier_txt = (
+            tr("glyph_tier_leg", self.lang)
+            if level >= 46
+            else (tr("glyph_tier_rad", self.lang) if level >= 15 else tr("glyph_tier_base", self.lang))
+        )
+        tier_col = "#5fe39d" if level >= 46 else ("#f5c26b" if level >= 15 else "#a89e92")
         tier_lbl.setText(tier_txt)
         tier_lbl.setStyleSheet(f"color: {tier_col}; font-size: 11px;")
-        _next_g, advice = self.progress.next_glyph_to_level(self._build.id, self._build.paragon.glyph_priority)
+        _next_g, advice = self.progress.next_glyph_to_level(
+            self._build.id, self._build.paragon.glyph_priority, lang=self.lang
+        )
         self._glyph_next_lbl.setText(f"Pit: {advice}")

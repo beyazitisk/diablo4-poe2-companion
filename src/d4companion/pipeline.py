@@ -140,7 +140,8 @@ class TooltipScanner:
                         candidate=cand_item,
                         equipped=eq_item,
                         build=active_build,
-                        equipped_scanned_at="live compare",
+                        equipped_scanned_at="canlı kıyas" if effective_lang == "tr" else "live compare",
+                        lang=effective_lang,
                     )
 
                 for it in items:

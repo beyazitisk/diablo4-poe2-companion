@@ -8,7 +8,9 @@ from typing import Any, Literal
 import yaml
 from rapidfuzz import fuzz, process
 
-from .drop_sources import is_dlc_rune, resolve_socket_recommendations
+from d4companion.i18n import slot_label
+
+from .drop_sources import is_dlc_rune, localize_source_text, resolve_socket_recommendations
 
 DlcId = Literal["voh", "loh"]
 DlcCategory = Literal["class", "skill", "unique", "runeword", "farming", "buffing", "affix_mod", "trading"]
@@ -185,9 +187,9 @@ def adapt_drop_source_for_dlc(source: str, dlc_cfg: DlcConfig, lang: str = "en")
             return "Mythic Unique — Duriel, Andariel, or Lair Bosses (Base Game Craft: Blacksmith -> 2 Resplendent Sparks Mythic Cache)"
         if "undercity" in low:
             if lang == "tr":
-                return f"{source} [No-DLC alternatif: Helltide / Infernal Hordes / Obols]"
+                return f"{localize_source_text(source, lang)} [DLC'siz alternatif: Helltide / Infernal Hordes / Obols]"
             return f"{source} [No-DLC alt: Helltide / Infernal Hordes / Obols]"
-    return source
+    return localize_source_text(source, lang=lang)
 
 
 def get_system_dlc_guides(dlc_cfg: DlcConfig, lang: str = "en") -> list[DlcAlternativeAdvice]:
@@ -252,7 +254,7 @@ def analyze_build_dlc_gaps(build: Any, dlc_cfg: DlcConfig, lang: str = "en") -> 
         gems = getattr(rules, "recommended_gems", []) or []
         dlc_runes = [g for g in gems if is_dlc_rune(g)]
         if dlc_runes:
-            slot_lbl = slot_name.replace("_", " ").title()
+            slot_lbl = slot_label(slot_name, lang)
             if dlc_cfg.vessel_of_hatred:
                 expl = explain_runeword(dlc_runes, lang=lang) or ", ".join(dlc_runes)
                 audit.build_specific.append(
@@ -314,10 +316,10 @@ def analyze_build_dlc_gaps(build: Any, dlc_cfg: DlcConfig, lang: str = "en") -> 
                     title=f"Mercenary: {merc.primary} [Vessel of Hatred]",
                     dlc_item_or_system=f"Mercenary ({merc.primary})",
                     alternative=(
-                        "No-DLC Alternatif: Alchemist İksiri (Fortitude II / Advantage II) + 3 Tütsü "
+                        "DLC'siz Alternatif: Alchemist İksiri (Fortitude II / Advantage II) + 3 Tütsü "
                         "(Song of the Mountain + Reddamine Buzz + Soothing Spices) + Aspect of Disobedience/Might."
                         if lang == "tr"
-                        else "No-DLC Alternative: Alchemist Elixir (Fortitude II / Advantage II) + 3 Incenses "
+                        else "Base-Game Alternative: Alchemist Elixir (Fortitude II / Advantage II) + 3 Incenses "
                         "(Song of the Mountain + Reddamine Buzz + Soothing Spices) + Aspect of Disobedience/Might."
                     ),
                     is_owned=False,
@@ -351,9 +353,9 @@ def analyze_build_dlc_gaps(build: Any, dlc_cfg: DlcConfig, lang: str = "en") -> 
                     title=f"Talisman / Charms ({sets_str}) [Lord of Hatred]",
                     dlc_item_or_system=sets_str,
                     alternative=(
-                        "No-DLC Alternatif: The Pit içinde 5 Paragon Glyph'ini Seviye 46+ yap, ana ofansif Aspect'i 2H Silaha (2x) veya Amulet'e (1.5x) bas."
+                        "DLC'siz Alternatif: The Pit içinde 5 Paragon Glyph'ini Seviye 46+ yap, ana ofansif Aspect'i 2H Silaha (2x) veya Kolye'ye (1.5x) bas."
                         if lang == "tr"
-                        else "No-DLC Alternative: Level all 5 Base-Game Paragon Glyphs to 46+ in The Pit and put your strongest offensive Aspect on a 2H Weapon (2x) or Amulet (1.5x)."
+                        else "Base-Game Alternative: Level all 5 Base-Game Paragon Glyphs to 46+ in The Pit and put your strongest offensive Aspect on a 2H Weapon (2x) or Amulet (1.5x)."
                     ),
                     is_owned=False,
                 )

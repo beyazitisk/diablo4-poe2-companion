@@ -82,21 +82,41 @@ class ProgressStore:
         lvls[glyph_name] = max(1, min(100, int(level)))
         self._save()
 
-    def next_glyph_to_level(self, build_id: str, glyph_priority: list[str]) -> tuple[str | None, str]:
+    def next_glyph_to_level(
+        self,
+        build_id: str,
+        glyph_priority: list[str],
+        lang: str = "en",
+    ) -> tuple[str | None, str]:
         """Recommend the next Glyph to upgrade at the end of a Pit run (all to 15 -> all to 46 -> 100)."""
         if not glyph_priority:
-            return None, "No glyphs defined."
+            return None, ("Tanımlı Glyph yok." if lang == "tr" else "No glyphs defined.")
         levels = [(g, self.get_glyph_level(build_id, g)) for g in glyph_priority]
         for g, lv in levels:
             if lv < 15:
-                return g, f"Push {g} (Lv {lv} -> 15) first to expand radius!"
+                msg = (
+                    f"Önce {g} Glyph'ini Sv {lv} -> 15 yap (etki alanını büyütür)."
+                    if lang == "tr"
+                    else f"Push {g} (Lv {lv} -> 15) first to expand radius!"
+                )
+                return g, msg
         for g, lv in levels:
             if lv < 46:
-                return g, f"Push {g} (Lv {lv} -> 46) to unlock Legendary radius & x% damage bonus!"
+                msg = (
+                    f"{g} Glyph'ini Sv {lv} -> 46 yap (Legendary etki alanı ve x% hasar açılır)."
+                    if lang == "tr"
+                    else f"Push {g} (Lv {lv} -> 46) to unlock Legendary radius & x% damage bonus!"
+                )
+                return g, msg
         for g, lv in levels:
             if lv < 100:
-                return g, f"Push {g} (Lv {lv} -> 100) for Endgame Pit scaling."
-        return glyph_priority[0], "All Glyphs are Level 100!"
+                msg = (
+                    f"Endgame Pit ölçeklemesi için {g} (Sv {lv} -> 100) yükselt."
+                    if lang == "tr"
+                    else f"Push {g} (Lv {lv} -> 100) for Endgame Pit scaling."
+                )
+                return g, msg
+        return glyph_priority[0], ("Tüm Glyph'ler Sv 100 oldu!" if lang == "tr" else "All Glyphs are Level 100!")
 
     # --- Beginner Setup Checklist ---
     def get_setup_checklist_done(self) -> set[str]:

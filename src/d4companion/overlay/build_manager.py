@@ -37,6 +37,7 @@ from d4companion.builds import (
     load_build_profile,
 )
 from d4companion.data import DlcConfig, lookup_aspect_source, lookup_unique_source
+from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.paths import get_builds_dir
 
 
@@ -160,61 +161,8 @@ class BuildManagerDialog(QDialog):
         self.selected_profile: BuildProfile | None = None
 
         self.setWindowTitle("Diablo IV Build Companion — Build Importer & Manager")
-        self.resize(960, 650)
-        self.setStyleSheet(
-            """
-            QDialog, QWidget {
-                background-color: #141210;
-                color: #e6dfd5;
-                font-family: "Segoe UI", sans-serif;
-            }
-            QFrame#importBox {
-                background-color: #1b1815;
-                border: 1px solid #4a3d2f;
-                border-radius: 6px;
-            }
-            QLineEdit, QPlainTextEdit, QListWidget, QTextBrowser {
-                background-color: #1c1917;
-                color: #f0ebe3;
-                border: 1px solid #3c342d;
-                border-radius: 4px;
-                padding: 5px;
-                font-size: 12px;
-            }
-            QListWidget::item {
-                padding: 6px 8px;
-                border-bottom: 1px solid #26221e;
-            }
-            QListWidget::item:selected {
-                background-color: #362b1f;
-                color: #f5e6c8;
-            }
-            QPushButton {
-                background-color: #2a241e;
-                color: #f5e6c8;
-                border: 1px solid #8a6d3b;
-                border-radius: 4px;
-                padding: 6px 12px;
-                font-weight: 600;
-                font-size: 12px;
-            }
-            QPushButton:hover {
-                background-color: #3a3128;
-            }
-            QPushButton#primaryBtn {
-                background-color: #5c3a10;
-                border: 1px solid #d4a44c;
-                color: #fff5de;
-            }
-            QPushButton#primaryBtn:hover {
-                background-color: #754b16;
-            }
-            QPushButton:disabled {
-                color: #7d7469;
-                border-color: #3a332b;
-            }
-            """
-        )
+        self.resize(980, 660)
+        self.setStyleSheet(DESKTOP_THEME_QSS)
 
         root_layout = QVBoxLayout(self)
         root_layout.setSpacing(10)
