@@ -133,7 +133,24 @@ Analysis of beginner, returning-player, overlay, and expansion threads on `r/dia
 
 ---
 
-## 4. Non-Negotiable Safety Rules (Never Violate)
+## 4. Phase V3 — Next-Wave Feature & Quality Plan *(Planned)*
+
+Selected high-leverage upgrades queued for the next implementation wave:
+
+| Priority | Module | What It Delivers | Effort | Status |
+|---|---|---|---|---|
+| **V3-1** | **1-Click Browser Bookmarklet / Localhost Bridge** | A 100% ToS-safe, user-triggered browser bookmarklet (or mini Chrome/Edge extension) that runs inside the user's own open Mobalytics / D4Builds / Icy Veins tab, cleanly extracts structured gear + affixes + skills from the active DOM, and copies or sends it straight to the companion in 1 click (zero Cloudflare bypass). | Small-Medium | Planned |
+| **V3-2** | **Character Stats Panel (`C`) Live OCR Cap Reader** | One-hotkey OCR reader for Diablo IV's `C` → *Stats & Materials* panel that automatically reads live **Armor, 5 Elemental Resistances, Crit Chance, Attack Speed, Cooldown Reduction, and Maximum Life** and produces instant Torment 1–4 deficit fixes without manual typing. | Medium | Planned |
+| **V3-3** | **Cross-Build Meta Trade Value Warning (`HIGH TRADE VALUE`)** | Even when an item scores `SALVAGE` for the active build, detects universal high-value **2GA+ / Meta Ancestral** combinations (e.g. `GA Cooldown Reduction`, `GA Max Life + GA Core Stat`, `+Passive Ranks` on Amulets) and flashes a distinct purple trade warning so beginners don't accidentally salvage billion-gold drops. | Small-Medium | Planned |
+| **V3-4** | **Live Codex of Power Roll Tracker (`+X% Upgrade!`)** | Persists the highest Aspect roll seen/salvaged per account (`codex_rolls.json`) and flags drops that beat the player's current Codex roll with an exact delta (`e.g. Aspect of Fierce Winds: 18% → 22% (+4% Codex Upgrade!)`). | Small | Planned |
+| **V3-5** | **Level 1 → 60 → Torment 4 Progression Milestone Coach + Event Alerts** | Interactive progression roadmap in Control Center Overview (*Lv 1–60 → Pit 20 [Torment 1] → Glyphs Lv 15 → 1,000 Armor / 70% Res → Glyphs Lv 46 → Torment 2–4*) plus optional subtle in-game toast alerts 5 minutes before Helltide reset or World Boss spawn. | Small-Medium | Planned |
+| **V3-6** | **Multi-Slot Equipment (`Ring 1/2`, `2H Bludgeon/Slash`, `1H Dual-Wield`) & Character Profiles** | Separates twin slots (`ring_1` / `ring_2`, `one_handed_weapon_1` / `2`, `two_handed_bludgeoning` / `slashing`) in `GearLedger` and adds independent per-character profiles so multi-character seasons never collide. | Medium | Planned |
+| **V3-7** | **Multi-Resolution (1440p / 4K / 21:9 Ultrawide) & Windows DPI (125%–150%) Calibration** | Resolution-independent detector thresholds, DPI-aware Win32 cursor/capture coordinate scaling, and automated synthetic/real test coverage across 1080p, 1440p, 4K, and Ultrawide frames. | Medium | Planned |
+| **V3-8** | **1-Click Portable Windows `.exe` Release & Optional Auto-Start** | Packaged standalone `dist/D4BuildCompanion/` build via PyInstaller (no Python/venv setup for end users) plus optional quiet Windows startup toggle in Settings. | Small | Planned |
+
+---
+
+## 5. Non-Negotiable Safety Rules (Never Violate)
 - **100% Read-Only:** No memory reading, no DLL/DirectX injection, no automated mouse clicks or keypresses.
-- **Zero CAPTCHA / Anti-Bot Bypassing:** Always respect site protections (use public data endpoints or user clipboard copy-paste).
+- **Zero CAPTCHA / Anti-Bot Bypassing:** Always respect site protections (use public data endpoints, user-triggered browser copy/bookmarklet, or local saved HTML).
 - **Lightweight First:** Keep background idle CPU near `0%` and RAM under `~80–100 MB`.
