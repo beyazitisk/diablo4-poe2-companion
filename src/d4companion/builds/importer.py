@@ -14,7 +14,9 @@ from rapidfuzz import fuzz, process
 from d4companion.data.drop_sources import _load_catalog, lookup_aspect_source, lookup_unique_source
 from d4companion.parsing.affix_catalog import match_affix_label, slugify_affix
 
+from .d4builds_importer import dump_js_rendered_dom, import_d4builds_url, is_d4builds_url
 from .loader import load_build_profile
+from .maxroll_importer import import_maxroll_url, is_maxroll_url
 from .schema import BuildProfile
 
 _ABBREV_MAP: dict[str, str] = {
@@ -59,6 +61,16 @@ _ABBREV_MAP: dict[str, str] = {
     "max resource": "Maximum Resource",
 }
 
+_CLASS_PRIMARY_STAT: dict[str, str] = {
+    "barbarian": "Strength",
+    "sorcerer": "Intelligence",
+    "necromancer": "Intelligence",
+    "warlock": "Intelligence",
+    "rogue": "Dexterity",
+    "spiritborn": "Dexterity",
+    "druid": "Willpower",
+}
+
 _SLOT_HEADER_ALIASES: tuple[tuple[str, str], ...] = (
     ("two-handed", "two_handed_weapon"),
     ("two handed", "two_handed_weapon"),
@@ -68,6 +80,8 @@ _SLOT_HEADER_ALIASES: tuple[tuple[str, str], ...] = (
     ("2h mace", "two_handed_weapon"),
     ("2h sword", "two_handed_weapon"),
     ("2h axe", "two_handed_weapon"),
+    ("bludgeoning weapon", "two_handed_weapon"),
+    ("slashing weapon", "two_handed_weapon"),
     ("bludgeoning", "two_handed_weapon"),
     ("slashing", "two_handed_weapon"),
     ("polearm", "two_handed_weapon"),
@@ -77,6 +91,8 @@ _SLOT_HEADER_ALIASES: tuple[tuple[str, str], ...] = (
     ("one-handed", "one_handed_weapon"),
     ("one handed", "one_handed_weapon"),
     ("1h weapon", "one_handed_weapon"),
+    ("dual-wield weapon 1", "one_handed_weapon"),
+    ("dual-wield weapon 2", "one_handed_weapon"),
     ("dual-wield", "one_handed_weapon"),
     ("dual wield", "one_handed_weapon"),
     ("main hand", "one_handed_weapon"),
@@ -108,6 +124,8 @@ _SLOT_HEADER_ALIASES: tuple[tuple[str, str], ...] = (
     ("ring", "ring"),
 )
 
+_EXACT_STANDALONE_SLOTS: dict[str, str] = {alias: slot for alias, slot in _SLOT_HEADER_ALIASES}
+
 _CLASS_NAMES = (
     "Barbarian",
     "Druid",
@@ -115,11 +133,15 @@ _CLASS_NAMES = (
     "Rogue",
     "Sorcerer",
     "Spiritborn",
+    "Warlock",
 )
 
 _BOT_BLOCK_MARKERS = (
     "cf-browser-verification",
+    "_cf_chl_opt",
+    "challenge-platform",
     "just a moment...",
+    "bir dakika lütfen",
     "attention required! | cloudflare",
     "verify you are human",
     "g-recaptcha",
@@ -127,21 +149,30 @@ _BOT_BLOCK_MARKERS = (
     "turnstile",
 )
 
+_NOISE_PASTE_LINES = {
+    "transfigure",
+    "horadric affix",
+    "masterworking",
+    "stat priorities",
+    "item stat priorities",
+    "gear & aspects",
+    "equipment",
+}
+
 
 @dataclass
 class ImportResult:
     success: bool
     profile: BuildProfile | None = None
     output_path: Path | None = None
-    source_kind: str = "text"  # text | json | url
+    source_kind: str = "text"  # text | json | yaml | maxroll | d4builds | url
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
 
 
-def _normalize_affix_token(raw_token: str) -> tuple[str, str, bool]:
+def _normalize_affix_token(raw_token: str, primary_stat: str = "Strength") -> tuple[str, str, bool]:
     """Return (canonical_key, display_name, recognized)."""
     tok = re.sub(r"^[\-\*\u2022\d\.\)\s]+", "", raw_token).strip()
-    # Strip leading GA / numeric hints like '(GA)', '+15%', '[Core]'
     tok = re.sub(r"\([^)]*\)", "", tok).strip()
     tok = re.sub(r"\[[^\]]*\]", "", tok).strip()
     tok = re.sub(r"^[+xX]?\d[\d,\.]*%?\s*", "", tok).strip()
@@ -149,7 +180,9 @@ def _normalize_affix_token(raw_token: str) -> tuple[str, str, bool]:
         return "", "", False
 
     low = tok.lower()
-    if low in _ABBREV_MAP:
+    if low == "primary core stat":
+        tok = primary_stat
+    elif low in _ABBREV_MAP:
         tok = _ABBREV_MAP[low]
 
     key, display, score = match_affix_label(tok, score_cutoff=80.0)
@@ -170,7 +203,6 @@ def _classify_item_or_aspect(label: str) -> tuple[str, str]:
     low = cleaned.lower()
     cat = _load_catalog()
 
-    # Check known uniques first
     uniques = list(cat["uniques"].keys())
     if uniques:
         hit = process.extractOne(low, [u.lower() for u in uniques], scorer=fuzz.WRatio)
@@ -194,15 +226,33 @@ def _classify_item_or_aspect(label: str) -> tuple[str, str]:
             matched_idx = [a.lower() for a in aspects].index(hit[0])
             return "aspect", aspects[matched_idx]
 
-    # Heuristic: if explicitly tagged "(Unique)" or "(Mythic)"
     if re.search(r"\b(?:unique|mythic)\b", low):
         return "unique", re.sub(r"\s*\((?:unique|mythic)\)", "", cleaned, flags=re.I).strip()
 
     return "aspect", cleaned
 
 
+def _looks_like_known_unique_or_aspect(label: str) -> tuple[str, str] | None:
+    """Strict matcher used for bare lines copied straight from a website without 'Aspect:'/'Unique:' prefixes."""
+    cleaned = label.strip()
+    low = cleaned.lower()
+    if "aspect" in low or re.search(r"\((?:unique|mythic)\)", low):
+        return _classify_item_or_aspect(cleaned)
+    cat = _load_catalog()
+    uniques = list(cat["uniques"].keys())
+    if uniques:
+        hit = process.extractOne(low, [u.lower() for u in uniques], scorer=fuzz.WRatio)
+        if hit is not None and hit[1] >= 88.0:
+            return "unique", uniques[[u.lower() for u in uniques].index(hit[0])]
+    aspects = list(cat["aspects"].keys())
+    if aspects:
+        hit = process.extractOne(low, [a.lower() for a in aspects], scorer=fuzz.WRatio)
+        if hit is not None and hit[1] >= 88.0:
+            return "aspect", aspects[[a.lower() for a in aspects].index(hit[0])]
+    return None
+
+
 def _default_aspect_phrases(aspect_name: str) -> list[str]:
-    """Derive reasonable match_phrases from an aspect name when full text isn't provided."""
     stripped = re.sub(r"\b(?:aspect|of|the)\b", "", aspect_name, flags=re.I)
     words = [w.strip("'s") for w in re.findall(r"[A-Za-z]{4,}", stripped)]
     if words:
@@ -219,7 +269,6 @@ def _build_yaml_dict(
     build_id = slugify_affix(f"{class_name}_{build_name}")[:48]
     out_slots: dict[str, Any] = {}
     for slot, cfg in slots_acc.items():
-        # Deduplicate affixes preserving order
         seen_keys: set[str] = set()
         affixes_list: list[dict[str, Any]] = []
         for idx, (key, disp) in enumerate(cfg["affixes"]):
@@ -309,13 +358,18 @@ def parse_build_text(
     default_name: str = "Imported Build",
     default_class: str | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
-    """Parse pasted Maxroll/Mobalytics/D4Builds/plain-text build notes into a build profile dict."""
+    """Parse pasted Maxroll/Mobalytics/D4Builds/plain-text build notes into a build profile dict.
+
+    Supports:
+    - Structured notes ('Helm: Tuskhelm...', 'Affixes: Str, Max Life, CDR', 'Tempers: ...')
+    - Pipe-separated tables ('Helm | Tuskhelm | Str, Max Life | Max Life')
+    - Raw colon-less browser copy-paste ('Helm\\nTuskhelm of Joritz the Mighty\\nStrength\\nMaximum Life')
+    """
     warnings: list[str] = []
     build_name = default_name
     class_name = default_class or ""
     description = ""
 
-    # Infer class from anywhere in text if not specified
     if not class_name:
         for cls in _CLASS_NAMES:
             if re.search(rf"\b{cls}\b", text, re.I):
@@ -325,12 +379,13 @@ def parse_build_text(
         class_name = "Barbarian"
         warnings.append("Could not detect class from text; defaulted to 'Barbarian' (edit YAML if needed).")
 
+    primary_stat = _CLASS_PRIMARY_STAT.get(class_name.lower(), "Strength")
     slots_acc: dict[str, dict[str, Any]] = {}
     current_slot: str | None = None
 
     for raw_line in text.splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("#"):
+        if not line or line.startswith("#") or line.lower() in _NOISE_PASTE_LINES:
             continue
 
         # Top-level metadata
@@ -341,6 +396,7 @@ def parse_build_text(
         m_cls = re.match(r"^class\s*:\s*(.+)$", line, re.I)
         if m_cls:
             class_name = m_cls.group(1).strip().title()
+            primary_stat = _CLASS_PRIMARY_STAT.get(class_name.lower(), "Strength")
             continue
         m_desc = re.match(r"^description\s*:\s*(.+)$", line, re.I)
         if m_desc:
@@ -359,7 +415,7 @@ def parse_build_text(
                     bucket["uniques" if kind == "unique" else "aspects"].append(label)
                 if len(cols) >= 3 and cols[2]:
                     for tok in re.split(r"[,;/]+", cols[2]):
-                        k, d, ok = _normalize_affix_token(tok)
+                        k, d, ok = _normalize_affix_token(tok, primary_stat=primary_stat)
                         if k:
                             bucket["affixes"].append((k, d))
                             if not ok:
@@ -368,13 +424,38 @@ def parse_build_text(
                     bucket["tempers"].extend([t.strip() for t in re.split(r"[,;/]+", cols[3]) if t.strip()])
                 continue
 
+        # Tab-separated row (copied straight from HTML tables on Mobalytics/Maxroll)
+        if "\t" in line:
+            cols = [c.strip() for c in line.split("\t") if c.strip()]
+            if cols and cols[0].lower() in _EXACT_STANDALONE_SLOTS:
+                sl = _EXACT_STANDALONE_SLOTS[cols[0].lower()]
+                current_slot = sl
+                bucket = slots_acc.setdefault(sl, _empty_slot_bucket())
+                for extra in cols[1:]:
+                    ua = _looks_like_known_unique_or_aspect(extra)
+                    if ua:
+                        bucket["uniques" if ua[0] == "unique" else "aspects"].append(ua[1])
+                    else:
+                        for tok in re.split(r"[,;/]+", extra):
+                            k, d, ok = _normalize_affix_token(tok, primary_stat=primary_stat)
+                            if k and ok:
+                                bucket["affixes"].append((k, d))
+                continue
+
+        # Standalone colon-less slot heading (browser Ctrl+C from Mobalytics / D4Builds / Maxroll)
+        low_clean = re.sub(r"[\[\]:]+", "", line).strip().lower()
+        if low_clean in _EXACT_STANDALONE_SLOTS and ":" not in line:
+            current_slot = _EXACT_STANDALONE_SLOTS[low_clean]
+            slots_acc.setdefault(current_slot, _empty_slot_bucket())
+            continue
+
         # Sub-fields belonging to the current slot
         if current_slot is not None:
             bucket = slots_acc[current_slot]
             m_aff = re.match(r"^(?:affixes|stats|priorities)\s*:\s*(.+)$", line, re.I)
             if m_aff:
                 for tok in re.split(r"[,;/]+", m_aff.group(1)):
-                    k, d, ok = _normalize_affix_token(tok)
+                    k, d, ok = _normalize_affix_token(tok, primary_stat=primary_stat)
                     if k:
                         bucket["affixes"].append((k, d))
                         if not ok:
@@ -407,7 +488,7 @@ def parse_build_text(
                 bucket["notes"] = m_note.group(1).strip()
                 continue
 
-        # Slot heading: 'Helm: Tuskhelm of Joritz the Mighty' or '[Gloves]' or 'Pants:'
+        # Slot heading with colon: 'Helm: Tuskhelm of Joritz the Mighty' or 'Pants:'
         m_slot = re.match(r"^\[?([A-Za-z0-9 \-]+?)\]?\s*:\s*(.*)$", line)
         if m_slot:
             sl = _detect_slot_from_heading(m_slot.group(1))
@@ -420,15 +501,37 @@ def parse_build_text(
                     bucket["uniques" if kind == "unique" else "aspects"].append(label)
                 continue
 
-        # Bullet affix line directly under a slot ('- Strength', '* +Attack Speed')
-        if current_slot is not None and re.match(r"^[\-\*\u2022]\s+", line):
+        # Lines directly under a slot (bulleted OR bare lines from browser Ctrl+C!)
+        if current_slot is not None:
             bucket = slots_acc[current_slot]
-            k, d, ok = _normalize_affix_token(line)
-            if k:
-                bucket["affixes"].append((k, d))
-                if not ok:
-                    warnings.append(f"[{current_slot}] Unrecognized affix '{line}' kept as '{k}'.")
-            continue
+            # Temper line copied from D4Builds ('Maximum Life (Worldly Endurance - Defensive)')
+            if "(" in line and " - " in line and len(line) < 90:
+                clean_t = re.sub(r"\s*\([^)]*\)\s*$", "", line).strip()
+                if clean_t:
+                    bucket["tempers"].append(clean_t)
+                    continue
+
+            # Explicit bullet line
+            if re.match(r"^[\-\*\u2022]\s+", line):
+                k, d, ok = _normalize_affix_token(line, primary_stat=primary_stat)
+                if k:
+                    bucket["affixes"].append((k, d))
+                    if not ok:
+                        warnings.append(f"[{current_slot}] Unrecognized affix '{line}' kept as '{k}'.")
+                continue
+
+            # Bare Unique / Aspect line copied from browser
+            ua = _looks_like_known_unique_or_aspect(line)
+            if ua is not None:
+                bucket["uniques" if ua[0] == "unique" else "aspects"].append(ua[1])
+                continue
+
+            # Bare known affix line copied from browser (e.g. 'Strength', 'Cooldown Reduction', 'Primary Core Stat')
+            if len(line) <= 65:
+                k, d, ok = _normalize_affix_token(line, primary_stat=primary_stat)
+                if k and ok:
+                    bucket["affixes"].append((k, d))
+                    continue
 
     return _build_yaml_dict(build_name, class_name, description, slots_acc), warnings
 
@@ -441,15 +544,13 @@ def _extract_from_html_or_next_data(html_text: str, url: str) -> tuple[dict[str,
                 None,
                 [],
                 "The planner website presented bot protection / CAPTCHA. "
-                "Please copy the gear table text in your browser and paste it into Import Build instead.",
+                "Please copy the gear table text in your browser (Ctrl+C) and paste it into Import Build instead.",
             )
 
-    # Extract <title>
     m_title = re.search(r"<title[^>]*>(.*?)</title>", html_text, re.I | re.S)
     page_title = re.sub(r"\s+", " ", m_title.group(1)).strip() if m_title else "Imported Planner Build"
-    page_title = re.sub(r"\s*[\-|–|]\s*(?:Maxroll|Mobalytics|D4Builds).*$", "", page_title, flags=re.I).strip()
+    page_title = re.sub(r"\s*[\-|–|·]\s*(?:Maxroll|Mobalytics|D4\s*Builds).*$", "", page_title, flags=re.I).strip()
 
-    # Strip tags to plain text lines and attempt text parser
     text_only = re.sub(r"<(script|style)[^>]*>.*?</\1>", "\n", html_text, flags=re.I | re.S)
     text_only = re.sub(r"<[^>]+>", "\n", text_only)
     text_only = re.sub(r"\n{2,}", "\n", text_only)
@@ -459,8 +560,8 @@ def _extract_from_html_or_next_data(html_text: str, url: str) -> tuple[dict[str,
         return (
             None,
             warnings,
-            f"Fetched '{url}', but the page uses client-side JS and did not expose static slot data. "
-            "Copy the gear priority list from your browser and paste it into Import Build.",
+            f"Fetched '{url}', but could not extract gear slots from the page. "
+            "Highlight the gear/affix list in your browser (Ctrl+C) and paste it into Import Build.",
         )
     data["description"] = f"Imported from {url}"
     return data, warnings, None
@@ -470,9 +571,9 @@ def import_build(
     source: str | Path,
     builds_dir: str | Path,
     override_name: str | None = None,
-    timeout_s: float = 12.0,
+    timeout_s: float = 20.0,
 ) -> ImportResult:
-    """Import a Diablo IV build from a planner URL, local text/JSON/YAML file, or pasted build text."""
+    """Import a Diablo IV build from Maxroll, D4Builds, generic URL, local file, or pasted text."""
     out_dir = Path(builds_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     raw = str(source).strip()
@@ -483,43 +584,76 @@ def import_build(
     warnings: list[str] = []
     data: dict[str, Any] | None = None
 
-    # 1. URL fetch (Maxroll / Mobalytics / D4Builds / raw YAML/JSON URL)
+    # 1. URL handling (site-specific native importers first!)
     if raw.startswith("http://") or raw.startswith("https://"):
-        source_kind = "url"
-        req = urllib.request.Request(
-            raw,
-            headers={
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) D4BuildCompanion/0.1",
-                "Accept": "text/html,application/json,text/plain,*/*",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-                body = resp.read().decode("utf-8", errors="replace")
-        except urllib.error.HTTPError as exc:
-            if exc.code in (403, 429, 503):
+        # 1a. Maxroll native JSON/Remix importer (zero JS needed!)
+        if is_maxroll_url(raw):
+            source_kind = "maxroll"
+            data, warnings, err = import_maxroll_url(raw, timeout_s=timeout_s)
+            if err:
+                return ImportResult(success=False, source_kind="maxroll", warnings=warnings, error=err)
+
+        # 1b. D4Builds JS-rendered DOM importer (uses local Edge/Chrome --dump-dom)
+        elif is_d4builds_url(raw):
+            source_kind = "d4builds"
+            data, warnings, err = import_d4builds_url(raw, timeout_s=max(timeout_s, 25.0))
+            if err:
+                return ImportResult(success=False, source_kind="d4builds", warnings=warnings, error=err)
+
+        # 1c. Mobalytics & generic URLs (try standard HTTP first, never bypass Cloudflare/CAPTCHA)
+        else:
+            source_kind = "url"
+            if "mobalytics.gg" in raw.lower():
                 return ImportResult(
                     success=False,
                     source_kind="url",
                     error=(
-                        f"Planner site returned HTTP {exc.code} (rate-limit / bot protection). "
-                        "Copy the build gear text from your browser and paste it directly into Import Build."
+                        "Mobalytics protects pages with Cloudflare bot verification against automated requests. "
+                        "Open the Mobalytics guide in your browser, highlight the Gear & Stat Priorities section, "
+                        "press Ctrl+C, and paste it directly into the box below!"
                     ),
                 )
-            return ImportResult(success=False, source_kind="url", error=f"HTTP error {exc.code} fetching {raw}")
-        except Exception as exc:
-            return ImportResult(success=False, source_kind="url", error=f"Network error fetching {raw}: {exc}")
+            req = urllib.request.Request(
+                raw,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                    "Accept": "text/html,application/json,text/plain,*/*",
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                    body = resp.read().decode("utf-8", errors="replace")
+            except urllib.error.HTTPError as exc:
+                if exc.code in (403, 429, 503):
+                    return ImportResult(
+                        success=False,
+                        source_kind="url",
+                        error=(
+                            f"Planner site returned HTTP {exc.code} (rate-limit / bot protection). "
+                            "Copy the build gear text from your browser (Ctrl+C) and paste it directly here."
+                        ),
+                    )
+                return ImportResult(success=False, source_kind="url", error=f"HTTP error {exc.code} fetching {raw}")
+            except Exception as exc:
+                return ImportResult(success=False, source_kind="url", error=f"Network error fetching {raw}: {exc}")
 
-        body_strip = body.strip()
-        if body_strip.startswith("{"):
-            source_kind = "json"
-            data = json.loads(body_strip)
-        elif "<html" in body_strip.lower() or "<!doctype" in body_strip.lower():
-            data, warnings, err = _extract_from_html_or_next_data(body_strip, raw)
-            if err:
-                return ImportResult(success=False, source_kind="url", warnings=warnings, error=err)
-        else:
-            data, warnings = parse_build_text(body_strip)
+            body_strip = body.strip()
+            if body_strip.startswith("{"):
+                source_kind = "json"
+                data = json.loads(body_strip)
+            elif "<html" in body_strip.lower() or "<!doctype" in body_strip.lower():
+                data, warnings, err = _extract_from_html_or_next_data(body_strip, raw)
+                if err and "bot protection" not in err.lower():
+                    # Retry once with local Edge/Chrome JS rendering for non-blocked SPAs
+                    dom, dom_err = dump_js_rendered_dom(raw, timeout_s=max(timeout_s, 20.0))
+                    if dom and not dom_err:
+                        data, warnings, err = _extract_from_html_or_next_data(dom, raw)
+                    elif dom_err:
+                        err = dom_err
+                if err:
+                    return ImportResult(success=False, source_kind="url", warnings=warnings, error=err)
+            else:
+                data, warnings = parse_build_text(body_strip)
     else:
         # 2. Local file path or pasted raw text/JSON
         p = Path(raw)
@@ -548,7 +682,7 @@ def import_build(
             source_kind=source_kind,
             warnings=warnings,
             error=(
-                "Could not find any recognizable equipment slots (e.g. 'Helm:', 'Gloves:', 'Pants:', '1H Weapon:') "
+                "Could not find any recognizable equipment slots (e.g. 'Helm', 'Gloves', 'Pants', 'Weapon') "
                 "in the provided build input."
             ),
         )

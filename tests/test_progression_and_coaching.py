@@ -247,12 +247,87 @@ def test_build_importer_text_pipe_table_and_bot_protection(tmp_path: Path):
     assert rc == 0
     assert (tmp_path / "barbarian_cli_imported_bash.yaml").exists()
 
-    # Bot/CAPTCHA HTML returns graceful error without attempting bypass
+    # Bot/CAPTCHA HTML (English + localized Turkish Cloudflare) returns graceful error without attempting bypass
     data, _warns, err = _extract_from_html_or_next_data(
         "<html><title>Just a moment...</title><body>cf-browser-verification</body></html>",
         "https://example.com/build",
     )
     assert data is None and err is not None and "paste" in err.lower()
+
+    data2, _w2, err2 = _extract_from_html_or_next_data(
+        "<html><title>Bir dakika lütfen...</title><body>challenge-platform</body></html>",
+        "https://mobalytics.gg/diablo-4/builds/barbarian/whirlwind",
+    )
+    assert data2 is None and err2 is not None and "paste" in err2.lower()
+
+
+def test_colonless_browser_copy_paste_and_d4builds_dom(tmp_path: Path):
+    from d4companion.builds.d4builds_importer import is_d4builds_url, parse_d4builds_dom
+    from d4companion.builds.maxroll_importer import _strip_d4_markup, is_maxroll_url
+
+    assert is_maxroll_url("https://maxroll.gg/d4/build-guides/whirlwind-barbarian-guide")
+    assert is_maxroll_url("https://maxroll.gg/d4/planner/n42m2s0u")
+    assert is_d4builds_url("https://d4builds.gg/builds/ball-lightning-sorcerer-endgame/")
+    assert _strip_d4_markup("+[{value2}||] to {c_important}Whirlwind{/c}") == "to Whirlwind"
+
+    # Raw Ctrl+C paste straight from Mobalytics/D4Builds (no colons, no 'Affixes:' labels)
+    raw_paste = """
+    Whirlwind Barbarian Guide
+    Helm
+    Tuskhelm of Joritz the Mighty
+    Primary Core Stat
+    Maximum Life
+    Cooldown Reduction
+    Gloves
+    Aspect of Fierce Winds
+    Strength
+    Attack Speed
+    Critical Strike Chance
+    Maximum Life (Worldly Endurance - Defensive)
+    """
+    res = import_build(raw_paste, builds_dir=tmp_path)
+    assert res.success and res.profile is not None
+    assert "helm" in res.profile.slots and "gloves" in res.profile.slots
+    assert res.profile.slots["helm"].preferred_uniques[0].name == "Tuskhelm of Joritz the Mighty"
+    assert [a.key for a in res.profile.slots["helm"].affixes] == ["strength", "maximum_life", "cooldown_reduction"]
+    assert res.profile.slots["gloves"].preferred_aspects[0].name == "Aspect of Fierce Winds"
+    assert "Maximum Life" in res.profile.slots["gloves"].recommended_tempers
+
+    # Mobalytics URL returns immediate clear copy-paste instruction without attempting Cloudflare bypass
+    mob_res = import_build("https://mobalytics.gg/diablo-4/builds/barbarian/whirlwind", builds_dir=tmp_path)
+    assert not mob_res.success and "Ctrl+C" in (mob_res.error or "")
+
+    # Synthetic D4Builds DOM test
+    sample_dom = """
+    <html><head><title>Earthquake Barbarian Build Guide - Diablo 4 · D4 Builds</title></head><body>
+    <div class="builder__gear__item left">
+      <div class="builder__gems__item"><button class="builder__gem__icon"><img alt="Bac"></button></div>
+      <div class="builder__gear__name builder__gear__name--unique">Tuskhelm of Joritz the Mighty</div>
+      <div class="builder__gear__slot">Helm</div>
+    </div>
+    <div class="builder__stats__group Helm">
+      <div class="builder__stats__slot">Helm</div>
+      <div class="builder__stat">
+        <button class="greater__affix__button greater__affix__button--filled"></button>
+        <div class="dropdown__button__wrapper"><span>Primary Core Stat</span></div>
+      </div>
+      <div class="builder__stat">
+        <div class="dropdown__button__wrapper"><span>Cooldown Reduction</span></div>
+      </div>
+      <div class="builder__stat">
+        <div class="dropdown__button__wrapper"><img alt="Tempering Stat"><span>Maximum Life (Worldly Endurance - Defensive)</span></div>
+      </div>
+    </div>
+    </body></html>
+    """
+    d4_dict, _w, err = parse_d4builds_dom(sample_dom, url="https://d4builds.gg/builds/test/")
+    assert err is None and d4_dict is not None
+    assert d4_dict["class"] == "Barbarian"
+    helm = d4_dict["slots"]["helm"]
+    assert helm["preferred_uniques"][0]["name"] == "Tuskhelm of Joritz the Mighty"
+    assert helm["affixes"][0]["key"] == "strength" and helm["affixes"][0]["priority"] == "core"
+    assert helm["recommended_tempers"] == ["Maximum Life"]
+    assert helm["recommended_gems"] == ["Bac"]
 
 
 # --- Task 6: Whole-Character Audit ---

@@ -1,0 +1,38 @@
+schema_version: '1.1'
+id: barbarian_whirlwind_barbarian
+name: Whirlwind Barbarian
+class: Barbarian
+description: Imported Barbarian build profile.
+min_item_power: 750
+stages:
+  starter:
+    label: Starter (Leveling / T1)
+    min_item_power: 700
+    min_rarity: rare
+    min_matches_keep: 2
+    min_ga: 0
+    ignore_uniques: true
+  ancestral:
+    label: Ancestral (Torment 2-3)
+    min_item_power: 750
+    min_rarity: legendary
+    min_matches_keep: 2
+    min_ga: 0
+  endgame:
+    label: Endgame (Torment 4 / Pit Push)
+    min_item_power: 800
+    min_rarity: legendary
+    min_matches_keep: 3
+    min_ga: 1
+slots:
+  one_handed_weapon:
+    min_rarity: rare
+    min_matches_keep: 2
+    affixes: []
+    preferred_aspects:
+    - name: How to Select Weapons video
+      match_phrases:
+      - Select
+      - Weapon
+      - video
+      source: World Drops / Purveyor of Curiosities (Obols)
