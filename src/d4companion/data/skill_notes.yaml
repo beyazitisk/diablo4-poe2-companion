@@ -1,0 +1,62 @@
+# Short beginner-friendly explanations for common Diablo IV skills (EN + TR)
+skills:
+  lunging strike:
+    en: "Fast gap-closer Basic skill that generates Fury and keeps Berserking up."
+    tr: "Düşmana hızla atılan, Fury üreten ve Berserking aktif tutan temel saldırı."
+  whirlwind:
+    en: "Spinning Core skill — channels smoothly while spawning Dust Devils / Earthquakes."
+    tr: "Dönerek alan hasarı veren ana yetenek — Dust Devil / Earthquake tetikler."
+  rallying cry:
+    en: "Grants Unstoppable (escapes Stun/Freeze), Movement Speed, and Fury generation."
+    tr: "Unstoppable (sersemleme/donmadan kurtulma), hareket hızı ve Fury üretimi sağlar."
+  challenging shout:
+    en: "Massive Damage Reduction defensive shout — press when surrounded by Elites."
+    tr: "Büyük Hasar Azaltma (Damage Reduction) sağlar — Elit gruplarında hayat kurtarır."
+  war cry:
+    en: "Grants Berserking and a flat x15% multiplicative damage boost."
+    tr: "Berserking ve doğrudan x%15 çarpanlı hasar artışı verir."
+  iron skin:
+    en: "Emergency Barrier shield + Unstoppable when taking heavy boss hits."
+    tr: "Acil durum bariyeri ve Unstoppable sağlayarak boss vuruşlarından korur."
+  wrath of the berserker:
+    en: "Ultimate burst giving Unstoppable, Attack Speed, Movement Speed & huge Berserk damage."
+    tr: "Unstoppable, saldırı/hareket hızı ve devasa Berserk hasarı veren Ultimate."
+  ground stomp:
+    en: "Stuns nearby enemies, reduces Ultimate cooldown, and spawns Earthquakes."
+    tr: "Yakındaki düşmanları sersemletir, Ultimate süresini azaltır ve Earthquake çıkarır."
+  leap:
+    en: "High mobility jump that generates Fury and slams down an Earthquake."
+    tr: "Yüksek hareketlilik sağlar, Fury doldurur ve indiği yerde Earthquake yaratır."
+  call of the ancients:
+    en: "Summons 3 Ancient spirits for massive burst damage and Fury generation."
+    tr: "Yüksek patlama hasarı ve Fury üretimi için 3 Antik ruh çağırır."
+  mighty throw:
+    en: "[Vessel of Hatred DLC] Throws a pulsing weapon into the ground."
+    tr: "[Vessel of Hatred DLC] Yere saplanıp darbe vuran silah fırlatır."
+  unconstrained:
+    en: "Key Passive: Increases Berserking duration and doubles its damage bonus."
+    tr: "Ana Pasif: Berserking süresini uzatır ve hasar bonusunu ikiye katlar."
+  gushing wounds:
+    en: "Key Passive: Bleeding damage scales directly with Critical Strike Damage."
+    tr: "Ana Pasif: Kanama (Bleed) hasarını Kritik Hasar ile devasa ölçekler."
+  teleport:
+    en: "Instant blink mobility + Unstoppable escape + Damage Reduction."
+    tr: "Anlık ışınlanma + Unstoppable kaçış + hasar azaltma."
+  flame shield:
+    en: "Brief full Immunity — saves you from lethal Torment boss mechanics."
+    tr: "Kısa süreli tam dokunulmazlık — ölümcül boss mekaniklerinden kurtarır."
+  ice armor:
+    en: "Strong protective Barrier scaling off Maximum Life."
+    tr: "Maksimum canına göre güçlü koruyucu Bariyer verir."
+  blood mist:
+    en: "Makes Necromancer Immune & Unstoppable while spawning Corpses."
+    tr: "Necromancer'ı dokunulmaz & Unstoppable yaparken ceset üretir."
+  dash:
+    en: "Fast 2-charge Rogue mobility skill for dodging and speedfarming."
+    tr: "Rogue için 2 yüklü hızlı kaçınma ve hızlı farm yeteneği."
+  dark shroud:
+    en: "Orbiting shadows giving huge stacked Damage Reduction."
+    tr: "Etrafında dönen gölgelerle yüksek hasar azaltma sağlar."
+  earthen bulwark:
+    en: "Druid rock Barrier granting Unstoppable and heavy defense."
+    tr: "Druid için Unstoppable ve güçlü savunma veren taş bariyer."

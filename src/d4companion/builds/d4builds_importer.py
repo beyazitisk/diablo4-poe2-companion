@@ -323,9 +323,16 @@ def parse_d4builds_dom(html_text: str, url: str = "") -> tuple[dict[str, Any] | 
             slot_obj["recommended_gems"] = list(dict.fromkeys(cfg["gems"]))[:2]
         out_slots[slot] = slot_obj
 
+    # 3. Optional Skill Bar & Mercenary extraction from D4Builds DOM (when present)
+    skill_bar: list[str] = []
+    for m_sk in re.finditer(r'skill__bar__slot[^>]*>.*?<img[^>]+alt="([^"]+)"', html_text, re.S):
+        sk_name = html_lib.unescape(m_sk.group(1)).strip()
+        if sk_name and sk_name not in skill_bar:
+            skill_bar.append(sk_name)
+
     build_id = slugify_affix(f"{class_name}_{build_name}")[:48]
-    result_dict = {
-        "schema_version": "1.1",
+    result_dict: dict[str, Any] = {
+        "schema_version": "1.2",
         "id": build_id,
         "name": build_name,
         "class": class_name,
@@ -357,6 +364,14 @@ def parse_d4builds_dom(html_text: str, url: str = "") -> tuple[dict[str, Any] | 
         },
         "slots": out_slots,
     }
+    if skill_bar:
+        result_dict["skills"] = {
+            "skill_bar": skill_bar[:6],
+            "allocations": [
+                {"name": sk, "cluster": "Active Skill", "points": 5, "max_points": 5, "kind": "active"}
+                for sk in skill_bar[:6]
+            ],
+        }
     return result_dict, warnings, None
 
 

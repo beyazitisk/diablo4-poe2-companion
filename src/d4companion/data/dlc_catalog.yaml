@@ -1,0 +1,212 @@
+# Granular Diablo IV Expansion / DLC Catalog & Base-Game Alternative Matrix
+# Covers Vessel of Hatred (voh) and Lord of Hatred (loh) skills, items, runes,
+# farming activities, buffing systems, affix-modification methods, and trading loops.
+
+dlc_classes:
+  spiritborn:
+    dlc: voh
+    dlc_name: Vessel of Hatred
+    base_alternative_en: "Rogue (fast melee mobility/poison) or Barbarian (brawler melee) in Base Game."
+    base_alternative_tr: "Temel oyunda benzer oyun tarzı için Rogue (hızlı yakın dövüş/zehir) veya Barbarian (yakın dövüş) tercih et."
+  warlock:
+    dlc: loh
+    dlc_name: Lord of Hatred
+    base_alternative_en: "Necromancer (dark curses/minions) or Sorcerer (elemental caster) in Base Game."
+    base_alternative_tr: "Temel oyunda benzer oyun tarzı için Necromancer (lanet/çağırma) veya Sorcerer (elemental büyücü) tercih et."
+
+dlc_skills:
+  mighty throw:
+    dlc: voh
+    class: Barbarian
+    base_alternative_en: "Upheaval or Death Blow (plus Hammer of the Ancients for burst Weapon Mastery damage)"
+    base_alternative_tr: "Upheaval veya Death Blow (yüksek patlama hasarı için Hammer of the Ancients)"
+    reason_en: "Mighty Throw is a Vessel of Hatred Level 51-60 Barbarian skill."
+    reason_tr: "Mighty Throw, Vessel of Hatred DLC'sine özel Barbarian yeteneğidir."
+  familiar:
+    dlc: voh
+    class: Sorcerer
+    base_alternative_en: "Hydra or Ice Blades (Conjuration synergy & cooldown reduction)"
+    base_alternative_tr: "Hydra veya Ice Blades (Conjuration sinerjisi ve bekleme süresi azaltma)"
+    reason_en: "Familiar is a Vessel of Hatred Conjuration skill."
+    reason_tr: "Familiar, Vessel of Hatred DLC'sine özel Conjuration yeteneğidir."
+  dance of knives:
+    dlc: voh
+    class: Rogue
+    base_alternative_en: "Twisting Blades or Flurry (fast spinning/mobile melee Rogue core)"
+    base_alternative_tr: "Twisting Blades veya Flurry (hızlı ve hareketli yakın dövüş Rogue ana yeteneği)"
+    reason_en: "Dance of Knives is a Vessel of Hatred Agility skill."
+    reason_tr: "Dance of Knives, Vessel of Hatred DLC'sine özel Rogue yeteneğidir."
+  stone burst:
+    dlc: voh
+    class: Druid
+    base_alternative_en: "Landslide or Pulverize (Earth Core AoE burst)"
+    base_alternative_tr: "Landslide veya Pulverize (Earth alan hasarı ana yeteneği)"
+    reason_en: "Stone Burst is a Vessel of Hatred Earth Core skill."
+    reason_tr: "Stone Burst, Vessel of Hatred DLC'sine özel Druid yeteneğidir."
+  soulrift:
+    dlc: voh
+    class: Necromancer
+    base_alternative_en: "Bone Storm (barrier + crit chance Ultimate) or Army of the Dead"
+    base_alternative_tr: "Bone Storm (bariyer + kritik şans Ultimate) veya Army of the Dead"
+    reason_en: "Soulrift is a Vessel of Hatred Darkness Ultimate skill."
+    reason_tr: "Soulrift, Vessel of Hatred DLC'sine özel Necromancer Ultimate yeteneğidir."
+
+dlc_uniques:
+  shroud of false death:
+    dlc: voh
+    slot: chest
+    base_alternative_en: "Tyrael's Might (Mythic) or Legendary Chest with Aspect of Might / Aspect of Disobedience + Max Life / Armor"
+    base_alternative_tr: "Tyrael's Might (Mythic) veya Aspect of Might / Disobedience basılmış Max Life + Armor Legendary Göğüslük"
+  heir of perdition:
+    dlc: voh
+    slot: helm
+    base_alternative_en: "Harlequin Crest (Shako) or Tuskhelm of Joritz the Mighty / Legendary Helm with Cooldown Reduction + Main Stat"
+    base_alternative_tr: "Harlequin Crest (Shako) veya Tuskhelm of Joritz / Cooldown Reduction + Ana Stat Legendary Miğfer"
+  shattered vow:
+    dlc: voh
+    slot: two_handed_weapon
+    base_alternative_en: "The Grandfather (Mythic) or Legendary 2H Weapon with Aspect of Berserk Ripping / Fierce Winds"
+    base_alternative_tr: "The Grandfather (Mythic) veya Aspect of Berserk Ripping / Fierce Winds basılmış 2H Legendary Silah"
+  ugly bastard helm:
+    dlc: voh
+    slot: helm
+    base_alternative_en: "Tuskhelm of Joritz the Mighty (Echo of Duriel) or Legendary Helm with Aspect of Might"
+    base_alternative_tr: "Tuskhelm of Joritz the Mighty (Duriel) veya Aspect of Might basılmış Legendary Miğfer"
+  mantle of mountain's fury:
+    dlc: voh
+    slot: chest
+    base_alternative_en: "Rage of Harrogath (Grigoire) or Legendary Chest with Aspect of Disobedience / Juggernaut's Aspect"
+    base_alternative_tr: "Rage of Harrogath (Grigoire) veya Aspect of Disobedience / Juggernaut's Aspect basılmış Legendary Göğüslük"
+  rod of kepeleke:
+    dlc: voh
+    slot: two_handed_weapon
+    base_alternative_en: "Spiritborn DLC Unique — use Base-Game class weapon with core offensive Aspect."
+    base_alternative_tr: "Spiritborn DLC Unique'i — temel oyun sınıf silahı + ana ofansif Aspect kullan."
+  ring of the midnight sun:
+    dlc: voh
+    slot: ring
+    base_alternative_en: "Ring of Starless Skies (Mythic) or Legendary Ring with Resource Generation + Bold Chieftain's / Starlight Aspect"
+    base_alternative_tr: "Ring of Starless Skies (Mythic) veya Resource Generation + Bold Chieftain's / Starlight Aspect yüzük"
+
+# Vessel of Hatred Runes (for active VoH Runeword Advisor AND No-DLC explanations)
+runes:
+  # Ritual (Trigger) Runes
+  ahu: {kind: ritual, effect_en: "Lucky Hit: Up to 100% chance vs Injured non-Healthy enemies -> 25 Offering", effect_tr: "Lucky Hit: Yaralı düşmanlara vurunca 25 Offering üretir"}
+  bac: {kind: ritual, effect_en: "Travel 5 meters -> 50 Offering (best passive trigger for moving builds)", effect_tr: "Her 5 metre yürüdüğünde 50 Offering üretir (hareketli buildler için en iyi tetikleyici)"}
+  cem: {kind: ritual, effect_en: "Cast Evade -> 75 Offering", effect_tr: "Evade (kaçınma) kullanınca 75 Offering üretir"}
+  cir: {kind: ritual, effect_en: "Cast 5 Skills then become Exhausted for 3s -> 300 Offering", effect_tr: "5 yetenek kullandıktan sonra 300 Offering üretir"}
+  feo: {kind: ritual, effect_en: "Become Injured or Crowd Controlled -> 1000 Offering", effect_tr: "Yaralanınca veya CC yiyince 1000 Offering üretir"}
+  igni: {kind: ritual, effect_en: "Store Offering every 0.3s; cast a non-Basic Skill to gain stored Offering (up to 500)", effect_tr: "Her 0.3 sn Offering biriktirir; Basic dışı yetenekle birikeni serbest bırakır (500'e kadar)"}
+  kaa: {kind: ritual, effect_en: "Lose 1% Maximum Life -> 2 Offering", effect_tr: "Canının %1'ini kaybedince 2 Offering üretir"}
+  lith: {kind: ritual, effect_en: "Stand still for 0.3s -> 25 Offering", effect_tr: "0.3 sn sabit durunca 25 Offering üretir"}
+  moni: {kind: ritual, effect_en: "Cast a Skill after moving -> 100 Offering", effect_tr: "Hareket ettikten sonra yetenek kullanınca 100 Offering üretir"}
+  neo: {kind: ritual, effect_en: "Deal damage after not taking damage for 2s -> 200 Offering", effect_tr: "2 sn hasar almadan hasar verince 200 Offering üretir"}
+  noc: {kind: ritual, effect_en: "Inflict a Crowd Control (not Slow/Chill) -> 5 Offering", effect_tr: "Düşmana CC (Sersemletme/Korku vb.) uygulayınca 5 Offering üretir"}
+  poc: {kind: ritual, effect_en: "Spend 5% of your Maximum Resource -> 5 Offering (great for Whirlwind/Core spammers)", effect_tr: "Maksimum kaynağının %5'ini harcayınca 5 Offering üretir (Whirlwind/Core buildler için harika)"}
+  tam: {kind: ritual, effect_en: "Cast a non-Channeled Core Skill -> 25 Offering", effect_tr: "Kanalize olmayan Core yetenek kullanınca 25 Offering üretir"}
+  xol: {kind: ritual, effect_en: "Invoke a power from another Class -> 150 Offering", effect_tr: "Başka bir sınıfın gücünü tetikleyince 150 Offering üretir"}
+  yax: {kind: ritual, effect_en: "Drink a Healing Potion -> 200 Offering", effect_tr: "Can iksiri içince 200 Offering üretir"}
+  yul: {kind: ritual, effect_en: "Cast a Skill with a Cooldown -> 50 Offering", effect_tr: "Bekleme süreli yetenek kullanınca 50 Offering üretir"}
+  zan: {kind: ritual, effect_en: "Cast an Ultimate Skill -> 150 Offering", effect_tr: "Ultimate yetenek kullanınca 150 Offering üretir"}
+  # Invocation (Effect) Runes
+  ceh: {kind: invocation, effect_en: "Summon a Spirit Wolf to attack and apply Vulnerable (100 Offering)", effect_tr: "Ruh Kurdu çağırıp düşmanları Vulnerable yapar (100 Offering)"}
+  eom: {kind: invocation, effect_en: "Reduce active Cooldowns by 0.1s (100 Offering)", effect_tr: "Aktif bekleme sürelerini 0.1 sn azaltır (100 Offering)"}
+  gar: {kind: invocation, effect_en: "Gain +2.5% Critical Strike Chance for 5s, stacking up to 25% (25 Offering)", effect_tr: "5 sn boyunca +%2.5 Kritik Şans verir, %25'e kadar birikir (25 Offering)"}
+  jah: {kind: invocation, effect_en: "Replace next Evade with Sorcerer Teleport (250 Offering)", effect_tr: "Sonraki Evade hareketini Sorcerer Teleport'a çevirir (250 Offering)"}
+  kry: {kind: invocation, effect_en: "Invoke Spiritborn Vortex to pull enemies together (300 Offering)", effect_tr: "Düşmanları ortaya çeken Vortex büyüsü atar (300 Offering)"}
+  lac: {kind: invocation, effect_en: "Invoke Barbarian Challenging Shout for Damage Reduction (400 Offering)", effect_tr: "Hasar azaltma için Barbarian Challenging Shout tetikler (400 Offering)"}
+  lum: {kind: invocation, effect_en: "Restore 3.5 Primary Resource (5 Offering)", effect_tr: "3.5 Ana Kaynak (Fury/Mana vb.) yeniler (5 Offering)"}
+  mot: {kind: invocation, effect_en: "Gain a shadow from Rogue Dark Shroud for Damage Reduction (150 Offering)", effect_tr: "Hasar azaltma için Rogue Dark Shroud gölgesi kazanır (150 Offering)"}
+  ohm: {kind: invocation, effect_en: "Invoke Barbarian War Cry for x15% Damage & Movement Speed (600 Offering)", effect_tr: "x%15 Hasar ve Hareket Hızı için War Cry tetikler (600 Offering)"}
+  qax: {kind: invocation, effect_en: "Next non-Basic skill spends all Resource for up to x100% Damage (400 Offering)", effect_tr: "Sonraki yetenek tüm kaynağı harcayarak x%100'e kadar fazla hasar verir (400 Offering)"}
+  que: {kind: invocation, effect_en: "Invoke Druid Earthen Bulwark for Barrier + Unstoppable (300 Offering)", effect_tr: "Bariyer + Unstoppable için Druid Earthen Bulwark tetikler (300 Offering)"}
+  tec: {kind: invocation, effect_en: "Invoke Barbarian Earthquake dealing heavy AoE damage (50 Offering)", effect_tr: "Yüksek alan hasarı veren Barbarian Earthquake tetikler (50 Offering)"}
+  thul: {kind: invocation, effect_en: "Invoke Sorcerer Mystical Frost Nova to Freeze + apply Vulnerable (300 Offering)", effect_tr: "Düşmanları dondurup Vulnerable yapan Frost Nova atar (300 Offering)"}
+  vex: {kind: invocation, effect_en: "Gain +3 to all Skills for 10s (400-1000 Offering)", effect_tr: "10 sn boyunca tüm yeteneklere +3 seviye verir"}
+  wat: {kind: invocation, effect_en: "Invoke Necromancer Horrid Decrepify to Slow + reduce enemy damage (100 Offering)", effect_tr: "Düşman hasarını azaltıp yavaşlatan Decrepify laneti atar (100 Offering)"}
+  xal: {kind: invocation, effect_en: "Gain +20% Maximum Life for 6s (300 Offering)", effect_tr: "6 sn boyunca +%20 Maksimum Can verir (300 Offering)"}
+  xan: {kind: invocation, effect_en: "Next Skill is guaranteed Critical Strike + Overpower (800 Offering)", effect_tr: "Sonraki yetenek garantili Kritik + Overpower vurur (800 Offering)"}
+  yom: {kind: invocation, effect_en: "Invoke Druid Petrify to Stun enemies + restore Resource (500 Offering)", effect_tr: "Düşmanları sersemletip kaynak dolduran Petrify atar (500 Offering)"}
+  zec: {kind: invocation, effect_en: "Reduce Ultimate Cooldown by 1s (100 Offering)", effect_tr: "Ultimate bekleme süresini 1 sn azaltır (100 Offering)"}
+
+# System-level DLC Mechanics -> Base-Game Alternatives (Farming, Buffing, Affix Mod, Trading)
+system_alternatives:
+  - id: farming_undercity
+    category: farming
+    dlc: voh
+    dlc_feature_en: "Kurast Undercity (Tributes for Runes, Obducite, Boss Mats & Target Uniques)"
+    dlc_feature_tr: "Kurast Undercity (Rune, Obducite, Boss Materyali ve Hedefli Unique Tributes)"
+    base_alternative_en: "Farm Obducite in Nightmare Dungeons & Infernal Hordes (Materials Chest); farm Boss Mats in Helltide (Living Steel) + Tree of Whispers (Malignant Hearts) + World Bosses (Exquisite Blood); target Uniques via Base Lair Bosses & Purveyor of Curiosities (Obols)."
+    base_alternative_tr: "Obducite için Nightmare Dungeons ve Infernal Hordes (Materials Sandığı) dön; Boss materyali için Helltide (Living Steel), Tree of Whispers (Malignant Heart) ve World Boss (Exquisite Blood) kas; Unique için temel Lair Boss'ları ve Obols (Purveyor) kullan."
+    when_dlc_owned_en: "Use Tribute of Harmony (Runes), Tribute of Titans (Boss Mats), Tribute of Refinement (Obducite), and Tribute of Ascendance (Uniques/Mythics)."
+    when_dlc_owned_tr: "Rune için Tribute of Harmony, Boss Materyali için Tribute of Titans, Obducite için Tribute of Refinement, Unique/Mythic için Tribute of Ascendance kullan."
+
+  - id: farming_dark_citadel
+    category: farming
+    dlc: voh
+    dlc_feature_en: "Dark Citadel Co-op Raid (Scrolls of Restoration & Citadel Elixirs)"
+    dlc_feature_tr: "Dark Citadel Co-op Baskını (Scroll of Restoration ve Citadel İksirleri)"
+    base_alternative_en: "Get Scrolls of Restoration (to reset Tempering charges) from Infernal Hordes (Spoils of Materials Chest) — 100% soloable in Base Game without DLC!"
+    base_alternative_tr: "Tempering hakkını sıfırlayan Scroll of Restoration'ları Infernal Hordes (Spoils of Materials sandığı) içinden tek başına (solo) ve DLC'siz düşürebilirsin!"
+    when_dlc_owned_en: "Run weekly Dark Citadel wings for guaranteed Citadel Coins -> buy Scrolls of Restoration and Tempering/Incense caches."
+    when_dlc_owned_tr: "Haftalık Dark Citadel kanatlarından Citadel Coin kasarak Scroll of Restoration ve iksir sandıkları alabilirsin."
+
+  - id: buffing_mercenaries
+    category: buffing
+    dlc: voh
+    dlc_feature_en: "Mercenaries & Reinforcements (Raheir Armor/Res aura, Subo Map/Crit, Varyana Attack Speed)"
+    dlc_feature_tr: "Paralı Askerler / Mercenaries (Raheir Zırh/Direnç, Subo Harita/Kritik, Varyana Saldırı Hızı)"
+    base_alternative_en: "Replace Mercenary defensive/offensive buffs using Alchemist Elixirs (Elixir of Fortitude II / Precision II / Advantage II) + stacking 3 Alchemist Incenses (Type I Song of the Mountain +300 Armor, Type II Reddamine Buzz +500 Life, Type III Soothing Spices +10% All Res)!"
+    base_alternative_tr: "Mercenary'nin verdiği zırh/direnç/hız buff'larını Alchemist'ten 1 İksir (Fortitude II / Advantage II) + aynı anda 3 farklı tütsü/Incense (Song of the Mountain +300 Armor, Reddamine Buzz +500 Can, Soothing Spices +%10 Tüm Direnç) yakarak tamamen telafi edebilirsin!"
+    when_dlc_owned_en: "Equip Primary Mercenary (Raheir for +15% Armor/All Res while gearing, or Subo for map maphack + Crit) + Reinforcement trigger."
+    when_dlc_owned_tr: "Ana Mercenary olarak zırh/direnç için Raheir (veya harita+kritik için Subo) seçip Reinforcement tetikleyicisini bağla."
+
+  - id: buffing_runewords
+    category: buffing
+    dlc: voh
+    dlc_feature_en: "Runewords (Ritual + Invocation socket combos like Bac+Tec, Igni+Gar, Cir+Mot)"
+    dlc_feature_tr: "Runeword'ler (Soket kombinasyonları: Bac+Tec, Igni+Gar, Cir+Mot)"
+    base_alternative_en: "Socket Grand Base-Game Gems at the Jeweler: Main-Stat Gems in Armor (Ruby/Topaz/Emerald/Sapphire), Emerald (+Crit Dmg) or Skull in Weapons, Diamond (+All Res) or Skull (+Armor) in Jewelry. Compensate missing War Cry/Crit/Barrier triggers with Defensive Aspects (Might/Disobedience) and Alchemist Elixirs."
+    base_alternative_tr: "Jeweler'da soketlere Grand seviye Temel Oyun Gem'leri tak: Zırha Ana Stat (Barbarian=Ruby, Sorc/Necro=Topaz, Rogue=Emerald, Druid=Sapphire), Silaha Emerald/Skull, Takıya Diamond (+Tüm Direnç) veya Skull (+Armor)."
+    when_dlc_owned_en: "Combine 1 Ritual (Trigger) + 1 Invocation (Effect) Rune in 2-socket Helm, Chest, Pants, or 2H Weapon (max 2 Runewords equipped)."
+    when_dlc_owned_tr: "2 soketli Miğfer, Göğüs, Pantolon veya 2H Silaha 1 Ritual (Tetikleyici) + 1 Invocation (Etki) Rune tak (en fazla 2 Runeword)."
+
+  - id: affix_mythic_crafting
+    category: affix_mod
+    dlc: voh
+    dlc_feature_en: "Jeweler Rune-Targeted Mythic Unique Crafting (2 Resplendent Sparks + 18 Runes)"
+    dlc_feature_tr: "Jeweler'da Rune ile Hedefli Mythic Unique Üretimi (2 Resplendent Spark + 18 Rune)"
+    base_alternative_en: "Go to Blacksmith -> Forge Equipment -> Craft 'Mythic Unique Cache' using 2 Resplendent Sparks + 50M Gold (zero Runes needed!), AND farm Tormented Echo of Duriel / Andariel / Base Lair Bosses for direct Mythic drops."
+    base_alternative_tr: "Blacksmith -> Forge Equipment sekmesinden 2 Resplendent Spark + 50M Altın ile Rune gerektirmeden 'Mythic Unique Cache' basabilirsin; ayrıca Duriel / Andariel ve temel Lair Boss'larından doğrudan Mythic düşürebilirsin."
+    when_dlc_owned_en: "Craft the exact Mythic Unique you want at Jeweler -> Craft Mythics using 2 Resplendent Sparks + 6 Legendary + 6 Rare + 6 Magic Runes."
+    when_dlc_owned_tr: "Jeweler -> Craft Mythics sekmesinden 2 Spark + ilgili 18 Rune ile doğrudan istediğin Mythic Unique'i üretebilirsin."
+
+  - id: affix_horadric_cube
+    category: affix_mod
+    dlc: loh
+    dlc_feature_en: "Lord of Hatred Horadric Cube (Charm Transmutation, Unique Charms & Cube Affix Modification)"
+    dlc_feature_tr: "Lord of Hatred Horadric Cube (Charm Dönüştürme, Unique Charm ve Küp Affix Değiştirme)"
+    base_alternative_en: "Use the full Base-Game 4-step affix crafting pipeline: 1) Blacksmith -> Tempering tab (add 2 targeted affixes FIRST), 2) Occultist -> Enchant Item tab (reroll 1 unwanted affix cleanly), 3) Infernal Hordes Scroll of Restoration (reset Temper attempts if bricked), 4) Blacksmith -> Masterworking tab (boost your best affixes +25% crits)."
+    base_alternative_tr: "Temel oyunun 4 adımlı affix düzenleme sistemini kullan: 1) Blacksmith -> Tempering (önce 2 hedef affix ekle), 2) Occultist -> Enchant Item (istemediğin 1 affix'i değiştir), 3) Temper bozulursa Infernal Hordes'tan Scroll of Restoration ile sıfırla, 4) Blacksmith -> Masterworking ile en iyi stat'ları parlat."
+    when_dlc_owned_en: "Use the Horadric Cube to transmute 3 matching Charms into higher-tier Charms and convert eligible Ancestral Uniques into Unique Charms."
+    when_dlc_owned_tr: "Horadric Cube ile 3 Charm'ı üst seviyeye dönüştür ve uygun Ancestral Unique'leri Unique Charm'a çevir."
+
+  - id: buffing_talisman_charms
+    category: buffing
+    dlc: loh
+    dlc_feature_en: "Lord of Hatred Talisman, Seals & Charm Set Bonuses (2pc / 3pc / 4pc)"
+    dlc_feature_tr: "Lord of Hatred Talisman, Seal ve Charm Set Bonusları (2/3/4 parça)"
+    base_alternative_en: "Push all 5 Base-Game Paragon Glyphs to Level 46+ in The Pit (unlocks huge Legendary radius & x% damage multipliers), optimize Legendary Aspect placement (2H Weapon = 2x power, Amulet = 1.5x power), and keep Alchemist Elixir + 3 Incenses active."
+    base_alternative_tr: "The Pit içinde 5 Paragon Glyph'ini en az Seviye 46'ya çıkar (dev x% hasar çarpanı açılır), en güçlü Aspect'ini 2H Silaha (2x güç) ve Amulet'e (1.5x güç) bas, Alchemist iksir + 3 tütsü kullan."
+    when_dlc_owned_en: "Slot matching Charm Sets inside your Talisman for 2pc/3pc/4pc bonuses and upgrade Seals to boost Charm potency."
+    when_dlc_owned_tr: "Talisman içine aynı setten Charm'ları yerleştirip 2/3/4 parça set bonuslarını aç ve Seal'leri yükselt."
+
+  - id: trading_economy
+    category: trading
+    dlc: voh
+    dlc_feature_en: "DLC Rune & Tribute Trading Economy (Selling Legendary Runes like Bac/Jah/Ohm/Lith for Gold)"
+    dlc_feature_tr: "DLC Rune ve Tribute Ticaret Ekonomisi (Bac/Jah/Ohm/Lith satarak altın kasma)"
+    base_alternative_en: "Make fast Gold in Base Game by: 1) Selling Boss Summoning Materials (Living Steel, Exquisite Blood, Distilled Fear, Malignant Hearts) to other players, 2) Selling 1GA-3GA meta Legendaries (Str/Int/Dex + Max Life + Attack Speed/Crit/CDR) on trade chat/Diablo.trade, 3) Opening Tree of Whispers Gold/Greater Caches & Infernal Hordes Spoils of Gold Chest!"
+    base_alternative_tr: "Temel oyunda hızlı altın ve ticaret için: 1) Boss çağırma materyallerini (Living Steel, Exquisite Blood, Distilled Fear, Malignant Hearts) takasla/sat, 2) 1GA-3GA meta statlı Legendary'leri sat, 3) Tree of Whispers sandıkları + Infernal Hordes Altın Sandığı (Spoils of Gold) aç!"
+    when_dlc_owned_en: "Trade high-demand Legendary Runes (Bac, Jah, Lith, Ohm, Tam, Eom, Vex) and Boss Mats for Gold to fund Enchanting & Masterworking."
+    when_dlc_owned_tr: "Yüksek talep gören Legendary Rune'ları (Bac, Jah, Lith, Ohm, Tam, Eom) ve Boss materyallerini satarak Enchant/Masterwork altını kas."

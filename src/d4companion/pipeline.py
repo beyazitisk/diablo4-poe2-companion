@@ -14,6 +14,7 @@ from d4companion.builds import (
     compare_items,
     evaluate_item,
 )
+from d4companion.data import DlcConfig
 from d4companion.detection import DetectMode, DetectionResult, detect_tooltips
 from d4companion.models import Item
 from d4companion.ocr import OcrBackend, create_ocr_backend
@@ -54,12 +55,16 @@ class TooltipScanner:
         stage: str | None = None,
         ledger: GearLedger | None = None,
         owns_dlc: bool = False,
+        dlc_config: DlcConfig | None = None,
+        lang: str = "en",
         **backend_kwargs,
     ) -> None:
         self.backend = backend if backend is not None else create_ocr_backend(engine, **backend_kwargs)
         self.build = build.with_stage(stage) if (build is not None and stage) else build
         self.ledger = ledger
-        self.owns_dlc = owns_dlc
+        self.dlc_config = dlc_config if dlc_config is not None else DlcConfig.from_bool(owns_dlc)
+        self.owns_dlc = self.dlc_config.any_dlc
+        self.lang = lang
 
     def scan_image(
         self,
@@ -71,6 +76,8 @@ class TooltipScanner:
         stage: str | None = None,
         ledger: GearLedger | None = None,
         owns_dlc: bool | None = None,
+        dlc_config: DlcConfig | None = None,
+        lang: str | None = None,
     ) -> ScanResult:
         t0 = time.perf_counter()
         det = detect_tooltips(
@@ -89,7 +96,12 @@ class TooltipScanner:
         if active_build is not None and stage:
             active_build = active_build.with_stage(stage)
         active_ledger = ledger if ledger is not None else self.ledger
-        effective_owns_dlc = self.owns_dlc if owns_dlc is None else owns_dlc
+        effective_dlc = (
+            dlc_config
+            if dlc_config is not None
+            else (DlcConfig.from_bool(owns_dlc) if owns_dlc is not None else self.dlc_config)
+        )
+        effective_lang = lang if lang is not None else self.lang
 
         items: list[Item] = []
         for tt in det.tooltips:
@@ -144,10 +156,11 @@ class TooltipScanner:
                             equipped_item=eq_item,
                             equipped_scanned_at="live compare",
                             duplicate_resist_notes=dup_notes,
-                            owns_dlc=effective_owns_dlc,
+                            dlc_config=effective_dlc,
+                            lang=effective_lang,
                         )
                     else:
-                        ev = evaluate_item(it, active_build, owns_dlc=effective_owns_dlc)
+                        ev = evaluate_item(it, active_build, dlc_config=effective_dlc, lang=effective_lang)
                     evaluations.append(ev)
             else:
                 for it in items:
@@ -166,7 +179,8 @@ class TooltipScanner:
                         equipped_item=eq_ref,
                         equipped_scanned_at=eq_when,
                         duplicate_resist_notes=dup_notes,
-                        owns_dlc=effective_owns_dlc,
+                        dlc_config=effective_dlc,
+                        lang=effective_lang,
                     )
                     evaluations.append(ev)
                     if ev.upgrade_comparison is not None:
@@ -194,6 +208,8 @@ class TooltipScanner:
         stage: str | None = None,
         ledger: GearLedger | None = None,
         owns_dlc: bool | None = None,
+        dlc_config: DlcConfig | None = None,
+        lang: str | None = None,
     ) -> ScanResult:
         path = Path(image_path)
         if not path.exists():
@@ -218,4 +234,6 @@ class TooltipScanner:
             stage=stage,
             ledger=ledger,
             owns_dlc=owns_dlc,
+            dlc_config=dlc_config,
+            lang=lang,
         )

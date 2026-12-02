@@ -7,7 +7,11 @@ from typing import Any, Literal
 from rapidfuzz import fuzz
 
 from d4companion.data import (
+    DlcConfig,
+    adapt_drop_source_for_dlc,
+    explain_runeword,
     lookup_aspect_source,
+    lookup_dlc_unique,
     lookup_slot_farm_tip,
     lookup_unique_source,
     resolve_socket_recommendations,
@@ -186,24 +190,53 @@ def _display_for_priority(ap: AffixPriority) -> str:
 def _build_slot_recommendation(
     rules: SlotRules,
     class_name: str = "",
-    owns_dlc: bool = False,
+    dlc_config: DlcConfig | None = None,
+    lang: str = "en",
 ) -> SlotRecommendation:
+    eff_dlc = dlc_config if dlc_config is not None else DlcConfig()
     sorted_aff = sorted(rules.affixes, key=lambda ap: _PRIORITY_ORDER.get(ap.priority, 9))
     top_affixes = [_display_for_priority(ap) for ap in sorted_aff[:4]]
-    target_uniques = [
-        {"name": u.name, "source": lookup_unique_source(u.name, u.source)}
-        for u in rules.preferred_uniques
-    ]
+    dlc_notes: list[str] = []
+
+    target_uniques: list[dict[str, str]] = []
+    for u in rules.preferred_uniques:
+        raw_src = lookup_unique_source(u.name, u.source)
+        src = adapt_drop_source_for_dlc(raw_src, eff_dlc, lang=lang)
+        u_adv = lookup_dlc_unique(u.name, eff_dlc, lang=lang)
+        if u_adv is not None and not u_adv.is_owned:
+            if lang == "tr":
+                src = f"[DLC Gerekli: {u_adv.dlc.upper()}] DLC'siz Alternatif: {u_adv.alternative}"
+                dlc_notes.append(f"'{u.name}' DLC gerektirir -> Alternatif: {u_adv.alternative}")
+            else:
+                src = f"[Requires DLC] Base-Game Alternative: {u_adv.alternative}"
+                dlc_notes.append(f"'{u.name}' requires DLC -> Base-Game alt: {u_adv.alternative}")
+        target_uniques.append({"name": u.name, "source": src})
+
     target_aspects = [
-        {"name": a.name, "source": lookup_aspect_source(a.name, a.source)}
+        {
+            "name": a.name,
+            "source": adapt_drop_source_for_dlc(lookup_aspect_source(a.name, a.source), eff_dlc, lang=lang),
+        }
         for a in rules.preferred_aspects
     ]
-    resolved_gems, dlc_note = resolve_socket_recommendations(
+    resolved_gems, gem_dlc_note = resolve_socket_recommendations(
         rules.recommended_gems,
         slot=rules.slot,
         class_name=class_name,
-        owns_dlc=owns_dlc,
+        owns_dlc=eff_dlc.vessel_of_hatred,
     )
+    if gem_dlc_note:
+        if lang == "tr":
+            dlc_notes.append(
+                f"DLC'siz Mod: Vessel of Hatred Rune yerine Temel Oyun Gem'i ({', '.join(resolved_gems)}) önerildi."
+            )
+        else:
+            dlc_notes.append(gem_dlc_note)
+    elif eff_dlc.vessel_of_hatred and rules.recommended_gems:
+        rw_expl = explain_runeword(rules.recommended_gems, lang=lang)
+        if rw_expl:
+            dlc_notes.append(f"Runeword: {rw_expl}")
+
     return SlotRecommendation(
         slot=rules.slot,
         target_uniques=target_uniques,
@@ -214,7 +247,7 @@ def _build_slot_recommendation(
         masterwork_targets=list(rules.masterwork_targets),
         farm_tip=lookup_slot_farm_tip(rules.slot),
         notes=rules.notes,
-        dlc_note=dlc_note,
+        dlc_note=" | ".join(dlc_notes) if dlc_notes else None,
     )
 
 
@@ -225,12 +258,14 @@ def _build_crafting_plan(
     reroll_suggestion: str | None,
     aspect_hit: AspectTarget | None,
     class_name: str = "",
-    owns_dlc: bool = False,
+    dlc_config: DlcConfig | None = None,
+    lang: str = "en",
 ) -> list[CraftingStep]:
     """Produce a safe, beginner-proof Diablo IV crafting order naming exact Town NPC + Shop Tab + Material."""
     if verdict not in ("KEEP", "ENCHANT"):
         return []
 
+    eff_dlc = dlc_config if dlc_config is not None else DlcConfig()
     steps: list[CraftingStep] = []
     is_unique = item.rarity in ("unique", "mythic")
 
@@ -242,44 +277,39 @@ def _build_crafting_plan(
             or item.tempers_current == item.tempers_max
         )
         if has_unused_tempers:
-            steps.append(
-                CraftingStep(
-                    step=len(steps) + 1,
-                    action="TEMPER",
-                    detail=(
-                        f"Go to Blacksmith -> Tempering tab FIRST: roll {', '.join(rules.recommended_tempers)} "
-                        "(uses Tempering Manuals — always Temper before spending gold on Enchanting)."
-                    ),
-                )
+            tempers_str = ", ".join(rules.recommended_tempers)
+            detail = (
+                f"ÖNCE Blacksmith -> Tempering tab'a git: {tempers_str} bas "
+                "(Tempering Manual kullanır — Enchant için altın harcamadan önce Temper tuttur)."
+                if lang == "tr"
+                else f"Go to Blacksmith -> Tempering tab FIRST: roll {tempers_str} "
+                "(uses Tempering Manuals — always Temper before spending gold on Enchanting)."
             )
+            steps.append(CraftingStep(step=len(steps) + 1, action="TEMPER", detail=detail))
 
     # 2. Enchant unwanted affix at Occultist
     if not is_unique and reroll_suggestion:
-        steps.append(
-            CraftingStep(
-                step=len(steps) + 1,
-                action="ENCHANT",
-                detail=(
-                    f"Go to Occultist -> Enchant Item tab: {reroll_suggestion} "
-                    "(uses Gold + Forgotten Souls / Veiled Crystals)."
-                ),
-            )
+        detail = (
+            f"Occultist -> Enchant Item tab'a git: {reroll_suggestion} "
+            "(Gold + Forgotten Souls / Veiled Crystals kullanır)."
+            if lang == "tr"
+            else f"Go to Occultist -> Enchant Item tab: {reroll_suggestion} "
+            "(uses Gold + Forgotten Souls / Veiled Crystals)."
         )
+        steps.append(CraftingStep(step=len(steps) + 1, action="ENCHANT", detail=detail))
 
     # 3. Imprint build's preferred Legendary Aspect if not already present
     if not is_unique and rules.preferred_aspects and aspect_hit is None:
         first_asp = rules.preferred_aspects[0]
-        src = lookup_aspect_source(first_asp.name, first_asp.source)
-        steps.append(
-            CraftingStep(
-                step=len(steps) + 1,
-                action="IMPRINT",
-                detail=(
-                    f"Go to Occultist -> Imprint Aspect tab: imprint '{first_asp.name}' "
-                    f"from Codex (Source: {src})."
-                ),
-            )
+        src = adapt_drop_source_for_dlc(
+            lookup_aspect_source(first_asp.name, first_asp.source), eff_dlc, lang=lang
         )
+        detail = (
+            f"Occultist -> Imprint Aspect tab'a git: Codex'ten '{first_asp.name}' bas (Kaynak: {src})."
+            if lang == "tr"
+            else f"Go to Occultist -> Imprint Aspect tab: imprint '{first_asp.name}' from Codex (Source: {src})."
+        )
+        steps.append(CraftingStep(step=len(steps) + 1, action="IMPRINT", detail=detail))
 
     # 4. Add sockets & insert recommended Gems/Runes (respecting Base-Game vs DLC toggle)
     if item.slot in _SOCKETABLE_SLOTS and rules.recommended_gems and len(item.sockets) == 0:
@@ -287,31 +317,27 @@ def _build_crafting_plan(
             rules.recommended_gems,
             slot=item.slot,
             class_name=class_name,
-            owns_dlc=owns_dlc,
+            owns_dlc=eff_dlc.vessel_of_hatred,
         )
-        steps.append(
-            CraftingStep(
-                step=len(steps) + 1,
-                action="SOCKET",
-                detail=(
-                    f"Go to Jeweler -> Add Sockets tab (needs Scattered Prism), "
-                    f"then insert {', '.join(resolved_gems)}."
-                ),
-            )
+        gems_str = ", ".join(resolved_gems)
+        detail = (
+            f"Jeweler -> Add Sockets tab'a git (Scattered Prism gerekir), sonra sokete {gems_str} tak."
+            if lang == "tr"
+            else f"Go to Jeweler -> Add Sockets tab (needs Scattered Prism), then insert {gems_str}."
         )
+        steps.append(CraftingStep(step=len(steps) + 1, action="SOCKET", detail=detail))
 
     # 5. Masterwork / Quality upgrades last
     if rules.masterwork_targets and (item.quality is None or item.quality < 25):
-        steps.append(
-            CraftingStep(
-                step=len(steps) + 1,
-                action="MASTERWORK",
-                detail=(
-                    f"Go to Blacksmith -> Masterworking tab (uses Obducite from Pit/Nightmare Dungeons) — "
-                    f"aim crits on {', '.join(rules.masterwork_targets)}."
-                ),
-            )
+        mw_str = ", ".join(rules.masterwork_targets)
+        detail = (
+            f"Blacksmith -> Masterworking tab'a git (Pit/Nightmare Dungeons'tan Obducite gerekir) — "
+            f"crit hedefi: {mw_str}."
+            if lang == "tr"
+            else f"Go to Blacksmith -> Masterworking tab (uses Obducite from Pit/Nightmare Dungeons) — "
+            f"aim crits on {mw_str}."
         )
+        steps.append(CraftingStep(step=len(steps) + 1, action="MASTERWORK", detail=detail))
 
     return steps
 
@@ -497,6 +523,109 @@ def compare_items(
     )
 
 
+def _evaluate_talisman_or_charm(
+    item: Item,
+    build: BuildProfile,
+    eff_dlc: DlcConfig,
+    lang: str,
+) -> EvaluationResult:
+    """Lord of Hatred Talisman / Seal / Charm evaluator + Horadric Cube coaching."""
+    stage_name = build.stage_label
+    if not eff_dlc.lord_of_hatred:
+        msg = (
+            "Talisman / Seal / Charm eşyaları Lord of Hatred DLC'sine aittir. DLC'siz alternatif: Pit'te Paragon Glyph'lerini 46+ yap ve Alchemist Tütsüleri kullan."
+            if lang == "tr"
+            else "Talisman / Seal / Charm items require Lord of Hatred DLC. Base-Game alt: level Paragon Glyphs to 46+ in The Pit + use Alchemist Incenses."
+        )
+        return EvaluationResult(
+            verdict="IGNORE",
+            headline="Lord of Hatred Talisman/Charm (DLC kapalı)" if lang == "tr" else "Lord of Hatred Talisman/Charm (DLC disabled)",
+            build_id=build.id,
+            build_name=build.name,
+            item_name=item.name,
+            slot=item.slot,
+            rarity=item.rarity,
+            stage=stage_name,
+            reasons=[msg],
+        )
+
+    tal = build.talisman
+    if tal is None:
+        return EvaluationResult(
+            verdict="UNKNOWN",
+            headline=(
+                "Aktif build Talisman/Charm hedefi içermiyor."
+                if lang == "tr"
+                else "Active build does not specify Talisman/Charm targets."
+            ),
+            build_id=build.id,
+            build_name=build.name,
+            item_name=item.name,
+            slot=item.slot,
+            rarity=item.rarity,
+            stage=stage_name,
+            reasons=[
+                "Horadric Cube: 3 fazladan aynı tür Charm'ı birleştirip üst seviye Charm'a dönüştürebilirsin."
+                if lang == "tr"
+                else "Horadric Cube tip: transmute 3 spare matching Charms into a higher-tier Charm."
+            ],
+        )
+
+    name_up = item.name.upper()
+    targets: list[str] = []
+    if tal.seal:
+        targets.append(tal.seal)
+    targets.extend(tal.charms)
+    targets.extend(tal.charm_sets)
+
+    matched_target: str | None = None
+    for t in targets:
+        if fuzz.WRatio(name_up, t.upper()) >= 82.0 or t.upper() in name_up:
+            matched_target = t
+            break
+
+    if matched_target:
+        sets_hint = ", ".join(tal.charm_sets) if tal.charm_sets else "Charm Set"
+        return EvaluationResult(
+            verdict="KEEP",
+            headline=(
+                f"Hedef Lord of Hatred Talisman/Charm: '{matched_target}' ({sets_hint})"
+                if lang == "tr"
+                else f"Target Lord of Hatred Talisman/Charm: '{matched_target}' ({sets_hint})"
+            ),
+            build_id=build.id,
+            build_name=build.name,
+            item_name=item.name,
+            slot=item.slot,
+            rarity=item.rarity,
+            stage=stage_name,
+            unique_match=matched_target,
+            reasons=[
+                f"Talisman içine yerleştirerek 2pc/3pc/4pc set bonusunu aç ({sets_hint})."
+                if lang == "tr"
+                else f"Slot into your Talisman to activate 2pc/3pc/4pc set bonuses ({sets_hint})."
+            ],
+        )
+
+    return EvaluationResult(
+        verdict="SALVAGE",
+        headline=(
+            f"Build dışı {item.slot.title()} — Horadric Cube (3->1 dönüşüm) için sakla veya parçala."
+            if lang == "tr"
+            else f"Off-build {item.slot.title()} — use in Horadric Cube (3-to-1 transmute) or salvage."
+        ),
+        build_id=build.id,
+        build_name=build.name,
+        item_name=item.name,
+        slot=item.slot,
+        rarity=item.rarity,
+        stage=stage_name,
+        reasons=[
+            f"Target Seal: {tal.seal or 'Any'} | Target Charms/Sets: {', '.join((tal.charm_sets or tal.charms)[:3])}"
+        ],
+    )
+
+
 def evaluate_item(
     item: Item,
     build: BuildProfile,
@@ -504,15 +633,18 @@ def evaluate_item(
     equipped_scanned_at: str | None = None,
     duplicate_resist_notes: list[str] | None = None,
     owns_dlc: bool = False,
+    dlc_config: DlcConfig | None = None,
+    lang: str = "en",
 ) -> EvaluationResult:
     """Evaluate a parsed Diablo IV Item against a BuildProfile with transparent reasoning."""
     stage_name = build.stage_label
+    eff_dlc = dlc_config if dlc_config is not None else DlcConfig.from_bool(owns_dlc)
 
     # 1. Non-equipment items (Gems)
     if item.rarity == "gem" or item.slot == "gem":
         return EvaluationResult(
             verdict="IGNORE",
-            headline="Gem / socketable item (not an equipment slot).",
+            headline="Gem / soket taşı (ekipman slotu değil)." if lang == "tr" else "Gem / socketable item (not an equipment slot).",
             build_id=build.id,
             build_name=build.name,
             item_name=item.name,
@@ -521,6 +653,10 @@ def evaluate_item(
             stage=stage_name,
             reasons=["Gems are not evaluated against armor/weapon slot rules."],
         )
+
+    # 1b. Lord of Hatred Talisman / Seal / Charm
+    if item.slot in ("talisman", "seal", "charm"):
+        return _evaluate_talisman_or_charm(item, build, eff_dlc, lang=lang)
 
     # 2. Missing slot rules -> refuse to guess
     rules = build.get_slot_rules(item.slot)
@@ -539,7 +675,7 @@ def evaluate_item(
             ],
         )
 
-    slot_rec = _build_slot_recommendation(rules, class_name=build.class_name, owns_dlc=owns_dlc)
+    slot_rec = _build_slot_recommendation(rules, class_name=build.class_name, dlc_config=eff_dlc, lang=lang)
     matched, unwanted, missing = _evaluate_affixes(item.affixes, rules)
     reasons: list[str] = []
     if duplicate_resist_notes:
@@ -597,7 +733,7 @@ def evaluate_item(
             reasons=reasons,
             slot_recommendation=slot_rec,
             crafting_plan=_build_crafting_plan(
-                item, rules, verdict, None, None, class_name=build.class_name, owns_dlc=owns_dlc
+                item, rules, verdict, None, None, class_name=build.class_name, dlc_config=eff_dlc, lang=lang
             ),
             upgrade_comparison=upgrade_cmp,
         )
@@ -608,6 +744,12 @@ def evaluate_item(
         reasons.append(
             f"Unique item '{item.name}' does not match this build's target unique(s) for {item.slot} ({target_names})."
         )
+        if eff_dlc.lord_of_hatred and (item.item_power or 0) >= 800:
+            reasons.append(
+                "Horadric Cube (Lord of Hatred): Bu Ancestral Unique'i Unique Charm'a dönüştürmek için Küp'te saklayabilirsin!"
+                if lang == "tr"
+                else "Horadric Cube (Lord of Hatred): eligible Ancestral Unique — can be converted into a Unique Charm!"
+            )
         return EvaluationResult(
             verdict="SALVAGE",
             headline=f"Off-build Unique for {item.slot}.",
@@ -692,7 +834,7 @@ def evaluate_item(
             reasons=reasons,
             slot_recommendation=slot_rec,
             crafting_plan=_build_crafting_plan(
-                item, rules, "KEEP", reroll_hint, aspect_hit, class_name=build.class_name, owns_dlc=owns_dlc
+                item, rules, "KEEP", reroll_hint, aspect_hit, class_name=build.class_name, dlc_config=eff_dlc, lang=lang
             ),
             upgrade_comparison=upgrade_cmp,
         )
@@ -730,7 +872,7 @@ def evaluate_item(
             reasons=reasons,
             slot_recommendation=slot_rec,
             crafting_plan=_build_crafting_plan(
-                item, rules, "ENCHANT", suggestion, aspect_hit, class_name=build.class_name, owns_dlc=owns_dlc
+                item, rules, "ENCHANT", suggestion, aspect_hit, class_name=build.class_name, dlc_config=eff_dlc, lang=lang
             ),
             upgrade_comparison=upgrade_cmp,
         )
@@ -739,7 +881,9 @@ def evaluate_item(
     if aspect_hit is not None:
         headline = f"Low affix match ({n_matched}/{n_total}), but carries target aspect '{aspect_hit.name}'."
         reasons.append(
-            "Tip: Salvage at Blacksmith -> Salvage tab to save/upgrade this Aspect in your Codex of Power."
+            "İpucu: Blacksmith -> Salvage tab'da parçalayarak bu Aspect'i Codex of Power'a kalıcı kaydet/yükselt."
+            if lang == "tr"
+            else "Tip: Salvage at Blacksmith -> Salvage tab to save/upgrade this Aspect in your Codex of Power."
         )
         return EvaluationResult(
             verdict="ASPECT",

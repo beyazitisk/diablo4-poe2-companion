@@ -13,9 +13,13 @@ param(
     [string]$Stage = "",
     [ValidateSet("winrt", "rapidocr")]
     [string]$Engine = "winrt",
+    [ValidateSet("en", "tr")]
+    [string]$Lang = "",
     [switch]$AnyWindow,
     [switch]$DebugCaptures,
     [switch]$OwnsDlc,
+    [switch]$VoH,
+    [switch]$LoH,
     [switch]$Preview,
     [string]$PreviewImage = ""
 )
@@ -46,6 +50,15 @@ if ($DebugCaptures) {
 }
 if ($OwnsDlc) {
     $ArgsList += "--owns-dlc"
+}
+if ($VoH) {
+    $ArgsList += "--voh"
+}
+if ($LoH) {
+    $ArgsList += "--loh"
+}
+if ($Lang) {
+    $ArgsList += @("--lang", $Lang)
 }
 
 if ($Preview -or $PreviewImage) {

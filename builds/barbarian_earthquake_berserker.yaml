@@ -194,3 +194,113 @@ slots:
       - { key: attack_speed, priority: high }
       - { key: maximum_life, priority: high }
       - { key: vulnerable_damage, priority: useful }
+
+skills:
+  skill_bar:
+    - Lunging Strike
+    - Whirlwind
+    - Rallying Cry
+    - Challenging Shout
+    - War Cry
+    - Wrath of the Berserker
+  class_mechanic:
+    technique: Two-Handed Axe Expertise
+    weapon_assignments:
+      Whirlwind: Slashing (2H)
+      Lunging Strike: Dual-Wield
+  notes: "Keep Berserking active with Wrath of the Berserker + War Cry, spin with Whirlwind to spawn Earthquakes."
+  allocations:
+    - { name: Lunging Strike, cluster: Basic, points: 1, max_points: 5, kind: active, upgrades: ["Enhanced Lunging Strike", "Combat Lunging Strike"], note: "Fast gap-closer + instant Fury generator + Berserking trigger." }
+    - { name: Whirlwind, cluster: Core, points: 5, max_points: 5, kind: active, upgrades: ["Enhanced Whirlwind", "Furious Whirlwind"], note: "Main channel skill; spawns Dust Devils & triggers Earthquake procs." }
+    - { name: Pressure Point, cluster: Core, points: 3, max_points: 3, kind: passive, note: "Applies Vulnerable to enemies automatically." }
+    - { name: Rallying Cry, cluster: Defensive, points: 5, max_points: 5, kind: active, upgrades: ["Enhanced Rallying Cry", "Tactical Rallying Cry"], note: "Gives Unstoppable (breaks stun/freeze) + Movement Speed + Fury." }
+    - { name: Challenging Shout, cluster: Defensive, points: 5, max_points: 5, kind: active, upgrades: ["Enhanced Challenging Shout", "Tactical Challenging Shout"], note: "Massive Damage Reduction while surrounded in Torment tiers." }
+    - { name: Imposing Presence, cluster: Defensive, points: 3, max_points: 3, kind: passive, note: "Huge Maximum Life multiplier for Torment survival." }
+    - { name: Martial Vigor, cluster: Defensive, points: 3, max_points: 3, kind: passive, note: "Damage reduction against Elites." }
+    - { name: War Cry, cluster: Brawling, points: 5, max_points: 5, kind: active, upgrades: ["Enhanced War Cry", "Power War Cry"], note: "Instant Berserking + x15% multiplicative damage buff." }
+    - { name: Booming Voice, cluster: Brawling, points: 3, max_points: 3, kind: passive, note: "Extends all 3 Shout durations for near-100% uptime." }
+    - { name: Aggressive Resistance, cluster: Brawling, points: 3, max_points: 3, kind: passive, note: "Extra Damage Reduction while Berserking." }
+    - { name: Pit Fighter, cluster: Weapon Mastery, points: 3, max_points: 3, kind: passive, note: "Close damage + Distant damage reduction." }
+    - { name: Heavy Handed, cluster: Ultimate, points: 3, max_points: 3, kind: passive, note: "Big Critical Strike Damage multiplier with Two-Handed Weapons." }
+    - { name: Wrath of the Berserker, cluster: Ultimate, points: 1, max_points: 5, kind: active, upgrades: ["Prime Wrath of the Berserker", "Supreme Wrath of the Berserker"], note: "Huge Attack Speed, Movement Speed, Unstoppable & Berserk burst." }
+    - { name: Unconstrained, cluster: Key Passive, points: 1, max_points: 1, kind: key_passive, note: "Increases Berserking duration & doubles Berserking damage bonus." }
+
+paragon:
+  glyph_priority:
+    - Rumble
+    - Wrath
+    - Marshal
+    - Twister
+    - Exploit
+  notes: "Level all 5 Glyphs to 15 first in The Pit (radius upgrade), then push each to 46 for the Legendary x% multiplier! Hold Ctrl+Left Click in-game to auto-path."
+  boards:
+    - index: 1
+      board_id: Paragon_Barb_00
+      name: Start
+      rotation: 0
+      glyph: Rumble
+      glyph_target_level: 46
+      rare_nodes: ["Raw Power", "Iron Strength", "Tenacity", "Brawn"]
+      socket_index: 136
+      gate_indices: [10]
+      rare_indices: [95, 114, 159, 284]
+      allocated_indices: [10, 31, 52, 73, 94, 95, 114, 115, 135, 136, 137, 157, 158, 159, 178, 199, 220, 241, 262, 283, 284, 304, 325, 346, 367, 388, 409, 430]
+    - index: 2
+      board_id: Paragon_Barb_07
+      name: Warbringer
+      rotation: 0
+      glyph: Wrath
+      glyph_target_level: 46
+      legendary_node: Warbringer
+      rare_nodes: ["Hungering Fury", "Core Reserve", "Raw Power", "Brute Force"]
+      socket_index: 320
+      legendary_index: 260
+      gate_indices: [10, 210, 230, 430]
+      rare_indices: [153, 307, 317, 383]
+      allocated_indices: [430, 409, 388, 387, 386, 385, 384, 383, 362, 341, 320, 319, 318, 317, 307, 299, 278, 260, 259, 258, 257, 236, 215, 194, 173, 153, 152, 131, 110, 89, 68, 47, 26, 10]
+    - index: 3
+      board_id: Paragon_Barb_10
+      name: Force of Nature
+      rotation: 270
+      glyph: Marshal
+      glyph_target_level: 46
+      legendary_node: Force of Nature
+      rare_nodes: ["Squall", "Raw Might", "Tenacity"]
+      socket_index: 136
+      legendary_index: 199
+      gate_indices: [10, 210, 230, 430]
+      rare_indices: [115, 178, 241]
+      allocated_indices: [430, 409, 388, 367, 346, 325, 304, 283, 262, 241, 220, 199, 178, 157, 136, 115, 94, 73, 52, 31, 10]
+    - index: 4
+      board_id: Paragon_Barb_03
+      name: Carnage
+      rotation: 0
+      glyph: Twister
+      glyph_target_level: 46
+      legendary_node: Carnage
+      rare_nodes: ["Berserker", "Fierce", "Brash", "Enraged"]
+      socket_index: 222
+      legendary_index: 136
+      gate_indices: [10, 210, 230, 430]
+      rare_indices: [157, 201, 243, 264]
+      allocated_indices: [430, 409, 388, 367, 346, 325, 304, 283, 262, 263, 264, 243, 222, 201, 180, 159, 158, 157, 136, 115, 94, 73, 52, 31, 10]
+    - index: 5
+      board_id: Paragon_Barb_06
+      name: Flawless Technique
+      rotation: 180
+      glyph: Exploit
+      glyph_target_level: 46
+      legendary_node: Flawless Technique
+      rare_nodes: ["Slayer", "Heavy Blows", "Wild Force"]
+      socket_index: 262
+      legendary_index: 199
+      gate_indices: [10, 210, 230, 430]
+      rare_indices: [178, 220, 304]
+      allocated_indices: [430, 409, 388, 367, 346, 325, 304, 283, 262, 241, 220, 199, 178, 157]
+
+mercenary:
+  primary: Raheir
+  primary_skills: ["Ground Slam", "Raheir's Aegis", "Bastion", "Inspiration"]
+  reinforcement: Aldkin
+  reinforcement_skill: Field of Languish
+  trigger: Cast Whirlwind

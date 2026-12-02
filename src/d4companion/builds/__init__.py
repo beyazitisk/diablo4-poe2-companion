@@ -1,4 +1,5 @@
 from .audit import CharacterAuditReport, FarmTarget, SlotAuditEntry, audit_character
+from .cap_checker import CapCheckReport, check_torment_caps, estimate_stats_from_ledger
 from .evaluator import (
     AffixFinding,
     CraftingStep,
@@ -10,6 +11,7 @@ from .evaluator import (
     compare_items,
     evaluate_item,
 )
+from .exporter import export_d4lf_yaml, export_filter_checklist
 from .importer import ImportResult, import_build, parse_build_text
 from .loader import load_build_profile
 from .schema import (
@@ -17,8 +19,14 @@ from .schema import (
     AffixPriority,
     AspectTarget,
     BuildProfile,
+    MercenarySpec,
+    ParagonBoardSpec,
+    ParagonBuildSpec,
+    SkillAllocation,
+    SkillBuildSpec,
     SlotRules,
     StageConfig,
+    TalismanSpec,
     UniqueTarget,
 )
 
@@ -28,22 +36,33 @@ __all__ = [
     "AffixPriority",
     "AspectTarget",
     "BuildProfile",
+    "CapCheckReport",
     "CharacterAuditReport",
     "CraftingStep",
     "EvaluationResult",
     "FarmTarget",
     "ImportResult",
+    "MercenarySpec",
+    "ParagonBoardSpec",
+    "ParagonBuildSpec",
+    "SkillAllocation",
+    "SkillBuildSpec",
     "SlotAuditEntry",
     "SlotRecommendation",
     "SlotRules",
     "StageConfig",
+    "TalismanSpec",
     "UniqueTarget",
     "UpgradeComparison",
     "UpgradeStatus",
     "Verdict",
     "audit_character",
+    "check_torment_caps",
     "compare_items",
+    "estimate_stats_from_ledger",
     "evaluate_item",
+    "export_d4lf_yaml",
+    "export_filter_checklist",
     "import_build",
     "load_build_profile",
     "parse_build_text",

@@ -154,7 +154,7 @@ def test_no_dlc_rune_fallback_and_jeweler_socket_coach():
     ev_dlc = evaluate_item(helm, ww_build, owns_dlc=True)
     assert ev_dlc.slot_recommendation is not None
     assert ev_dlc.slot_recommendation.recommended_gems == ["Igni", "Gar"]
-    assert ev_dlc.slot_recommendation.dlc_note is None
+    assert ev_dlc.slot_recommendation.dlc_note is not None and "Runeword:" in ev_dlc.slot_recommendation.dlc_note
     socket_steps_dlc = [s for s in ev_dlc.crafting_plan if s.action == "SOCKET"]
     assert len(socket_steps_dlc) == 1
     assert "Igni, Gar" in socket_steps_dlc[0].detail

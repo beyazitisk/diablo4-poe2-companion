@@ -1,0 +1,112 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from d4companion.paths import get_runtime_root
+
+_DEFAULT_PROGRESS_PATH = get_runtime_root() / "character_progress.json"
+
+
+class ProgressStore:
+    """Persists Skill Tree checkmarks, Paragon board progress, Pit Glyph levels, and Beginner Setup Checklist."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        self.path = path or _DEFAULT_PROGRESS_PATH
+        self._data: dict[str, Any] = {"builds": {}, "setup_checklist": []}
+        self._load()
+
+    def _load(self) -> None:
+        if not self.path.exists():
+            return
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                self._data["builds"] = dict(raw.get("builds") or {})
+                self._data["setup_checklist"] = list(raw.get("setup_checklist") or [])
+        except Exception:
+            pass
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(self._data, indent=2, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    def _build_entry(self, build_id: str) -> dict[str, Any]:
+        builds = self._data.setdefault("builds", {})
+        entry = builds.setdefault(
+            build_id,
+            {"checked_skills": [], "completed_boards": [], "glyph_levels": {}},
+        )
+        return entry
+
+    # --- Skill Tree progress ---
+    def get_checked_skills(self, build_id: str) -> set[str]:
+        return set(self._build_entry(build_id).get("checked_skills") or [])
+
+    def set_skill_checked(self, build_id: str, skill_name: str, checked: bool) -> None:
+        cur = self.get_checked_skills(build_id)
+        if checked:
+            cur.add(skill_name)
+        else:
+            cur.discard(skill_name)
+        self._build_entry(build_id)["checked_skills"] = sorted(cur)
+        self._save()
+
+    def reset_skills(self, build_id: str) -> None:
+        self._build_entry(build_id)["checked_skills"] = []
+        self._save()
+
+    # --- Paragon board & Glyph levels ---
+    def get_completed_boards(self, build_id: str) -> set[int]:
+        return {int(x) for x in (self._build_entry(build_id).get("completed_boards") or [])}
+
+    def set_board_completed(self, build_id: str, board_index: int, completed: bool) -> None:
+        cur = self.get_completed_boards(build_id)
+        if completed:
+            cur.add(int(board_index))
+        else:
+            cur.discard(int(board_index))
+        self._build_entry(build_id)["completed_boards"] = sorted(cur)
+        self._save()
+
+    def get_glyph_level(self, build_id: str, glyph_name: str) -> int:
+        lvls = self._build_entry(build_id).get("glyph_levels") or {}
+        return int(lvls.get(glyph_name, 1))
+
+    def set_glyph_level(self, build_id: str, glyph_name: str, level: int) -> None:
+        lvls = self._build_entry(build_id).setdefault("glyph_levels", {})
+        lvls[glyph_name] = max(1, min(100, int(level)))
+        self._save()
+
+    def next_glyph_to_level(self, build_id: str, glyph_priority: list[str]) -> tuple[str | None, str]:
+        """Recommend the next Glyph to upgrade at the end of a Pit run (all to 15 -> all to 46 -> 100)."""
+        if not glyph_priority:
+            return None, "No glyphs defined."
+        levels = [(g, self.get_glyph_level(build_id, g)) for g in glyph_priority]
+        for g, lv in levels:
+            if lv < 15:
+                return g, f"Push {g} (Lv {lv} -> 15) first to expand radius!"
+        for g, lv in levels:
+            if lv < 46:
+                return g, f"Push {g} (Lv {lv} -> 46) to unlock Legendary radius & x% damage bonus!"
+        for g, lv in levels:
+            if lv < 100:
+                return g, f"Push {g} (Lv {lv} -> 100) for Endgame Pit scaling."
+        return glyph_priority[0], "All Glyphs are Level 100!"
+
+    # --- Beginner Setup Checklist ---
+    def get_setup_checklist_done(self) -> set[str]:
+        return set(self._data.get("setup_checklist") or [])
+
+    def set_setup_item_done(self, item_id: str, done: bool) -> None:
+        cur = self.get_setup_checklist_done()
+        if done:
+            cur.add(item_id)
+        else:
+            cur.discard(item_id)
+        self._data["setup_checklist"] = sorted(cur)
+        self._save()

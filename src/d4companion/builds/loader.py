@@ -10,8 +10,14 @@ from .schema import (
     AffixPriority,
     AspectTarget,
     BuildProfile,
+    MercenarySpec,
+    ParagonBoardSpec,
+    ParagonBuildSpec,
+    SkillAllocation,
+    SkillBuildSpec,
     SlotRules,
     StageConfig,
+    TalismanSpec,
     UniqueTarget,
 )
 
@@ -117,6 +123,119 @@ def _parse_stages(raw_stages: dict[str, Any]) -> dict[str, StageConfig]:
     return stages
 
 
+def _int_list(val: Any) -> list[int]:
+    if not val:
+        return []
+    out: list[int] = []
+    for x in val:
+        try:
+            out.append(int(x))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _parse_skills(raw: Any) -> SkillBuildSpec | None:
+    if not isinstance(raw, dict):
+        return None
+    allocs: list[SkillAllocation] = []
+    for entry in raw.get("allocations") or []:
+        if not isinstance(entry, dict) or not entry.get("name"):
+            continue
+        kind = str(entry.get("kind", "active")).strip().lower()
+        if kind not in ("active", "upgrade", "passive", "key_passive"):
+            kind = "active"
+        allocs.append(
+            SkillAllocation(
+                name=str(entry["name"]).strip(),
+                cluster=str(entry.get("cluster", "Core")).strip(),
+                points=int(entry.get("points", 1)),
+                max_points=int(entry["max_points"]) if entry.get("max_points") is not None else None,
+                kind=kind,  # type: ignore[arg-type]
+                upgrades=_str_list(entry.get("upgrades")),
+                note=str(entry["note"]).strip() if entry.get("note") else None,
+            )
+        )
+    skill_bar = _str_list(raw.get("skill_bar"))
+    class_mech = dict(raw.get("class_mechanic") or {}) if isinstance(raw.get("class_mechanic"), dict) else {}
+    if not skill_bar and not allocs and not class_mech:
+        return None
+    return SkillBuildSpec(
+        skill_bar=skill_bar,
+        allocations=allocs,
+        class_mechanic=class_mech,
+        notes=str(raw["notes"]).strip() if raw.get("notes") else None,
+    )
+
+
+def _parse_paragon(raw: Any) -> ParagonBuildSpec | None:
+    if not isinstance(raw, dict):
+        return None
+    boards: list[ParagonBoardSpec] = []
+    for idx, b in enumerate(raw.get("boards") or []):
+        if not isinstance(b, dict) or not b.get("name"):
+            continue
+        boards.append(
+            ParagonBoardSpec(
+                index=int(b.get("index", idx + 1)),
+                board_id=str(b.get("board_id", f"board_{idx + 1}")).strip(),
+                name=str(b["name"]).strip(),
+                rotation=int(b.get("rotation", 0)) % 360,
+                glyph=str(b["glyph"]).strip() if b.get("glyph") else None,
+                glyph_target_level=int(b.get("glyph_target_level", 46)),
+                legendary_node=str(b["legendary_node"]).strip() if b.get("legendary_node") else None,
+                rare_nodes=_str_list(b.get("rare_nodes")),
+                allocated_indices=_int_list(b.get("allocated_indices")),
+                socket_index=int(b["socket_index"]) if b.get("socket_index") is not None else None,
+                legendary_index=int(b["legendary_index"]) if b.get("legendary_index") is not None else None,
+                rare_indices=_int_list(b.get("rare_indices")),
+                gate_indices=_int_list(b.get("gate_indices")),
+            )
+        )
+    glyph_prio = _str_list(raw.get("glyph_priority"))
+    if not glyph_prio and boards:
+        glyph_prio = [b.glyph for b in boards if b.glyph]
+    if not boards and not glyph_prio:
+        return None
+    return ParagonBuildSpec(
+        boards=boards,
+        glyph_priority=glyph_prio,
+        notes=str(raw["notes"]).strip() if raw.get("notes") else None,
+    )
+
+
+def _parse_mercenary(raw: Any) -> MercenarySpec | None:
+    if not isinstance(raw, dict):
+        return None
+    primary = str(raw["primary"]).strip() if raw.get("primary") else None
+    reinf = str(raw["reinforcement"]).strip() if raw.get("reinforcement") else None
+    if not primary and not reinf:
+        return None
+    return MercenarySpec(
+        primary=primary,
+        primary_skills=_str_list(raw.get("primary_skills")),
+        reinforcement=reinf,
+        reinforcement_skill=str(raw["reinforcement_skill"]).strip() if raw.get("reinforcement_skill") else None,
+        trigger=str(raw["trigger"]).strip() if raw.get("trigger") else None,
+    )
+
+
+def _parse_talisman(raw: Any) -> TalismanSpec | None:
+    if not isinstance(raw, dict):
+        return None
+    seal = str(raw["seal"]).strip() if raw.get("seal") else None
+    charms = _str_list(raw.get("charms"))
+    charm_sets = _str_list(raw.get("charm_sets"))
+    if not seal and not charms and not charm_sets:
+        return None
+    return TalismanSpec(
+        seal=seal,
+        charms=charms,
+        charm_sets=charm_sets,
+        cube_notes=str(raw["cube_notes"]).strip() if raw.get("cube_notes") else None,
+    )
+
+
 def load_build_profile(path: str | Path, stage: str | None = None) -> BuildProfile:
     """Load and validate a YAML or JSON build profile, optionally applying a stage."""
     file_path = Path(path)
@@ -155,6 +274,10 @@ def load_build_profile(path: str | Path, stage: str | None = None) -> BuildProfi
         min_item_power=int(data.get("min_item_power", 750)),
         slots=slots,
         stages=stages,
+        skills=_parse_skills(data.get("skills")),
+        paragon=_parse_paragon(data.get("paragon")),
+        mercenary=_parse_mercenary(data.get("mercenary")),
+        talisman=_parse_talisman(data.get("talisman")),
     )
     if stage is not None:
         return profile.with_stage(stage)

@@ -5,7 +5,15 @@ import json
 import sys
 from pathlib import Path
 
-from d4companion.builds import audit_character, import_build, load_build_profile
+from d4companion.builds import (
+    audit_character,
+    export_d4lf_yaml,
+    export_filter_checklist,
+    import_build,
+    load_build_profile,
+)
+from d4companion.data import DlcConfig, analyze_build_dlc_gaps
+from d4companion.live import fetch_world_event_status
 from d4companion.paths import get_builds_dir
 from d4companion.pipeline import TooltipScanner
 from d4companion.state import GearLedger
@@ -35,6 +43,15 @@ def _cmd_import_build(argv: list[str]) -> int:
     return 0
 
 
+def _dlc_from_args(args: argparse.Namespace) -> DlcConfig:
+    if getattr(args, "owns_dlc", False):
+        return DlcConfig(vessel_of_hatred=True, lord_of_hatred=True)
+    return DlcConfig(
+        vessel_of_hatred=bool(getattr(args, "voh", False)),
+        lord_of_hatred=bool(getattr(args, "loh", False)),
+    )
+
+
 def _cmd_audit(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="d4companion audit",
@@ -43,17 +60,87 @@ def _cmd_audit(argv: list[str]) -> int:
     parser.add_argument("--build", type=Path, required=True, help="Path to YAML/JSON build profile.")
     parser.add_argument("--stage", default=None, help="Optional build stage (starter / ancestral / endgame).")
     parser.add_argument("--ledger", type=Path, default=None, help="Optional path to character_gear.json.")
-    parser.add_argument(
-        "--owns-dlc",
-        action="store_true",
-        help="Enable expansion DLC recommendations (Vessel of Hatred Runewords, etc.).",
-    )
+    parser.add_argument("--voh", action="store_true", help="Enable Vessel of Hatred DLC features.")
+    parser.add_argument("--loh", action="store_true", help="Enable Lord of Hatred DLC features.")
+    parser.add_argument("--owns-dlc", action="store_true", help="Enable all expansion DLC recommendations.")
+    parser.add_argument("--lang", choices=("en", "tr"), default="en", help="Coach language (en or tr).")
     args = parser.parse_args(argv)
 
     profile = load_build_profile(args.build, stage=args.stage)
     ledger = GearLedger(args.ledger) if args.ledger else GearLedger()
-    report = audit_character(profile, ledger, owns_dlc=args.owns_dlc)
+    report = audit_character(profile, ledger, dlc_config=_dlc_from_args(args), lang=args.lang)
     print(report.format_text())
+    return 0
+
+
+def _cmd_dlc_guide(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion dlc-guide",
+        description="Show No-DLC Base-Game alternatives (Skills, Gear, Runes, Farm, Buffs, Affix Mods, Trading) for a build.",
+    )
+    parser.add_argument("--build", type=Path, required=True, help="Path to YAML/JSON build profile.")
+    parser.add_argument("--voh", action="store_true", help="Mark Vessel of Hatred as owned.")
+    parser.add_argument("--loh", action="store_true", help="Mark Lord of Hatred as owned.")
+    parser.add_argument("--owns-dlc", action="store_true", help="Mark all DLCs as owned.")
+    parser.add_argument("--lang", choices=("en", "tr"), default="en", help="Language (en or tr).")
+    args = parser.parse_args(argv)
+
+    profile = load_build_profile(args.build)
+    dlc_cfg = _dlc_from_args(args)
+    audit = analyze_build_dlc_gaps(profile, dlc_cfg, lang=args.lang)
+    print(f"=== {profile.name} ({profile.class_name}) | {dlc_cfg.label(args.lang)} ===")
+    if audit.build_specific:
+        print("\nBuild-Specific DLC Items / Skills / Runes:")
+        for adv in audit.build_specific:
+            status = "OWNED" if adv.is_owned else "NO-DLC ALT"
+            print(f"  * [{status}] {adv.title}\n      -> {adv.alternative}")
+    print("\nSystem Alternatives (Farming / Buffing / Affix Mod / Trading):")
+    for sg in audit.system_guides:
+        status = "OWNED" if sg.is_owned else "BASE ALT"
+        print(f"  * [{sg.category.upper()} | {status}] {sg.title}\n      -> {sg.alternative}")
+    return 0
+
+
+def _cmd_export_filter(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion export-filter",
+        description="Export a build profile to a loot filter checklist or d4lf YAML file.",
+    )
+    parser.add_argument("--build", type=Path, required=True, help="Path to YAML/JSON build profile.")
+    parser.add_argument("--format", choices=("checklist", "d4lf"), default="checklist")
+    parser.add_argument("--voh", action="store_true")
+    parser.add_argument("--loh", action="store_true")
+    parser.add_argument("--owns-dlc", action="store_true")
+    parser.add_argument("--lang", choices=("en", "tr"), default="en")
+    parser.add_argument("--output", type=Path, default=None)
+    args = parser.parse_args(argv)
+
+    profile = load_build_profile(args.build)
+    dlc_cfg = _dlc_from_args(args)
+    text = (
+        export_d4lf_yaml(profile, dlc_cfg)
+        if args.format == "d4lf"
+        else export_filter_checklist(profile, dlc_cfg, lang=args.lang)
+    )
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(text, encoding="utf-8")
+        print(f"Exported {args.format} filter to: {args.output}")
+    else:
+        print(text)
+    return 0
+
+
+def _cmd_events(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion events",
+        description="Show current Diablo IV Helltide, World Boss & Legion timers.",
+    )
+    parser.add_argument("--lang", choices=("en", "tr"), default="en")
+    parser.add_argument("--offline", action="store_true", help="Use local clock only (no network).")
+    args = parser.parse_args(argv)
+    st = fetch_world_event_status(allow_network=not args.offline)
+    print(st.format_short(lang=args.lang))
     return 0
 
 
@@ -63,6 +150,12 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_import_build(raw_argv[1:])
     if raw_argv and raw_argv[0] == "audit":
         return _cmd_audit(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "dlc-guide":
+        return _cmd_dlc_guide(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "export-filter":
+        return _cmd_export_filter(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "events":
+        return _cmd_events(raw_argv[1:])
 
     parser = argparse.ArgumentParser(
         prog="d4companion",
@@ -104,10 +197,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Force JSON output even when --build is provided.",
     )
+    parser.add_argument("--voh", action="store_true", help="Enable Vessel of Hatred DLC recommendations.")
+    parser.add_argument("--loh", action="store_true", help="Enable Lord of Hatred DLC recommendations.")
     parser.add_argument(
         "--owns-dlc",
         action="store_true",
-        help="Keep expansion DLC Runeword recommendations instead of substituting Base-Game Gems.",
+        help="Enable all expansion DLC recommendations instead of substituting Base-Game Gems/alternatives.",
+    )
+    parser.add_argument(
+        "--lang",
+        choices=("en", "tr"),
+        default="en",
+        help="Coaching language (en or tr; OCR remains English).",
     )
     parser.add_argument(
         "--output",
@@ -119,7 +220,13 @@ def main(argv: list[str] | None = None) -> int:
 
     build_profile = load_build_profile(args.build, stage=args.stage) if args.build else None
     ledger = GearLedger(args.ledger) if args.ledger else None
-    scanner = TooltipScanner(engine=args.engine, build=build_profile, ledger=ledger, owns_dlc=args.owns_dlc)
+    scanner = TooltipScanner(
+        engine=args.engine,
+        build=build_profile,
+        ledger=ledger,
+        dlc_config=_dlc_from_args(args),
+        lang=args.lang,
+    )
     res = scanner.scan_file(args.image, mode=args.mode)
     if not res.found or not res.items:
         print(f"ERROR: {res.error or 'Tooltip not found.'}", file=sys.stderr)

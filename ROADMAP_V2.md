@@ -121,15 +121,15 @@ Analysis of beginner, returning-player, overlay, and expansion threads on `r/dia
 
 ## 3. Recommended Implementation Priority Order
 
-| Priority | Module | Effort | Beginner Impact |
-|---|---|---:|---|
-| **P0 (Done today)** | Explicit NPC + Tab Crafting Coach & Base-Game (No-DLC) Rune→Gem fallback | Small | Very High |
-| **P1** | **Skill Tree Helper** (Maxroll/D4Builds skill extraction + interactive checklist overlay + Class Mechanic) | Medium | Very High |
-| **P2** | **Paragon Board & Glyph Helper** (Board order, rotations, glyph priority, mini-map overlay) | Medium-Large | Very High |
-| **P3** | **Bilingual Coach UI (`TR / EN`) + Beginner Setup Checklist & Glossary** | Small-Medium | High |
-| **P4** | **Boss Ladder Summon Flowchart + Torment Armor/Res Cap Checker** | Small-Medium | High |
-| **P5** | **Full DLC Modules** (*Vessel of Hatred* Runewords/Mercenaries + *Lord of Hatred* Talisman/Charms/Horadric Cube) | Medium-Large | High (future-proof) |
-| **P6** | **World Event Timers (Helltide / World Boss / Legion)** | Small | Medium |
+| Priority | Module | Effort | Status |
+|---|---|---|---|
+| **P0** | Explicit NPC + Tab Crafting Coach & Base-Game (No-DLC) Rune→Gem fallback + Smart Town Checklist | Small | **Shipped** |
+| **P1** | **Skill Tree Helper (`F4`)** (Maxroll/D4Builds skill extraction + interactive checklist overlay + Class Mechanic + No-DLC skill swaps) | Medium | **Shipped** |
+| **P2** | **Paragon Board & Glyph Helper (`F5`)** (Board order, rotations, glyph priority tracker, rotated 21×21 visual mini-map overlay) | Medium-Large | **Shipped** |
+| **P3** | **Bilingual Coach UI (`TR / EN`) + Beginner Setup Checklist & Searchable Glossary** | Small-Medium | **Shipped** |
+| **P4** | **Boss Ladder Summon Flowchart + Torment Armor/Res Cap Checker** | Small-Medium | **Shipped** |
+| **P5** | **Granular DLC Engine & No-DLC Alternative Advisor** (Base Game alternatives for Skills, Uniques, Runes, Farming, Buffing, Affix Mods, Trading + active *Vessel of Hatred* & *Lord of Hatred* Talisman/Charm/Horadric Cube modules) | Medium-Large | **Shipped** |
+| **P6** | **World Event Timers (Helltide / World Boss / Legion) + Loot Filter Exporter (`checklist` & `d4lf`)** | Small | **Shipped** |
 
 ---
 

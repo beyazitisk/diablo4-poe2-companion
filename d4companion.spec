@@ -15,6 +15,8 @@ ROOT = Path(SPECPATH)
 
 datas = [
     (str(ROOT / "src" / "d4companion" / "data" / "drop_sources.yaml"), "d4companion/data"),
+    (str(ROOT / "src" / "d4companion" / "data" / "dlc_catalog.yaml"), "d4companion/data"),
+    (str(ROOT / "src" / "d4companion" / "data" / "skill_notes.yaml"), "d4companion/data"),
     (str(ROOT / "builds"), "builds"),
     (str(ROOT / "models"), "models"),
 ]

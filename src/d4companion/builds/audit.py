@@ -3,7 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from d4companion.data import lookup_aspect_source, lookup_slot_farm_tip, lookup_unique_source
+from d4companion.data import (
+    DlcConfig,
+    adapt_drop_source_for_dlc,
+    lookup_aspect_source,
+    lookup_dlc_unique,
+    lookup_slot_farm_tip,
+    lookup_unique_source,
+)
 from d4companion.state import GearLedger
 
 from .evaluator import EvaluationResult, evaluate_item
@@ -82,14 +89,27 @@ def audit_character(
     build: BuildProfile,
     ledger: GearLedger,
     owns_dlc: bool = False,
+    dlc_config: DlcConfig | None = None,
+    lang: str = "en",
 ) -> CharacterAuditReport:
     """Audit all saved equipped gear in GearLedger against a BuildProfile."""
+    eff_dlc = dlc_config if dlc_config is not None else DlcConfig.from_bool(owns_dlc)
     equipped_map = ledger.get_all_equipped(build.id)
     slot_entries: list[SlotAuditEntry] = []
     farm_targets: list[FarmTarget] = []
     all_crafting_alerts: list[str] = []
 
     weakest_gamble_candidate: tuple[float, str, str] | None = None  # (score, slot, reason)
+
+    def _resolve_unique_src(uname: str, explicit_src: str | None) -> str:
+        u_adv = lookup_dlc_unique(uname, eff_dlc, lang=lang)
+        if u_adv is not None and not u_adv.is_owned:
+            return (
+                f"[DLC Gerekli] Alternatif: {u_adv.alternative}"
+                if lang == "tr"
+                else f"[Requires DLC] Base-Game Alt: {u_adv.alternative}"
+            )
+        return adapt_drop_source_for_dlc(lookup_unique_source(uname, explicit_src), eff_dlc, lang=lang)
 
     for slot_name, rules in build.slots.items():
         rec = equipped_map.get(slot_name)
@@ -101,7 +121,7 @@ def audit_character(
                         slot=slot_name,
                         kind="unique",
                         name=u.name,
-                        source=lookup_unique_source(u.name, u.source),
+                        source=_resolve_unique_src(u.name, u.source),
                     )
                 )
             slot_entries.append(
@@ -109,13 +129,13 @@ def audit_character(
                     slot=slot_name,
                     health="NOT_SCANNED",
                     target_matches_needed=rules.min_matches_keep,
-                    summary="Not scanned yet.",
+                    summary="Henüz taranmadı." if lang == "tr" else "Not scanned yet.",
                 )
             )
             continue
 
         item = rec.item
-        ev = evaluate_item(item, build, owns_dlc=owns_dlc)
+        ev = evaluate_item(item, build, dlc_config=eff_dlc, lang=lang)
         matched_n = len(ev.matched_affixes)
         total_n = len(item.affixes)
         needed = rules.min_matches_keep
@@ -135,7 +155,7 @@ def audit_character(
                         slot=slot_name,
                         kind="unique",
                         name=u.name,
-                        source=lookup_unique_source(u.name, u.source),
+                        source=_resolve_unique_src(u.name, u.source),
                     )
                 )
 

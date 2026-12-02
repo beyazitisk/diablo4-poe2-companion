@@ -4,9 +4,10 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-BUILD_SCHEMA_VERSION = "1.1"
+BUILD_SCHEMA_VERSION = "1.2"
 
 AffixPriorityLevel = Literal["core", "high", "useful"]
+SkillKind = Literal["active", "upgrade", "passive", "key_passive"]
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,66 @@ class StageConfig:
 
 
 @dataclass
+class SkillAllocation:
+    name: str
+    cluster: str = "Core"
+    points: int = 1
+    max_points: int | None = None
+    kind: SkillKind = "active"
+    upgrades: list[str] = field(default_factory=list)
+    note: str | None = None
+
+
+@dataclass
+class SkillBuildSpec:
+    skill_bar: list[str] = field(default_factory=list)
+    allocations: list[SkillAllocation] = field(default_factory=list)
+    class_mechanic: dict[str, Any] = field(default_factory=dict)
+    notes: str | None = None
+
+
+@dataclass
+class ParagonBoardSpec:
+    index: int
+    board_id: str
+    name: str
+    rotation: int = 0  # Degrees clockwise: 0, 90, 180, 270
+    glyph: str | None = None
+    glyph_target_level: int = 46
+    legendary_node: str | None = None
+    rare_nodes: list[str] = field(default_factory=list)
+    allocated_indices: list[int] = field(default_factory=list)
+    socket_index: int | None = None
+    legendary_index: int | None = None
+    rare_indices: list[int] = field(default_factory=list)
+    gate_indices: list[int] = field(default_factory=list)
+
+
+@dataclass
+class ParagonBuildSpec:
+    boards: list[ParagonBoardSpec] = field(default_factory=list)
+    glyph_priority: list[str] = field(default_factory=list)
+    notes: str | None = None
+
+
+@dataclass
+class MercenarySpec:
+    primary: str | None = None
+    primary_skills: list[str] = field(default_factory=list)
+    reinforcement: str | None = None
+    reinforcement_skill: str | None = None
+    trigger: str | None = None
+
+
+@dataclass
+class TalismanSpec:
+    seal: str | None = None
+    charms: list[str] = field(default_factory=list)
+    charm_sets: list[str] = field(default_factory=list)
+    cube_notes: str | None = None
+
+
+@dataclass
 class BuildProfile:
     id: str
     name: str
@@ -73,6 +134,10 @@ class BuildProfile:
     slots: dict[str, SlotRules] = field(default_factory=dict)
     stages: dict[str, StageConfig] = field(default_factory=dict)
     active_stage: str | None = None
+    skills: SkillBuildSpec | None = None
+    paragon: ParagonBuildSpec | None = None
+    mercenary: MercenarySpec | None = None
+    talisman: TalismanSpec | None = None
 
     def get_slot_rules(self, slot: str) -> SlotRules | None:
         return self.slots.get(slot.lower())

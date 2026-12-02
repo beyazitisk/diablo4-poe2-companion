@@ -1,8 +1,8 @@
-schema_version: '1.1'
+schema_version: '1.2'
 id: barbarian_whirlwind_barbarian
 name: Whirlwind Barbarian
 class: Barbarian
-description: Imported Barbarian build profile.
+description: 'Imported from Maxroll (Endgame variant): https://maxroll.gg/d4/build-guides/whirlwind-barbarian-guide'
 min_item_power: 750
 stages:
   starter:
@@ -25,14 +25,834 @@ stages:
     min_matches_keep: 3
     min_ga: 1
 slots:
-  one_handed_weapon:
+  helm:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+    - key: cooldown_reduction
+      priority: core
+      display_name: Cooldown Reduction
+    - key: maximum_resource
+      priority: core
+      display_name: Maximum Resource
+    - key: strength
+      priority: high
+      display_name: Strength
+    - key: maximum_life
+      priority: high
+      display_name: Maximum Life
+    preferred_uniques:
+    - name: Tuskhelm of Joritz the Mighty
+      source: Echo of Duriel / Echo of Andariel (Lair Boss)
+    recommended_tempers:
+    - Armor
+    recommended_gems:
+    - Grand Ruby
+  chest:
     min_rarity: rare
-    min_matches_keep: 2
-    affixes: []
+    min_matches_keep: 3
+    affixes:
+    - key: maximum_resource
+      priority: core
+      display_name: Maximum Resource
+    - key: life_regeneration
+      priority: core
+      display_name: Life Regeneration
+    - key: strength
+      priority: high
+      display_name: Strength
+    - key: maximum_life
+      priority: high
+      display_name: Maximum Life
     preferred_aspects:
-    - name: How to Select Weapons video
+    - name: Aspect of Heavenly Strength
       match_phrases:
-      - Select
+      - wielding
+      - Two-Handed
       - Weapon
-      - video
-      source: World Drops / Purveyor of Curiosities (Obols)
+      source: 'Dungeon: Dark Ravine (Dry Steppes) — unlocks in Codex'
+    recommended_tempers:
+    - Maximum Life
+    recommended_gems:
+    - Igni
+    - Jah
+  two_handed_weapon:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+    - key: damage
+      priority: core
+      display_name: Damage
+    - key: weapon_damage
+      priority: core
+      display_name: Weapon Damage
+    - key: strength
+      priority: high
+      display_name: Strength
+    - key: maximum_life
+      priority: high
+      display_name: Maximum Life
+    - key: critical_strike_chance
+      priority: useful
+      display_name: Critical Strike Chance
+    preferred_uniques:
+    - name: The Grandfather
+      source: 'Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft:
+        2 Resplendent Sparks + Runes)'
+    preferred_aspects:
+    - name: Aspect of Channeling
+      match_phrases:
+      - channeling
+      - Skill
+      source: World Drop / Helltide Chests / Obols (Gamble 1H Weapons or Gloves)
+    recommended_tempers:
+    - Critical Strike Chance
+    recommended_gems:
+    - Grand Skull
+  one_handed_weapon:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+    - key: damage
+      priority: core
+      display_name: Damage
+    - key: maximum_resource
+      priority: core
+      display_name: Maximum Resource
+    - key: strength
+      priority: high
+      display_name: Strength
+    - key: maximum_life
+      priority: high
+      display_name: Maximum Life
+    - key: all_damage_multiplier
+      priority: useful
+      display_name: All Damage Multiplier
+    preferred_uniques:
+    - name: Ramaladni's Magnum Opus
+      source: Grigoire (Living Steel — Helltide) / Lord Zir (Exquisite Blood)
+    preferred_aspects:
+    - name: Heavy Hitting Aspect
+      match_phrases:
+      - skills
+      - create
+      - Shrapnel
+      source: World Drop / Helltide Chests / Obols (Gamble 1H Weapons or Gloves)
+    recommended_tempers:
+    - Critical Strike Chance
+    recommended_gems:
+    - Grand Skull
+  gloves:
+    min_rarity: legendary
+    min_matches_keep: 2
+    affixes:
+    - key: critical_strike_chance
+      priority: core
+      display_name: Critical Strike Chance
+    - key: damage
+      priority: core
+      display_name: Damage
+    - key: to_whirlwind
+      priority: high
+      display_name: to Whirlwind
+    preferred_uniques:
+    - name: Gohr's Devastating Grips
+      source: Grigoire (Living Steel — Helltide)
+    recommended_tempers:
+    - Critical Strike Damage
+  pants:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+    - key: strength
+      priority: core
+      display_name: Strength
+    - key: maximum_life
+      priority: core
+      display_name: Maximum Life
+    - key: armor
+      priority: high
+      display_name: Armor
+    - key: life_regeneration
+      priority: high
+      display_name: Life Regeneration
+    - key: maximum_resistance_to_all_elements
+      priority: useful
+      display_name: Maximum Resistance to All Elements
+    preferred_uniques:
+    - name: Tibault's Will
+      source: Echo of Duriel / Echo of Andariel (Lair Boss)
+    recommended_tempers:
+    - Maximum Life
+    recommended_gems:
+    - Bac
+    - Gar
+  boots:
+    min_rarity: rare
+    min_matches_keep: 3
+    affixes:
+    - key: life_regeneration
+      priority: core
+      display_name: Life Regeneration
+    - key: movement_speed
+      priority: core
+      display_name: Movement Speed
+    - key: strength
+      priority: high
+      display_name: Strength
+    - key: maximum_life
+      priority: high
+      display_name: Maximum Life
+    preferred_aspects:
+    - name: Battle-Mad Aspect
+      match_phrases:
+      - swapping
+      - weapons
+      - times
+      source: World Drop / Helltide Chests / Obols (Gamble 1H Weapons or Gloves)
+    recommended_tempers:
+    - Movement Speed
+  ring:
+    min_rarity: rare
+    min_matches_keep: 3
+    affixes:
+    - key: cooldown_reduction
+      priority: core
+      display_name: Cooldown Reduction
+    - key: damage
+      priority: core
+      display_name: Damage
+    - key: attack_speed
+      priority: high
+      display_name: Attack Speed
+    - key: strength
+      priority: useful
+      display_name: Strength
+    preferred_aspects:
+    - name: Aspect of Elemental Fate
+      match_phrases:
+      - types
+      - alternating
+      - randomly
+      source: 'Dungeon: Dark Ravine (Dry Steppes) — unlocks in Codex'
+    - name: Aspect of Walloping
+      match_phrases:
+      - Skills
+      - wielding
+      - Bludgeoning
+      source: World Drop / Helltide Chests / Obols (Gamble 1H Weapons or Gloves)
+    recommended_tempers:
+    - Cooldown Reduction
+    recommended_gems:
+    - Grand Skull
+  amulet:
+    min_rarity: rare
+    min_matches_keep: 3
+    affixes:
+    - key: cooldown_reduction
+      priority: core
+      display_name: Cooldown Reduction
+    - key: damage
+      priority: core
+      display_name: Damage
+    - key: critical_strike_chance
+      priority: high
+      display_name: Critical Strike Chance
+    - key: strength
+      priority: useful
+      display_name: Strength
+    preferred_aspects:
+    - name: Crushing Aspect
+      match_phrases:
+      - Crushing
+      source: World Drop / Obols (Gamble 1H Weapons or Gloves — Offensive pool)
+    - name: Aspect of Anger Management
+      match_phrases:
+      - above
+      - Primary
+      - Resource
+      source: 'Dungeon: Dark Ravine (Dry Steppes) — unlocks in Codex'
+    recommended_tempers:
+    - Cooldown Reduction
+    recommended_gems:
+    - Grand Skull
+skills:
+  skill_bar:
+  - Iron Skin
+  - Whirlwind
+  - Rallying Cry
+  - Challenging Shout
+  - War Cry
+  - Wrath of the Berserker
+  allocations:
+  - name: Wrath of the Berserker
+    cluster: Ultimate
+    points: 15
+    max_points: 15
+    kind: active
+    upgrades:
+    - Maximum Carnage
+    - Duration Bonus
+    - Fury Generation
+  - name: War Cry
+    cluster: Brawling
+    points: 15
+    max_points: 15
+    kind: active
+    upgrades:
+    - Mighty Roar
+    - Duration Increase
+    - Ferocity
+  - name: Challenging Shout
+    cluster: Defensive
+    points: 1
+    max_points: 15
+    kind: active
+    upgrades:
+    - Raging
+    - Duration Bonus
+    - Damage Bonus
+  - name: Iron Skin
+    cluster: Defensive
+    points: 4
+    max_points: 15
+    kind: active
+    upgrades:
+    - Juggernaut
+    - Movement Speed
+    - Maximum Life
+  - name: Rallying Cry
+    cluster: Defensive
+    points: 15
+    max_points: 15
+    kind: active
+    upgrades:
+    - Booming
+    - Fortify
+    - Potency
+  - name: Whirlwind
+    cluster: Fury
+    points: 15
+    max_points: 15
+    kind: active
+    upgrades:
+    - Tornado
+    - Cost Damage Bonus
+    - Channel Damage Bonus
+  class_mechanic:
+    technique: Two-Handed Polearm Expertise
+    weapon_assignments:
+      Whirlwind: Blunt
+      Leap: Blunt
+paragon:
+  boards:
+  - index: 1
+    board_id: Paragon_Barb_00
+    name: Start
+    rotation: 0
+    glyph_target_level: 46
+    allocated_indices:
+    - 10
+    - 31
+    - 32
+    - 53
+    - 72
+    - 74
+    - 93
+    - 95
+    - 113
+    - 114
+    - 116
+    - 117
+    - 135
+    - 136
+    - 137
+    - 138
+    - 156
+    - 157
+    - 159
+    - 177
+    - 180
+    - 197
+    - 198
+    - 201
+    - 218
+    - 219
+    - 222
+    - 238
+    - 239
+    - 240
+    - 242
+    - 243
+    - 244
+    - 260
+    - 264
+    - 283
+    - 284
+    - 285
+    glyph: Challenger
+    rare_nodes:
+    - Raw Power
+    - Iron Strength
+    - Tenacity
+    - Brawn
+    socket_index: 136
+    rare_indices:
+    - 93
+    - 95
+    - 239
+    - 243
+    gate_indices:
+    - 10
+  - index: 2
+    board_id: Paragon_Barb_07
+    name: Warbringer
+    rotation: 0
+    glyph_target_level: 46
+    allocated_indices:
+    - 10
+    - 31
+    - 52
+    - 73
+    - 94
+    - 95
+    - 96
+    - 116
+    - 117
+    - 131
+    - 132
+    - 133
+    - 134
+    - 135
+    - 137
+    - 138
+    - 150
+    - 151
+    - 152
+    - 153
+    - 156
+    - 157
+    - 158
+    - 171
+    - 178
+    - 182
+    - 184
+    - 192
+    - 199
+    - 203
+    - 204
+    - 205
+    - 210
+    - 211
+    - 212
+    - 213
+    - 219
+    - 220
+    - 226
+    - 227
+    - 228
+    - 229
+    - 230
+    - 234
+    - 235
+    - 239
+    - 240
+    - 246
+    - 247
+    - 256
+    - 257
+    - 258
+    - 260
+    - 266
+    - 267
+    - 277
+    - 278
+    - 287
+    - 295
+    - 296
+    - 298
+    - 301
+    - 307
+    - 308
+    - 315
+    - 316
+    - 317
+    - 318
+    - 319
+    - 320
+    - 322
+    - 328
+    - 329
+    - 338
+    - 339
+    - 341
+    - 342
+    - 343
+    - 344
+    - 348
+    - 349
+    - 350
+    - 361
+    - 362
+    - 365
+    - 366
+    - 367
+    - 368
+    - 369
+    - 383
+    - 384
+    - 388
+    - 403
+    - 404
+    - 409
+    - 430
+    glyph: Wrath
+    legendary_node: Warbringer
+    rare_nodes:
+    - Fire Resilience
+    - Hungering Fury
+    - Conditioned
+    - Core Reserve
+    - Raw Power
+    - Brute Force
+    socket_index: 320
+    legendary_index: 260
+    rare_indices:
+    - 138
+    - 153
+    - 182
+    - 307
+    - 317
+    - 383
+    gate_indices:
+    - 10
+    - 210
+    - 230
+    - 430
+  - index: 3
+    board_id: Paragon_Barb_10
+    name: Force of Nature
+    rotation: 270
+    glyph_target_level: 46
+    allocated_indices:
+    - 91
+    - 92
+    - 96
+    - 112
+    - 113
+    - 117
+    - 118
+    - 132
+    - 133
+    - 136
+    - 138
+    - 139
+    - 154
+    - 155
+    - 156
+    - 157
+    - 158
+    - 159
+    - 170
+    - 171
+    - 172
+    - 173
+    - 174
+    - 175
+    - 180
+    - 181
+    - 182
+    - 183
+    - 191
+    - 194
+    - 204
+    - 205
+    - 210
+    - 211
+    - 212
+    - 214
+    - 215
+    - 225
+    - 226
+    - 236
+    - 237
+    - 238
+    - 239
+    - 240
+    - 241
+    - 246
+    - 247
+    - 260
+    - 262
+    - 281
+    - 283
+    - 300
+    - 301
+    - 302
+    - 321
+    - 322
+    - 342
+    - 343
+    glyph: Marshal
+    legendary_node: Force of Nature
+    rare_nodes:
+    - Squall
+    - Raw Might
+    - Alloyed
+    - Denial
+    - Tenacity
+    socket_index: 136
+    legendary_index: 283
+    rare_indices:
+    - 112
+    - 118
+    - 214
+    - 226
+    - 322
+    - 328
+    gate_indices:
+    - 10
+    - 210
+    - 230
+    - 430
+  - index: 4
+    board_id: Paragon_Barb_03
+    name: Carnage
+    rotation: 0
+    glyph_target_level: 46
+    allocated_indices:
+    - 56
+    - 57
+    - 77
+    - 78
+    - 97
+    - 98
+    - 99
+    - 118
+    - 130
+    - 131
+    - 132
+    - 133
+    - 134
+    - 135
+    - 136
+    - 138
+    - 139
+    - 151
+    - 152
+    - 154
+    - 157
+    - 158
+    - 159
+    - 172
+    - 175
+    - 177
+    - 178
+    - 179
+    - 180
+    - 182
+    - 183
+    - 196
+    - 199
+    - 200
+    - 201
+    - 202
+    - 203
+    - 204
+    - 216
+    - 217
+    - 222
+    - 223
+    - 227
+    - 229
+    - 230
+    - 238
+    - 241
+    - 243
+    - 246
+    - 247
+    - 248
+    - 249
+    - 250
+    - 256
+    - 259
+    - 262
+    - 263
+    - 264
+    - 266
+    - 267
+    - 277
+    - 280
+    - 284
+    - 285
+    - 286
+    - 287
+    - 298
+    - 299
+    - 300
+    - 301
+    - 308
+    - 329
+    - 350
+    - 351
+    - 371
+    - 372
+    - 392
+    - 393
+    glyph: Twister
+    legendary_node: Carnage
+    rare_nodes:
+    - Tenacity
+    - Brash
+    - Fierce
+    - Berserker
+    - Recuperate
+    - Enraged
+    socket_index: 222
+    legendary_index: 216
+    rare_indices:
+    - 78
+    - 130
+    - 178
+    - 262
+    - 298
+    - 372
+    gate_indices:
+    - 10
+    - 210
+    - 230
+    - 430
+  - index: 5
+    board_id: Paragon_Barb_06
+    name: Flawless Technique
+    rotation: 180
+    glyph_target_level: 46
+    allocated_indices:
+    - 47
+    - 48
+    - 56
+    - 57
+    - 68
+    - 69
+    - 77
+    - 78
+    - 89
+    - 90
+    - 98
+    - 99
+    - 108
+    - 109
+    - 110
+    - 116
+    - 117
+    - 118
+    - 119
+    - 120
+    - 121
+    - 122
+    - 129
+    - 136
+    - 137
+    - 143
+    - 150
+    - 151
+    - 152
+    - 162
+    - 163
+    - 164
+    - 172
+    - 173
+    - 174
+    - 175
+    - 182
+    - 183
+    - 184
+    - 185
+    - 196
+    - 197
+    - 202
+    - 203
+    - 206
+    - 217
+    - 221
+    - 222
+    - 223
+    - 227
+    - 228
+    - 229
+    - 230
+    - 238
+    - 239
+    - 240
+    - 241
+    - 242
+    - 243
+    - 244
+    - 258
+    - 259
+    - 262
+    - 263
+    - 265
+    - 266
+    - 279
+    - 280
+    - 281
+    - 285
+    - 286
+    - 301
+    - 306
+    - 326
+    - 327
+    - 347
+    glyph: Exploit
+    legendary_node: Flawless Technique
+    rare_nodes:
+    - Defensive Stance
+    - Brash
+    - Nimble
+    - Slayer
+    - Heavy Blows
+    - Wild Force
+    socket_index: 262
+    legendary_index: 136
+    rare_indices:
+    - 68
+    - 78
+    - 152
+    - 162
+    - 259
+    - 265
+    gate_indices:
+    - 10
+    - 210
+    - 230
+    - 430
+  glyph_priority:
+  - Challenger
+  - Wrath
+  - Marshal
+  - Twister
+  - Exploit
+  notes: 'Tip: Hold Ctrl + Left Click in Diablo IV Paragon screen to auto-path directly
+    to any node.'
+mercenary:
+  primary: Raheir
+  primary_skills:
+  - Ground Slam
+  - Raheir's Aegis
+  - Bastion
+  - Inspiration
+  reinforcement: Aldkin
+  reinforcement_skill: Field of Languish
+talisman:
+  seal: Seal of the Diamond Mind
+  charms:
+  - Hellfire Torch
+  - Proven Ruin
+  - Bone Reaper
+  - Armageddon Armament
+  - Prism Slayer
+  - Stone of Jordan
+  charm_sets:
+  - Berserker's Crucible
+  - Sescheron's Fury

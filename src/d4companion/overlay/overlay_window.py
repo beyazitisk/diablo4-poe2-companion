@@ -7,6 +7,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
 
 from d4companion.builds import EvaluationResult, UpgradeComparison
+from d4companion.i18n import tr, upgrade_label, verdict_label
 from d4companion.live.win32_window import apply_clickthrough_overlay_flags
 
 _VERDICT_THEME: dict[str, tuple[str, str, str]] = {
@@ -45,7 +46,7 @@ class OverlayCard(QWidget):
     - Ultra-compact Town Triage floating pill
     """
 
-    def __init__(self, hotkey_label: str = "F2") -> None:
+    def __init__(self, hotkey_label: str = "F2", lang: str = "en") -> None:
         super().__init__(
             None,
             Qt.WindowType.FramelessWindowHint
@@ -55,6 +56,7 @@ class OverlayCard(QWidget):
             | Qt.WindowType.WindowDoesNotAcceptFocus,
         )
         self.hotkey_label = hotkey_label
+        self.lang = lang
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -152,6 +154,8 @@ class OverlayCard(QWidget):
     def render_evaluation_html(self, ev: EvaluationResult, elapsed_ms: float) -> str:
         _, badge_bg, badge_fg = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
         esc = html.escape
+        lang = self.lang
+        v_text = verdict_label(ev.verdict, lang)
 
         parts: list[str] = []
         # Header: Verdict badge + Item Name + scan time
@@ -159,7 +163,7 @@ class OverlayCard(QWidget):
             f"<table width='100%' cellspacing='0' cellpadding='0'><tr>"
             f"<td valign='middle'>"
             f"<span style='background-color:{badge_bg}; color:{badge_fg}; font-weight:700; "
-            f"font-size:12px;'>&nbsp;&nbsp;{esc(ev.verdict)}&nbsp;&nbsp;</span>"
+            f"font-size:12px;'>&nbsp;&nbsp;{esc(v_text)}&nbsp;&nbsp;</span>"
             f"&nbsp;&nbsp;<span style='color:#f5e6c8; font-weight:700; font-size:14px;'>{esc(ev.item_name)}</span>"
             f"</td>"
             f"<td align='right' valign='middle' style='color:#8f8579; font-size:11px;'>{elapsed_ms:.0f} ms</td>"
@@ -183,7 +187,7 @@ class OverlayCard(QWidget):
             parts.append(
                 f"<table width='100%' cellspacing='0' cellpadding='5' style='margin-top:6px;'><tr>"
                 f"<td style='background-color:{ubg}; color:{ufg}; font-size:11.5px;'>"
-                f"<b>{esc(uc.status)}</b> vs Equipped <i>{esc(uc.equipped_name)}</i>{when_txt}"
+                f"<b>{esc(upgrade_label(uc.status, lang))}</b> {esc(tr('vs_equipped', lang))} <i>{esc(uc.equipped_name)}</i>{when_txt}"
                 f"{('<br>' + deltas_txt) if deltas_txt else ''}"
                 f"</td></tr></table>"
             )
@@ -199,12 +203,12 @@ class OverlayCard(QWidget):
         if ev.unique_match:
             parts.append(
                 f"<div style='color:#e8c474; font-size:12px; margin-top:2px;'>"
-                f"&#9733; Target Unique: <b>{esc(ev.unique_match)}</b></div>"
+                f"&#9733; {esc(tr('unique', lang))}: <b>{esc(ev.unique_match)}</b></div>"
             )
         if ev.aspect_match:
             parts.append(
                 f"<div style='color:#f39c4b; font-size:12px; margin-top:2px;'>"
-                f"&#9733; Target Aspect: <b>{esc(ev.aspect_match)}</b></div>"
+                f"&#9733; {esc(tr('aspect', lang))}: <b>{esc(ev.aspect_match)}</b></div>"
             )
 
         # Affixes list
@@ -230,11 +234,16 @@ class OverlayCard(QWidget):
         if ev.crafting_plan:
             first = ev.crafting_plan[0]
             next_steps = " &rarr; ".join(esc(s.action.title()) for s in ev.crafting_plan[1:4])
-            next_line = f"<div style='color:#b9c7c4; font-size:10.5px; margin-top:2px;'>Then: {next_steps}</div>" if next_steps else ""
+            next_line = (
+                f"<div style='color:#b9c7c4; font-size:10.5px; margin-top:2px;'>"
+                f"{esc(tr('then_steps', lang))}: {next_steps}</div>"
+                if next_steps
+                else ""
+            )
             parts.append(
                 f"<table width='100%' cellspacing='0' cellpadding='6' style='margin-top:6px;'><tr>"
                 f"<td style='background-color:#262319; color:#fde3a7; font-size:11.5px;'>"
-                f"<b>Next Craft Step [{esc(first.action)}]:</b> {esc(first.detail)}"
+                f"<b>{esc(tr('next_craft_step', lang))} [{esc(first.action)}]:</b> {esc(first.detail)}"
                 f"{next_line}"
                 f"</td></tr></table>"
             )
@@ -250,32 +259,33 @@ class OverlayCard(QWidget):
             rec = ev.slot_recommendation
             slot_lbl = rec.slot.replace("_", " ").title()
             rec_rows: list[str] = [
-                f"<div style='color:#d9b878; font-weight:700; font-size:11.5px;'>Build Target for {esc(slot_lbl)}</div>"
+                f"<div style='color:#d9b878; font-weight:700; font-size:11.5px;'>"
+                f"{esc(tr('build_target_for', lang))} {esc(slot_lbl)}</div>"
             ]
             if rec.top_affixes:
                 rec_rows.append(
-                    f"<div style='color:#d4ccc0; font-size:11px;'>Affixes: {esc(', '.join(rec.top_affixes))}</div>"
+                    f"<div style='color:#d4ccc0; font-size:11px;'>{esc(tr('affixes', lang))}: {esc(', '.join(rec.top_affixes))}</div>"
                 )
             if rec.target_uniques:
                 u0 = rec.target_uniques[0]
                 rec_rows.append(
-                    f"<div style='color:#e8c474; font-size:11px;'>Unique: <b>{esc(u0['name'])}</b>"
-                    f"<br><span style='color:#a99d8d;'>&nbsp;&nbsp;Drops: {esc(u0['source'])}</span></div>"
+                    f"<div style='color:#e8c474; font-size:11px;'>{esc(tr('unique', lang))}: <b>{esc(u0['name'])}</b>"
+                    f"<br><span style='color:#a99d8d;'>&nbsp;&nbsp;{esc(tr('drops', lang))}: {esc(u0['source'])}</span></div>"
                 )
             elif rec.target_aspects:
                 a0 = rec.target_aspects[0]
                 rec_rows.append(
-                    f"<div style='color:#f0a868; font-size:11px;'>Aspect: <b>{esc(a0['name'])}</b>"
-                    f"<br><span style='color:#a99d8d;'>&nbsp;&nbsp;Source: {esc(a0['source'])}</span></div>"
+                    f"<div style='color:#f0a868; font-size:11px;'>{esc(tr('aspect', lang))}: <b>{esc(a0['name'])}</b>"
+                    f"<br><span style='color:#a99d8d;'>&nbsp;&nbsp;{esc(tr('source', lang))}: {esc(a0['source'])}</span></div>"
                 )
             if rec.recommended_tempers:
                 rec_rows.append(
-                    f"<div style='color:#b5c7d3; font-size:11px;'>Tempers: {esc(', '.join(rec.recommended_tempers))}</div>"
+                    f"<div style='color:#b5c7d3; font-size:11px;'>{esc(tr('tempers', lang))}: {esc(', '.join(rec.recommended_tempers))}</div>"
                 )
             if rec.recommended_gems:
-                gem_lbl = "Gems (Base Game)" if rec.dlc_note else "Gems / Runes"
+                gem_lbl = tr("gems_base", lang) if rec.dlc_note and "Runeword:" not in rec.dlc_note else tr("gems_runes", lang)
                 rec_rows.append(
-                    f"<div style='color:#b8b0a4; font-size:10.5px;'>{gem_lbl}: {esc(', '.join(rec.recommended_gems))}</div>"
+                    f"<div style='color:#b8b0a4; font-size:10.5px;'>{esc(gem_lbl)}: {esc(', '.join(rec.recommended_gems))}</div>"
                 )
             if rec.dlc_note:
                 rec_rows.append(
@@ -293,7 +303,7 @@ class OverlayCard(QWidget):
 
         parts.append(
             f"<div style='color:#6b6259; font-size:10px; margin-top:6px; text-align:right;'>"
-            f"[{esc(self.hotkey_label)}] Scan &bull; Click-through overlay</div>"
+            f"[{esc(self.hotkey_label)}] {esc(tr('overlay_footer', lang))}</div>"
         )
         return "".join(parts)
 

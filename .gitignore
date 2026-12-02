@@ -22,6 +22,8 @@ test-results/
 debug-captures/
 benchmark/
 character_gear.json
+character_progress.json
+user_settings.json
 .cache/
 *.debug.png
 

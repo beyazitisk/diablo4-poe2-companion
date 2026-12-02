@@ -6,26 +6,31 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from d4companion.builds import BuildProfile, audit_character, load_build_profile
+from d4companion.data import DlcConfig
 from d4companion.live import (
     HoverIdleWatcher,
     Win32HotkeyListener,
     capture_screen,
     compute_crop_fingerprint,
+    fetch_world_event_status,
     is_diablo_foreground,
     play_triage_chime,
 )
 from d4companion.overlay.audit_dialog import AuditDialog
+from d4companion.overlay.beginner_hub import BeginnerHubDialog
 from d4companion.overlay.build_manager import BuildManagerDialog
 from d4companion.overlay.import_dialog import ImportBuildDialog
 from d4companion.overlay.overlay_window import OverlayCard
+from d4companion.overlay.paragon_helper import ParagonHelperWindow
+from d4companion.overlay.skill_tree_helper import SkillTreeHelperWindow
 from d4companion.paths import get_builds_dir, get_runtime_root
 from d4companion.pipeline import ScanResult, TooltipScanner
-from d4companion.state import GearLedger
+from d4companion.state import GearLedger, ProgressStore, TownChecklist, UserSettings
 
 _DEFAULT_BUILDS_DIR = get_builds_dir()
 _DEFAULT_DEBUG_DIR = get_runtime_root() / "debug-captures"
@@ -66,13 +71,15 @@ def discover_builds(builds_dir: Path) -> list[tuple[Path, BuildProfile]]:
 
 class _ScanSignals(QObject):
     hotkey_pressed = Signal()
+    skill_hotkey_pressed = Signal()
+    paragon_hotkey_pressed = Signal()
     triage_triggered = Signal()
     scan_completed = Signal(object, object, object, bool)  # (ScanResult, anchor_rect, monitor_origin, is_triage)
     notice_ready = Signal(str, str)
 
 
 class CompanionController:
-    """Coordinates hotkeys, background scanner, GearLedger, Build Stages, Compare View, Triage, Audit & Tray."""
+    """Coordinates hotkeys (F2/F4/F5), scanner, GearLedger, Skill/Paragon helpers, DLC config, TR/EN & Tray."""
 
     def __init__(
         self,
@@ -82,23 +89,42 @@ class CompanionController:
         initial_stage: str | None = None,
         engine: str = "winrt",
         hotkey: str = "F2",
+        skill_hotkey: str = "F4",
+        paragon_hotkey: str = "F5",
         diablo_only: bool = True,
         hide_ms: int = 6500,
         debug_captures: bool = False,
         triage_sound: bool = True,
         owns_dlc: bool = False,
+        dlc_config: DlcConfig | None = None,
+        lang: str | None = None,
         ledger_path: Path | None = None,
     ) -> None:
         self.app = app
         self.builds_dir = builds_dir
         self.engine_name = engine
         self.hotkey_spec = hotkey
+        self.skill_hotkey_spec = skill_hotkey
+        self.paragon_hotkey_spec = paragon_hotkey
         self.diablo_only = diablo_only
         self.hide_ms = hide_ms
         self.debug_captures = debug_captures
         self.triage_enabled = False
         self.triage_sound = triage_sound
-        self.owns_dlc = owns_dlc
+
+        self.settings = UserSettings.load()
+        if dlc_config is not None:
+            self.settings.vessel_of_hatred = dlc_config.vessel_of_hatred
+            self.settings.lord_of_hatred = dlc_config.lord_of_hatred
+        elif owns_dlc:
+            self.settings.vessel_of_hatred = True
+            self.settings.lord_of_hatred = True
+        if lang in ("en", "tr"):
+            self.settings.language = lang
+
+        self.dlc_config = self.settings.dlc_config
+        self.owns_dlc = self.dlc_config.any_dlc
+        self.lang = self.settings.language
 
         self._scan_lock = threading.Lock()
         self._scanner_lock = threading.Lock()
@@ -106,6 +132,8 @@ class CompanionController:
         self._last_triage_fp: str | None = None
 
         self.ledger = GearLedger(ledger_path) if ledger_path is not None else GearLedger()
+        self.progress = ProgressStore()
+        self.town_checklist = TownChecklist()
         self.builds = discover_builds(builds_dir)
         self._base_build: BuildProfile | None = None
         self.active_stage: str | None = initial_stage
@@ -118,9 +146,15 @@ class CompanionController:
         self._resolve_active_build()
 
         self.signals = _ScanSignals()
-        self.overlay = OverlayCard(hotkey_label=hotkey)
+        self.overlay = OverlayCard(hotkey_label=hotkey, lang=self.lang)
+        self.skill_helper = SkillTreeHelperWindow(
+            progress=self.progress, dlc_config=self.dlc_config, lang=self.lang
+        )
+        self.paragon_helper = ParagonHelperWindow(progress=self.progress, lang=self.lang)
 
         self.signals.hotkey_pressed.connect(lambda: self.trigger_scan(is_triage=False))
+        self.signals.skill_hotkey_pressed.connect(self.toggle_skill_helper)
+        self.signals.paragon_hotkey_pressed.connect(self.toggle_paragon_helper)
         self.signals.triage_triggered.connect(lambda: self.trigger_scan(is_triage=True))
         self.signals.scan_completed.connect(self._on_scan_completed)
         self.signals.notice_ready.connect(self._on_notice)
@@ -129,12 +163,27 @@ class CompanionController:
         self.hotkey_listener = Win32HotkeyListener(
             hotkey_spec=hotkey,
             on_trigger=self.signals.hotkey_pressed.emit,
+            hotkey_id=1,
+        )
+        self.skill_hotkey_listener = Win32HotkeyListener(
+            hotkey_spec=skill_hotkey,
+            on_trigger=self.signals.skill_hotkey_pressed.emit,
+            hotkey_id=2,
+        )
+        self.paragon_hotkey_listener = Win32HotkeyListener(
+            hotkey_spec=paragon_hotkey,
+            on_trigger=self.signals.paragon_hotkey_pressed.emit,
+            hotkey_id=3,
         )
         self.hover_watcher = HoverIdleWatcher(
             on_idle_hover=self.signals.triage_triggered.emit,
             idle_ms=420,
             diablo_only=diablo_only,
         )
+        self._event_timer = QTimer()
+        self._event_timer.timeout.connect(self._refresh_event_tooltip)
+        self._event_timer.start(60_000)
+        self._refresh_event_tooltip()
 
     def _resolve_active_build(self) -> None:
         if self._base_build is None:
@@ -158,9 +207,25 @@ class CompanionController:
         tray.setToolTip("Diablo IV Build Companion")
         menu = QMenu()
 
-        act_scan = QAction(f"Scan Now ({self.hotkey_spec})", menu)
+        act_scan = QAction(f"Scan Item Now ({self.hotkey_spec})", menu)
         act_scan.triggered.connect(lambda: self.trigger_scan(ignore_fg_gate=True, is_triage=False))
         menu.addAction(act_scan)
+
+        act_skill = QAction(f"Skill Tree Helper ({self.skill_hotkey_spec})...", menu)
+        act_skill.triggered.connect(self.toggle_skill_helper)
+        menu.addAction(act_skill)
+
+        act_paragon = QAction(f"Paragon & Glyph Helper ({self.paragon_hotkey_spec})...", menu)
+        act_paragon.triggered.connect(self.toggle_paragon_helper)
+        menu.addAction(act_paragon)
+
+        act_hub = QAction("Beginner Hub / No-DLC Guide / Glossary...", menu)
+        act_hub.triggered.connect(lambda: self._open_beginner_hub(initial_tab=1))
+        menu.addAction(act_hub)
+
+        act_town = QAction("Town Return Checklist (By NPC)...", menu)
+        act_town.triggered.connect(lambda: self._open_beginner_hub(initial_tab=5))
+        menu.addAction(act_town)
 
         act_audit = QAction("Audit My Build (Farm & Obols)...", menu)
         act_audit.triggered.connect(self._open_audit_dialog)
@@ -169,6 +234,10 @@ class CompanionController:
         act_mgr = QAction("Build Manager & Website Importer...", menu)
         act_mgr.triggered.connect(self._open_build_manager)
         menu.addAction(act_mgr)
+
+        act_events = QAction("World Events (Helltide / Boss / Legion)", menu)
+        act_events.triggered.connect(self._show_world_events_notice)
+        menu.addAction(act_events)
 
         act_hide = QAction("Hide Overlay", menu)
         act_hide.triggered.connect(self.overlay.hide)
@@ -182,6 +251,34 @@ class CompanionController:
         # Progression Stage submenu
         self._stage_menu = menu.addMenu("Build Stage")
         self._rebuild_stage_menu()
+
+        # Granular DLC Ownership submenu
+        dlc_menu = menu.addMenu("DLC Ownership (Base Game / Expansions)")
+        self._act_voh = QAction("Vessel of Hatred (Runewords / Mercs / Undercity)", dlc_menu, checkable=True)
+        self._act_voh.setChecked(self.dlc_config.vessel_of_hatred)
+        self._act_voh.toggled.connect(self._toggle_voh)
+        dlc_menu.addAction(self._act_voh)
+
+        self._act_loh = QAction("Lord of Hatred (Talisman / Charms / Horadric Cube)", dlc_menu, checkable=True)
+        self._act_loh.setChecked(self.dlc_config.lord_of_hatred)
+        self._act_loh.toggled.connect(self._toggle_loh)
+        dlc_menu.addAction(self._act_loh)
+
+        dlc_menu.addSeparator()
+        act_nodlc_guide = QAction("Open No-DLC Alternatives Guide...", dlc_menu)
+        act_nodlc_guide.triggered.connect(lambda: self._open_beginner_hub(initial_tab=1))
+        dlc_menu.addAction(act_nodlc_guide)
+
+        # Coach Language submenu (OCR stays English!)
+        lang_menu = menu.addMenu("Coach Language (TR / EN)")
+        lang_group = QActionGroup(lang_menu)
+        lang_group.setExclusive(True)
+        for code, lbl in (("en", "English"), ("tr", "Türkçe (OCR stays English)")):
+            act_l = QAction(lbl, lang_menu, checkable=True)
+            act_l.setChecked(self.lang == code)
+            act_l.triggered.connect(lambda checked, c=code: self._set_language(c))
+            lang_group.addAction(act_l)
+            lang_menu.addAction(act_l)
 
         # OCR engine submenu
         eng_menu = menu.addMenu("OCR Engine")
@@ -209,11 +306,6 @@ class CompanionController:
         act_chime.setChecked(self.triage_sound)
         act_chime.toggled.connect(lambda checked: setattr(self, "triage_sound", checked))
         menu.addAction(act_chime)
-
-        act_dlc = QAction("I Own Expansion DLCs (Runewords / Talisman)", menu, checkable=True)
-        act_dlc.setChecked(self.owns_dlc)
-        act_dlc.toggled.connect(self._toggle_owns_dlc)
-        menu.addAction(act_dlc)
 
         menu.addSeparator()
 
@@ -287,6 +379,7 @@ class CompanionController:
         self.active_stage = None
         self._resolve_active_build()
         self._rebuild_stage_menu()
+        self._refresh_helpers()
         self.overlay.show_notice(
             "Active Build Switched", f"{profile.name} ({profile.class_name})", duration_ms=2200
         )
@@ -305,24 +398,98 @@ class CompanionController:
         self.engine_name = engine
         self.overlay.show_notice("OCR Engine Switched", f"Now using: {engine}", duration_ms=1800)
 
+    def _refresh_helpers(self) -> None:
+        if self.skill_helper.isVisible():
+            self.skill_helper.set_context(self.active_build, self.dlc_config, self.lang)
+        if self.paragon_helper.isVisible():
+            self.paragon_helper.set_context(self.active_build, self.lang)
+
+    def toggle_skill_helper(self) -> None:
+        if self.skill_helper.isVisible():
+            self.skill_helper.hide()
+        else:
+            self.skill_helper.set_context(self.active_build, self.dlc_config, self.lang)
+            self.skill_helper.show()
+            self.skill_helper.raise_()
+
+    def toggle_paragon_helper(self) -> None:
+        if self.paragon_helper.isVisible():
+            self.paragon_helper.hide()
+        else:
+            self.paragon_helper.set_context(self.active_build, self.lang)
+            self.paragon_helper.show()
+            self.paragon_helper.raise_()
+
+    def _open_beginner_hub(self, initial_tab: int = 0) -> None:
+        dlg = BeginnerHubDialog(
+            build=self.active_build,
+            dlc_config=self.dlc_config,
+            progress=self.progress,
+            ledger=self.ledger,
+            town_checklist=self.town_checklist,
+            lang=self.lang,
+            torment_tier=self.settings.torment_tier,
+            initial_tab=initial_tab,
+        )
+        dlg.exec()
+
+    def _refresh_event_tooltip(self) -> None:
+        try:
+            st = fetch_world_event_status(allow_network=False)
+            self.tray.setToolTip(f"Diablo IV Build Companion\n{st.format_short(lang=self.lang)}")
+        except Exception:
+            pass
+
+    def _show_world_events_notice(self) -> None:
+        def _worker() -> None:
+            st = fetch_world_event_status(allow_network=True, timeout_s=2.5)
+            title = "Diablo IV Dünya Etkinlikleri" if self.lang == "tr" else "Diablo IV World Events"
+            self.signals.notice_ready.emit(title, st.format_short(lang=self.lang))
+
+        threading.Thread(target=_worker, name="world-events-fetch", daemon=True).start()
+
+    def _toggle_voh(self, enabled: bool) -> None:
+        self.settings.vessel_of_hatred = enabled
+        self.settings.save()
+        self.dlc_config = self.settings.dlc_config
+        self.owns_dlc = self.dlc_config.any_dlc
+        self._refresh_helpers()
+        self.overlay.show_notice(
+            "DLC Ayarı Güncellendi" if self.lang == "tr" else "DLC Setting Updated",
+            self.dlc_config.label(self.lang),
+            duration_ms=2600,
+        )
+
+    def _toggle_loh(self, enabled: bool) -> None:
+        self.settings.lord_of_hatred = enabled
+        self.settings.save()
+        self.dlc_config = self.settings.dlc_config
+        self.owns_dlc = self.dlc_config.any_dlc
+        self._refresh_helpers()
+        self.overlay.show_notice(
+            "DLC Ayarı Güncellendi" if self.lang == "tr" else "DLC Setting Updated",
+            self.dlc_config.label(self.lang),
+            duration_ms=2600,
+        )
+
+    def _set_language(self, code: str) -> None:
+        self.lang = code
+        self.overlay.lang = code
+        self.settings.language = code
+        self.settings.save()
+        self._refresh_helpers()
+        self._refresh_event_tooltip()
+        self.overlay.show_notice(
+            "Koç Dili: Türkçe" if code == "tr" else "Coach Language: English",
+            "Overlay rehberliği artık Türkçe (oyun OCR İngilizce kalır)."
+            if code == "tr"
+            else "Overlay coaching switched to English.",
+            duration_ms=2400,
+        )
+
     def _toggle_diablo_only(self, checked: bool) -> None:
         self.diablo_only = checked
         self.hover_watcher.diablo_only = checked
-
-    def _toggle_owns_dlc(self, enabled: bool) -> None:
-        self.owns_dlc = enabled
-        if enabled:
-            self.overlay.show_notice(
-                "Expansion DLC Mode ON",
-                "Keeping full Vessel of Hatred / expansion Runeword recommendations.",
-                duration_ms=2600,
-            )
-        else:
-            self.overlay.show_notice(
-                "Base-Game Mode (No DLC)",
-                "DLC Runewords will automatically display Base-Game Gem replacements.",
-                duration_ms=2600,
-            )
 
     def _toggle_triage_mode(self, enabled: bool) -> None:
         self.triage_enabled = enabled
@@ -351,7 +518,7 @@ class CompanionController:
         if self.active_build is None:
             self.overlay.show_notice("No Active Build", "Load or import a build profile first.", duration_ms=2400)
             return
-        report = audit_character(self.active_build, self.ledger, owns_dlc=self.owns_dlc)
+        report = audit_character(self.active_build, self.ledger, dlc_config=self.dlc_config, lang=self.lang)
         dlg = AuditDialog(report, on_reset_ledger=self._reset_equipped_gear)
         dlg.exec()
 
@@ -371,6 +538,7 @@ class CompanionController:
         self._resolve_active_build()
         self._rebuild_build_menu()
         self._rebuild_stage_menu()
+        self._refresh_helpers()
         self.overlay.show_notice(
             "Active Build Updated",
             f"{prof.name} ({prof.class_name}, {len(prof.slots)} slots)",
@@ -386,6 +554,7 @@ class CompanionController:
             self._resolve_active_build()
             self._rebuild_build_menu()
             self._rebuild_stage_menu()
+            self._refresh_helpers()
             warn_txt = f" ({len(dlg.result_import.warnings)} warning(s))" if dlg.result_import.warnings else ""
             self.overlay.show_notice(
                 "Build Imported & Activated",
@@ -396,14 +565,22 @@ class CompanionController:
     def start(self) -> None:
         threading.Thread(target=self._get_scanner, name="ocr-warmup", daemon=True).start()
         ok = self.hotkey_listener.start()
+        self.skill_hotkey_listener.start()
+        self.paragon_hotkey_listener.start()
         if ok:
             build_label = self.active_build.name if self.active_build else "No build loaded"
             stage_txt = f" [{self.active_build.stage_label}]" if (self.active_build and self.active_build.stage_label) else ""
-            self.overlay.show_notice(
-                "Diablo IV Build Companion Ready",
-                f"Hover an item and press [{self.hotkey_spec}]. Active build: {build_label}{stage_txt}",
-                duration_ms=3000,
-            )
+            if self.lang == "tr":
+                msg = (
+                    f"[{self.hotkey_spec}] Tara • [{self.skill_hotkey_spec}] Skill Tree • "
+                    f"[{self.paragon_hotkey_spec}] Paragon • {build_label}{stage_txt} ({self.dlc_config.label('tr')})"
+                )
+            else:
+                msg = (
+                    f"[{self.hotkey_spec}] Scan • [{self.skill_hotkey_spec}] Skills • "
+                    f"[{self.paragon_hotkey_spec}] Paragon • {build_label}{stage_txt} ({self.dlc_config.label('en')})"
+                )
+            self.overlay.show_notice("Diablo IV Build Companion Ready", msg, duration_ms=3400)
         else:
             self.overlay.show_notice(
                 "Hotkey Registration Failed",
@@ -450,7 +627,8 @@ class CompanionController:
                 max_tooltips=2,
                 build=self.active_build,
                 ledger=self.ledger,
-                owns_dlc=self.owns_dlc,
+                dlc_config=self.dlc_config,
+                lang=self.lang,
             )
             res.total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -509,6 +687,7 @@ class CompanionController:
 
         if res.primary_evaluation is not None:
             ev = res.primary_evaluation
+            self.town_checklist.record_evaluation(ev)
             if is_triage:
                 if self.triage_sound:
                     play_triage_chime(ev.verdict)
@@ -539,8 +718,13 @@ class CompanionController:
         self.overlay.show_notice(title, detail, duration_ms=3000)
 
     def shutdown(self) -> None:
+        self._event_timer.stop()
         self.hover_watcher.stop()
         self.hotkey_listener.stop()
+        self.skill_hotkey_listener.stop()
+        self.paragon_hotkey_listener.stop()
+        self.skill_helper.hide()
+        self.paragon_helper.hide()
         self.overlay.hide()
         self.tray.hide()
         self.app.quit()
@@ -556,17 +740,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--builds-dir", type=Path, default=_DEFAULT_BUILDS_DIR, help="Directory of build profiles.")
     parser.add_argument("--engine", choices=("winrt", "rapidocr"), default="winrt", help="OCR backend (default: winrt).")
     parser.add_argument("--hotkey", default="F2", help="Global scan hotkey (default: F2, e.g. Alt+Q).")
+    parser.add_argument("--skill-hotkey", default="F4", help="Global Skill Tree Helper toggle hotkey (default: F4).")
+    parser.add_argument("--paragon-hotkey", default="F5", help="Global Paragon Helper toggle hotkey (default: F5).")
     parser.add_argument("--any-window", action="store_true", help="Allow scanning even when Diablo IV is not focused.")
     parser.add_argument("--hide-ms", type=int, default=6500, help="Overlay auto-hide timeout in ms (default: 6500).")
     parser.add_argument("--debug-captures", action="store_true", help="Save captured screenshots to debug-captures/.")
+    parser.add_argument("--voh", action="store_true", help="Enable Vessel of Hatred DLC features.")
+    parser.add_argument("--loh", action="store_true", help="Enable Lord of Hatred DLC features.")
     parser.add_argument(
         "--owns-dlc",
         action="store_true",
-        help="Enable expansion DLC recommendations (Vessel of Hatred Runewords, etc.).",
+        help="Enable all expansion DLC recommendations (Vessel of Hatred + Lord of Hatred).",
     )
+    parser.add_argument("--lang", choices=("en", "tr"), default=None, help="Coach UI language (en or tr).")
     parser.add_argument("--preview", type=Path, default=None, help="Preview the overlay using a screenshot file.")
     parser.add_argument("--snapshot", type=Path, default=None, help="Render --preview overlay card to a PNG image and exit.")
     args = parser.parse_args(argv)
+
+    cli_dlc: DlcConfig | None = None
+    if args.owns_dlc:
+        cli_dlc = DlcConfig(vessel_of_hatred=True, lord_of_hatred=True)
+    elif args.voh or args.loh:
+        cli_dlc = DlcConfig(vessel_of_hatred=args.voh, lord_of_hatred=args.loh)
 
     app = QApplication.instance() or QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
@@ -577,12 +772,18 @@ def main(argv: list[str] | None = None) -> int:
         else:
             found = discover_builds(args.builds_dir)
             build = found[0][1].with_stage(args.stage) if (found and args.stage) else (found[0][1] if found else None)
-        scanner = TooltipScanner(engine=args.engine, build=build, owns_dlc=args.owns_dlc)
+        eff_lang = args.lang or "en"
+        scanner = TooltipScanner(
+            engine=args.engine,
+            build=build,
+            dlc_config=cli_dlc or DlcConfig(),
+            lang=eff_lang,
+        )
         res = scanner.scan_file(args.preview, mode="auto")
         if not res.found or not res.evaluations:
             print(f"ERROR: {res.error or 'Could not preview image.'}", file=sys.stderr)
             return 1
-        card = OverlayCard(hotkey_label=args.hotkey)
+        card = OverlayCard(hotkey_label=args.hotkey, lang=eff_lang)
         if res.is_compare_view and len(res.evaluations) == 2:
             left_tag = "EQUIPPED" if res.items[0].is_equipped else "NEW ITEM"
             right_tag = "EQUIPPED" if res.items[1].is_equipped else "NEW ITEM"
@@ -619,10 +820,13 @@ def main(argv: list[str] | None = None) -> int:
         initial_stage=args.stage,
         engine=args.engine,
         hotkey=args.hotkey,
+        skill_hotkey=args.skill_hotkey,
+        paragon_hotkey=args.paragon_hotkey,
         diablo_only=not args.any_window,
         hide_ms=args.hide_ms,
         debug_captures=args.debug_captures,
-        owns_dlc=args.owns_dlc,
+        dlc_config=cli_dlc,
+        lang=args.lang,
     )
     controller.start()
     return app.exec()

@@ -95,12 +95,12 @@ def _phrases_from_desc(desc: str, aspect_name: str) -> list[str]:
 
 
 def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) -> dict[str, Any]:
-    """Download & distill Maxroll's public data.min.json + data.enus.json into a compact local cache."""
+    """Download & distill Maxroll's public data.min.json + data.enus.json into a compact local cache (v3)."""
     cp = _cache_path()
     if not force_refresh and cp.exists():
         try:
             cached = json.loads(cp.read_text(encoding="utf-8"))
-            if isinstance(cached, dict) and cached.get("version") == 2 and cached.get("nids"):
+            if isinstance(cached, dict) and cached.get("version") == 3 and cached.get("nids"):
                 return cached
         except Exception:
             pass
@@ -123,14 +123,134 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
     en_affixes = data_en.get("affixes") or {}
     en_items = data_en.get("items") or {}
     en_skills = data_en.get("skills") or {}
-    # Map numeric skill ID -> English skill name (resolves '+N to {value1}' skill-rank affixes!)
+    skill_cats_en = data_en.get("skillCategories") or {}
+
+    # Map numeric skill ID -> English skill name AND skill_key -> compact metadata
     skill_id_to_name: dict[int, str] = {}
+    skills_lookup: dict[str, dict[str, Any]] = {}
     for sk_key, sk_obj in (data_min.get("skills") or {}).items():
-        if isinstance(sk_obj, dict) and "id" in sk_obj:
-            en_sk = en_skills.get(sk_key) or {}
-            sname = str(en_sk.get("name") or "").strip()
-            if sname:
-                skill_id_to_name[int(sk_obj["id"])] = sname
+        if not isinstance(sk_obj, dict):
+            continue
+        en_sk = en_skills.get(sk_key) or {}
+        sname = str(en_sk.get("name") or "").strip()
+        if "id" in sk_obj and sname:
+            skill_id_to_name[int(sk_obj["id"])] = sname
+        # Map mod IDs -> English mod names (for Enhanced/Furious/Violent skill upgrades)
+        mod_map: dict[str, str] = {}
+        min_mods = sk_obj.get("mods") or []
+        en_mods = en_sk.get("mods") or {}
+        for idx, mobj in enumerate(min_mods):
+            if not isinstance(mobj, dict) or "id" not in mobj:
+                continue
+            mid = str(mobj["id"])
+            mname = ""
+            if isinstance(en_mods, dict):
+                em = en_mods.get(mid) or en_mods.get(str(idx)) or {}
+                if isinstance(em, dict):
+                    mname = str(em.get("name") or "").strip()
+            elif isinstance(en_mods, list) and idx < len(en_mods) and isinstance(en_mods[idx], dict):
+                mname = str(en_mods[idx].get("name") or "").strip()
+            if mname:
+                mod_map[mid] = mname
+
+        cls_id = str(sk_obj.get("class", ""))
+        cat_idx = sk_obj.get("category")
+        cat_list = skill_cats_en.get(cls_id) or []
+        cluster_name = (
+            str(cat_list[cat_idx])
+            if isinstance(cat_idx, int) and 0 <= cat_idx < len(cat_list)
+            else ("Key Passive" if sk_obj.get("type") == 2 else "Passive")
+        )
+        if sname:
+            skills_lookup[sk_key] = {
+                "name": sname,
+                "cluster": cluster_name,
+                "type": sk_obj.get("type", 0),
+                "mods": mod_map,
+            }
+
+    # Distill skill tree node_id -> reward info per tree (class trees + mercenary trees)
+    raw_rewards = data_min.get("skillTreeRewards") or {}
+    skill_trees_lookup: dict[str, dict[str, dict[str, Any]]] = {}
+    for tree_name, tree_obj in (data_min.get("skillTrees") or {}).items():
+        if not isinstance(tree_obj, dict):
+            continue
+        node_map: dict[str, dict[str, Any]] = {}
+        for node in tree_obj.get("nodes") or []:
+            if not isinstance(node, dict) or "id" not in node or not node.get("rewardId"):
+                continue
+            rid = str(node["rewardId"])
+            rew = raw_rewards.get(rid)
+            if not isinstance(rew, dict):
+                continue
+            power = str(rew.get("power") or "")
+            entry: dict[str, Any] = {
+                "reward": rid,
+                "type": rew.get("type", 0),
+                "power": power,
+                "max_ranks": rew.get("ranks", 1),
+            }
+            if rew.get("mod") is not None:
+                entry["mod"] = str(rew["mod"])
+            node_map[str(node["id"])] = entry
+        if node_map:
+            skill_trees_lookup[str(tree_name)] = node_map
+
+    # Distill Paragon Boards (name + special indices: socket, legendary, rares, gates) & Glyphs
+    en_pboards = data_en.get("paragonBoards") or {}
+    en_pnodes = data_en.get("paragonNodes") or {}
+    min_pnodes = data_min.get("paragonNodes") or {}
+    paragon_boards_lookup: dict[str, dict[str, Any]] = {}
+    for bid, bobj in (data_min.get("paragonBoards") or {}).items():
+        if not isinstance(bobj, dict):
+            continue
+        bname = str((en_pboards.get(bid) or {}).get("name") or bid).strip()
+        socket_idx: int | None = None
+        leg_idx: int | None = None
+        leg_name: str | None = None
+        rares: dict[str, str] = {}
+        gates: list[int] = []
+        for idx, nkey in enumerate(bobj.get("nodes") or []):
+            if not nkey:
+                continue
+            if "Socket" in nkey:
+                socket_idx = idx
+            elif "Gate" in nkey:
+                gates.append(idx)
+            else:
+                nmeta = min_pnodes.get(nkey) or {}
+                rarity = nmeta.get("rarity", 0)
+                nname = str((en_pnodes.get(nkey) or {}).get("name") or "").strip()
+                if rarity == 4 or "Legendary" in nkey:
+                    leg_idx = idx
+                    leg_name = nname or nkey
+                elif rarity == 3 or "Rare" in nkey:
+                    rares[str(idx)] = nname or nkey
+        paragon_boards_lookup[bid] = {
+            "name": bname,
+            "socket": socket_idx,
+            "legendary_idx": leg_idx,
+            "legendary_name": leg_name,
+            "rares": rares,
+            "gates": gates,
+        }
+
+    paragon_glyphs_lookup: dict[str, str] = {}
+    for gid, gobj in (data_en.get("paragonGlyphs") or {}).items():
+        if isinstance(gobj, dict) and gobj.get("name"):
+            paragon_glyphs_lookup[str(gid)] = str(gobj["name"]).strip()
+
+    # Distill Mercenaries (class key -> {name, tree})
+    en_mercs = data_en.get("mercenaries") or {}
+    mercenaries_lookup: dict[str, dict[str, str]] = {}
+    for mkey, mobj in (data_min.get("mercenaries") or {}).items():
+        if not isinstance(mobj, dict):
+            continue
+        mname = str((en_mercs.get(mkey) or {}).get("name") or mkey).strip()
+        mercenaries_lookup[str(mkey)] = {
+            "name": mname,
+            "tree": str(mobj.get("tree") or ""),
+        }
 
     nids: dict[str, dict[str, Any]] = {}
     for aff_key, aff_obj in (data_min.get("affixes") or {}).items():
@@ -188,20 +308,35 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
         mtype = item_obj.get("magicType", 0)
         is_unique = mtype in (2, 3) or "unique" in item_key.lower() or "mythic" in item_key.lower()
         is_socket = item_key.startswith(("Gem_", "Rune_"))
-        if is_unique or is_socket:
+        is_talisman = "talisman" in item_key.lower() or "charm" in item_key.lower() or "seal" in item_key.lower()
+        if is_unique or is_socket or is_talisman:
             items_lookup[item_key] = {
                 "name": name or item_key,
                 "is_unique": is_unique,
                 "is_socket": is_socket,
+                "is_talisman": is_talisman,
                 "type": str(item_obj.get("type") or ""),
                 "families": list(item_obj.get("families") or []),
+                "set": str(item_obj.get("set") or ""),
             }
 
+    item_sets_en = {
+        str(k): str(v.get("name") or k).strip()
+        for k, v in (data_en.get("itemSets") or {}).items()
+        if isinstance(v, dict)
+    }
+
     distilled = {
-        "version": 2,
+        "version": 3,
         "classes": classes,
         "nids": nids,
         "items": items_lookup,
+        "item_sets": item_sets_en,
+        "skills": skills_lookup,
+        "skill_trees": skill_trees_lookup,
+        "paragon_boards": paragon_boards_lookup,
+        "paragon_glyphs": paragon_glyphs_lookup,
+        "mercenaries": mercenaries_lookup,
     }
     try:
         cp.parent.mkdir(parents=True, exist_ok=True)
@@ -305,6 +440,274 @@ def _boss_hint_from_families(families: list[str]) -> str | None:
         if f in fam_map:
             return fam_map[f]
     return None
+
+
+def _clean_technique_label(raw: str) -> str:
+    s = re.sub(r"^[A-Za-z]+_WeaponExpertise_", "", raw)
+    s = re.sub(r"2H", "Two-Handed ", s)
+    s = re.sub(r"1H", "One-Handed ", s)
+    s = re.sub(r"([a-z])([A-Z])", r"\1 \2", s)
+    return s.replace("_", " ").strip() + " Expertise" if "expertise" not in s.lower() else s.replace("_", " ").strip()
+
+
+def _extract_maxroll_skills(
+    chosen: dict[str, Any],
+    class_name: str,
+    lu: dict[str, Any],
+) -> dict[str, Any] | None:
+    skills_lu = lu.get("skills") or {}
+    trees_lu = lu.get("skill_trees") or {}
+
+    skill_bar: list[str] = []
+    for sk_key in chosen.get("skillBar") or []:
+        if not sk_key:
+            continue
+        meta = skills_lu.get(str(sk_key)) or {}
+        sname = meta.get("name") or re.sub(r"^[A-Za-z]+_", "", str(sk_key))
+        if sname and sname not in skill_bar:
+            skill_bar.append(sname)
+
+    # Decode skillTree node allocations (last step = complete build)
+    alloc_order: list[str] = []
+    alloc_by_power: dict[str, dict[str, Any]] = {}
+    tree_map = trees_lu.get(class_name) or trees_lu.get(class_name.title()) or {}
+    st_steps = ((chosen.get("skillTree") or {}).get("steps") or [])
+    node_ids = st_steps[-1].get("data") or [] if st_steps and isinstance(st_steps[-1], dict) else []
+
+    for raw_nid in node_ids:
+        ninfo = tree_map.get(str(raw_nid))
+        if not ninfo:
+            continue
+        power = str(ninfo.get("power") or "")
+        if not power:
+            continue
+        sk_meta = skills_lu.get(power) or {}
+        sname = sk_meta.get("name") or re.sub(r"^[A-Za-z]+_", "", power)
+        cluster = sk_meta.get("cluster") or "Core"
+        ntype = ninfo.get("type", 0)
+        if ntype == 1:
+            # Upgrade / Mod node attached to parent skill
+            mod_id = str(ninfo.get("mod") or "")
+            mname = (sk_meta.get("mods") or {}).get(mod_id)
+            if not mname:
+                rid = str(ninfo.get("reward") or "")
+                mname = rid.split("_")[-1] if "_" in rid else "Upgrade"
+            parent = alloc_by_power.get(power)
+            if parent is None:
+                parent = {
+                    "name": sname,
+                    "cluster": cluster,
+                    "points": 1,
+                    "max_points": ninfo.get("max_ranks") or 5,
+                    "kind": "active",
+                    "upgrades": [],
+                }
+                alloc_by_power[power] = parent
+                alloc_order.append(power)
+            if mname and mname not in parent["upgrades"]:
+                parent["upgrades"].append(mname)
+        else:
+            kind = "active" if ntype == 0 else ("key_passive" if sk_meta.get("type") == 2 else "passive")
+            if power not in alloc_by_power:
+                alloc_by_power[power] = {
+                    "name": sname,
+                    "cluster": "Key Passive" if kind == "key_passive" else cluster,
+                    "points": 1,
+                    "max_points": int(ninfo.get("max_ranks") or 5),
+                    "kind": kind,
+                    "upgrades": [],
+                }
+                alloc_order.append(power)
+            else:
+                alloc_by_power[power]["points"] += 1
+
+    allocations = [alloc_by_power[p] for p in alloc_order]
+
+    class_mech: dict[str, Any] = {}
+    if chosen.get("technique"):
+        class_mech["technique"] = _clean_technique_label(str(chosen["technique"]))
+    if isinstance(chosen.get("arsenal"), dict) and chosen["arsenal"]:
+        arsenal_clean: dict[str, str] = {}
+        for sk_k, wep in chosen["arsenal"].items():
+            sname = (skills_lu.get(str(sk_k)) or {}).get("name") or re.sub(r"^[A-Za-z]+_", "", str(sk_k))
+            arsenal_clean[sname] = str(wep).title()
+        class_mech["weapon_assignments"] = arsenal_clean
+
+    if not skill_bar and not allocations and not class_mech:
+        return None
+    out: dict[str, Any] = {}
+    if skill_bar:
+        out["skill_bar"] = skill_bar
+    if allocations:
+        out["allocations"] = allocations
+    if class_mech:
+        out["class_mechanic"] = class_mech
+    return out
+
+
+def _extract_maxroll_paragon(chosen: dict[str, Any], lu: dict[str, Any]) -> dict[str, Any] | None:
+    psteps = ((chosen.get("paragon") or {}).get("steps") or [])
+    if not psteps or not isinstance(psteps[-1], dict):
+        return None
+    raw_boards = ((psteps[-1].get("data") or {}).get("boards") or [])
+    if not raw_boards:
+        return None
+
+    boards_lu = lu.get("paragon_boards") or {}
+    glyphs_lu = lu.get("paragon_glyphs") or {}
+
+    boards_out: list[dict[str, Any]] = []
+    glyph_prio: list[str] = []
+
+    for idx, b in enumerate(raw_boards):
+        if not isinstance(b, dict):
+            continue
+        bid = str(b.get("id") or f"board_{idx + 1}")
+        bmeta = boards_lu.get(bid) or {}
+        bname = bmeta.get("name") or bid
+        rot_steps = int(b.get("rotation") or 0) % 4
+        rot_deg = rot_steps * 90
+
+        raw_glyph = str(b.get("glyph") or "")
+        glyph_name = glyphs_lu.get(raw_glyph) or (raw_glyph if raw_glyph else None)
+        if glyph_name and glyph_name not in glyph_prio:
+            glyph_prio.append(glyph_name)
+
+        raw_nodes = b.get("nodes") or {}
+        alloc_indices = sorted(int(k) for k, v in raw_nodes.items() if v)
+        alloc_set = set(alloc_indices)
+
+        rares_map: dict[str, str] = bmeta.get("rares") or {}
+        taken_rares = [
+            rname for ridx_str, rname in rares_map.items() if int(ridx_str) in alloc_set
+        ]
+        rare_indices = sorted(int(ridx_str) for ridx_str in rares_map)
+
+        leg_idx = bmeta.get("legendary_idx")
+        leg_name = bmeta.get("legendary_name") if (leg_idx is not None and leg_idx in alloc_set) else None
+
+        raw_glv = int(b.get("glyphLevel") or 46)
+        target_lv = 46 if raw_glv >= 46 else max(15, raw_glv)
+
+        board_dict: dict[str, Any] = {
+            "index": idx + 1,
+            "board_id": bid,
+            "name": bname,
+            "rotation": rot_deg,
+            "glyph_target_level": target_lv,
+            "allocated_indices": alloc_indices,
+        }
+        if glyph_name:
+            board_dict["glyph"] = glyph_name
+        if leg_name:
+            board_dict["legendary_node"] = leg_name
+        if taken_rares:
+            board_dict["rare_nodes"] = list(dict.fromkeys(taken_rares))
+        if bmeta.get("socket") is not None:
+            board_dict["socket_index"] = int(bmeta["socket"])
+        if leg_idx is not None:
+            board_dict["legendary_index"] = int(leg_idx)
+        if rare_indices:
+            board_dict["rare_indices"] = rare_indices
+        if bmeta.get("gates"):
+            board_dict["gate_indices"] = [int(g) for g in bmeta["gates"]]
+        boards_out.append(board_dict)
+
+    if not boards_out:
+        return None
+    return {
+        "boards": boards_out,
+        "glyph_priority": glyph_prio,
+        "notes": "Tip: Hold Ctrl + Left Click in Diablo IV Paragon screen to auto-path directly to any node.",
+    }
+
+
+def _extract_maxroll_mercenary(chosen: dict[str, Any], lu: dict[str, Any]) -> dict[str, Any] | None:
+    merc = chosen.get("mercenary")
+    if not isinstance(merc, dict) or not merc.get("id"):
+        return None
+    mercs_lu = lu.get("mercenaries") or {}
+    trees_lu = lu.get("skill_trees") or {}
+    skills_lu = lu.get("skills") or {}
+
+    mid = str(merc["id"])
+    mmeta = mercs_lu.get(mid) or {}
+    primary_name = mmeta.get("name") or mid.replace("MercenaryClass_", "")
+    tree_name = mmeta.get("tree") or ""
+    tree_nodes = trees_lu.get(tree_name) or {}
+
+    primary_skills: list[str] = []
+    for raw_nid in merc.get("tree") or []:
+        ninfo = tree_nodes.get(str(raw_nid))
+        if not ninfo:
+            continue
+        power = str(ninfo.get("power") or "")
+        sname = (skills_lu.get(power) or {}).get("name") or str(ninfo.get("reward") or power).split("_")[-1]
+        if sname and sname not in primary_skills:
+            primary_skills.append(sname)
+
+    reinf_id = str(merc.get("support") or "")
+    reinf_name = (mercs_lu.get(reinf_id) or {}).get("name") or (
+        reinf_id.replace("MercenaryClass_", "") if reinf_id else None
+    )
+    supp_skills = merc.get("supportSkills") or []
+    reinf_skill: str | None = None
+    if supp_skills:
+        sk0 = str(supp_skills[0])
+        reinf_skill = (skills_lu.get(sk0) or {}).get("name") or sk0.split("_")[-1]
+
+    out: dict[str, Any] = {"primary": primary_name}
+    if primary_skills:
+        out["primary_skills"] = primary_skills
+    if reinf_name:
+        out["reinforcement"] = reinf_name
+    if reinf_skill:
+        out["reinforcement_skill"] = reinf_skill
+    return out
+
+
+def _extract_maxroll_talisman(
+    chosen: dict[str, Any],
+    all_items: dict[str, Any],
+    lu: dict[str, Any],
+) -> dict[str, Any] | None:
+    items_lu = lu.get("items") or {}
+    sets_lu = lu.get("item_sets") or {}
+    seal: str | None = None
+    charms: list[str] = []
+    charm_sets: list[str] = []
+
+    for sid in ("20", "21", "22", "23", "24", "25", "26"):
+        ref = (chosen.get("items") or {}).get(sid)
+        if ref is None:
+            continue
+        it = all_items.get(str(ref))
+        if not isinstance(it, dict):
+            continue
+        ikey = str(it.get("id") or "")
+        meta = items_lu.get(ikey) or {}
+        name = str(it.get("name") or meta.get("name") or ikey).strip()
+        if sid == "20" or "seal" in ikey.lower():
+            seal = name
+        else:
+            if name and name not in charms:
+                charms.append(name)
+            set_id = meta.get("set") or ""
+            if set_id:
+                set_name = sets_lu.get(set_id) or set_id
+                if set_name not in charm_sets:
+                    charm_sets.append(set_name)
+
+    if not seal and not charms and not charm_sets:
+        return None
+    out: dict[str, Any] = {}
+    if seal:
+        out["seal"] = seal
+    if charms:
+        out["charms"] = charms
+    if charm_sets:
+        out["charm_sets"] = charm_sets
+    return out
 
 
 def import_maxroll_url(
@@ -440,10 +843,15 @@ def import_maxroll_url(
             slot_obj["recommended_gems"] = list(dict.fromkeys(cfg["gems"]))[:2]
         out_slots[slot] = slot_obj
 
+    skills_dict = _extract_maxroll_skills(chosen, class_name, lu)
+    paragon_dict = _extract_maxroll_paragon(chosen, lu)
+    mercenary_dict = _extract_maxroll_mercenary(chosen, lu)
+    talisman_dict = _extract_maxroll_talisman(chosen, all_items, lu)
+
     variant_name = chosen.get("name", "Endgame")
     build_id = slugify_affix(f"{class_name}_{build_name}")[:48]
-    result_dict = {
-        "schema_version": "1.1",
+    result_dict: dict[str, Any] = {
+        "schema_version": "1.2",
         "id": build_id,
         "name": build_name,
         "class": class_name,
@@ -475,4 +883,12 @@ def import_maxroll_url(
         },
         "slots": out_slots,
     }
+    if skills_dict:
+        result_dict["skills"] = skills_dict
+    if paragon_dict:
+        result_dict["paragon"] = paragon_dict
+    if mercenary_dict:
+        result_dict["mercenary"] = mercenary_dict
+    if talisman_dict:
+        result_dict["talisman"] = talisman_dict
     return result_dict, warnings, None

@@ -161,6 +161,9 @@ SLOT_KEYWORDS: tuple[tuple[str, str], ...] = (
     ("wand", "one_handed_weapon"),
     ("scythe", "one_handed_weapon"),
     ("gem", "gem"),
+    ("talisman", "talisman"),
+    ("seal", "seal"),
+    ("charm", "charm"),
 )
 
 

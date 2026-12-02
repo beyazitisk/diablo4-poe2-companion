@@ -12,6 +12,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -27,8 +28,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from d4companion.builds import BuildProfile, ImportResult, import_build, load_build_profile
-from d4companion.data import lookup_aspect_source, lookup_unique_source
+from d4companion.builds import (
+    BuildProfile,
+    ImportResult,
+    export_d4lf_yaml,
+    export_filter_checklist,
+    import_build,
+    load_build_profile,
+)
+from d4companion.data import DlcConfig, lookup_aspect_source, lookup_unique_source
 from d4companion.paths import get_builds_dir
 
 
@@ -51,10 +59,21 @@ class _FetchImportWorker(QThread):
 
 def _render_build_preview_html(profile: BuildProfile, warnings: list[str] | None = None) -> str:
     esc = html.escape
+    extras: list[str] = []
+    if profile.skills and (profile.skills.skill_bar or profile.skills.allocations):
+        extras.append(f"Skills ({len(profile.skills.allocations)})")
+    if profile.paragon and profile.paragon.boards:
+        extras.append(f"Paragon ({len(profile.paragon.boards)} boards)")
+    if profile.mercenary and profile.mercenary.primary:
+        extras.append(f"Merc: {profile.mercenary.primary}")
+    if profile.talisman and (profile.talisman.seal or profile.talisman.charms):
+        extras.append(f"Talisman/Charms ({len(profile.talisman.charms)})")
+    extra_str = (" &bull; " + " &bull; ".join(extras)) if extras else ""
+
     parts: list[str] = [
         f"<h2 style='color:#f5e6c8; margin-bottom:2px;'>{esc(profile.name)}</h2>",
         f"<div style='color:#a99d8d; font-size:12px; margin-bottom:6px;'>"
-        f"{esc(profile.class_name)} &bull; {len(profile.slots)} slots &bull; Min Item Power {profile.min_item_power}</div>",
+        f"{esc(profile.class_name)} &bull; {len(profile.slots)} slots &bull; Min Item Power {profile.min_item_power}{extra_str}</div>",
     ]
     if profile.description:
         parts.append(f"<div style='color:#c7bfb2; font-size:11.5px; margin-bottom:8px;'>{esc(profile.description)}</div>")
@@ -307,8 +326,16 @@ class BuildManagerDialog(QDialog):
         splitter.setSizes([280, 660])
         root_layout.addWidget(splitter, stretch=1)
 
-        # Footer Close button
+        # Footer buttons
         foot = QHBoxLayout()
+        btn_export_chk = QPushButton("Export Loot Checklist (.txt)", self)
+        btn_export_chk.clicked.connect(lambda: self._export_selected("checklist"))
+        foot.addWidget(btn_export_chk)
+
+        btn_export_d4lf = QPushButton("Export d4lf Filter (.yaml)", self)
+        btn_export_d4lf.clicked.connect(lambda: self._export_selected("d4lf"))
+        foot.addWidget(btn_export_d4lf)
+
         foot.addStretch(1)
         btn_close = QPushButton("Close", self)
         btn_close.clicked.connect(self.accept)
@@ -429,6 +456,28 @@ class BuildManagerDialog(QDialog):
             os.startfile(str(path))  # type: ignore[attr-defined]
         else:
             webbrowser.open(path.as_uri())
+
+    def _export_selected(self, fmt: str) -> None:
+        if self.selected_profile is None:
+            return
+        prof = self.selected_profile
+        ext = "yaml" if fmt == "d4lf" else "txt"
+        default_name = str(self.builds_dir / f"{prof.id}_{fmt}.{ext}")
+        out_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export Loot Filter / Checklist",
+            default_name,
+            "YAML Files (*.yaml)" if fmt == "d4lf" else "Text Files (*.txt)",
+        )
+        if not out_path:
+            return
+        content = (
+            export_d4lf_yaml(prof, DlcConfig())
+            if fmt == "d4lf"
+            else export_filter_checklist(prof, DlcConfig())
+        )
+        Path(out_path).write_text(content, encoding="utf-8")
+        self._status_lbl.setText(f"Exported {fmt} filter to {Path(out_path).name}")
 
     def _delete_selected(self) -> None:
         row = self._list.currentRow()
