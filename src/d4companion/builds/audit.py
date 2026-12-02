@@ -78,7 +78,11 @@ class CharacterAuditReport:
         return "\n".join(lines)
 
 
-def audit_character(build: BuildProfile, ledger: GearLedger) -> CharacterAuditReport:
+def audit_character(
+    build: BuildProfile,
+    ledger: GearLedger,
+    owns_dlc: bool = False,
+) -> CharacterAuditReport:
     """Audit all saved equipped gear in GearLedger against a BuildProfile."""
     equipped_map = ledger.get_all_equipped(build.id)
     slot_entries: list[SlotAuditEntry] = []
@@ -111,7 +115,7 @@ def audit_character(build: BuildProfile, ledger: GearLedger) -> CharacterAuditRe
             continue
 
         item = rec.item
-        ev = evaluate_item(item, build)
+        ev = evaluate_item(item, build, owns_dlc=owns_dlc)
         matched_n = len(ev.matched_affixes)
         total_n = len(item.affixes)
         needed = rules.min_matches_keep

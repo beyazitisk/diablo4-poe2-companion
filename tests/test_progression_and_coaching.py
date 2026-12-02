@@ -72,6 +72,13 @@ def test_slot_recommendation_and_safe_crafting_order():
     assert "IMPRINT" in actions
     assert actions[-1] == "MASTERWORK"
 
+    # Verify explicit Town NPC + Shop Tab instructions in Crafting Coach
+    by_action = {s.action: s.detail for s in ev.crafting_plan}
+    assert "Blacksmith -> Tempering tab" in by_action["TEMPER"]
+    assert "Occultist -> Enchant Item tab" in by_action["ENCHANT"]
+    assert "Occultist -> Imprint Aspect tab" in by_action["IMPRINT"]
+    assert "Blacksmith -> Masterworking tab" in by_action["MASTERWORK"]
+
     # Even a SALVAGE Magic item still returns the Build Target suggestion for that slot
     magic_gloves = Item(name="WEAK GLOVES", rarity="magic", slot="gloves", item_type="Magic Gloves", item_power=850)
     ev_salv = evaluate_item(magic_gloves, build)
@@ -96,6 +103,61 @@ def test_slot_recommendation_and_safe_crafting_order():
     assert "ENCHANT" not in u_actions
     assert "IMPRINT" not in u_actions
     assert "MASTERWORK" in u_actions
+
+
+def test_no_dlc_rune_fallback_and_jeweler_socket_coach():
+    from d4companion.data import is_dlc_rune, resolve_socket_recommendations
+
+    assert is_dlc_rune("Igni")
+    assert is_dlc_rune("Bac+Tec")
+    assert is_dlc_rune("Cir")
+    assert not is_dlc_rune("Ruby")
+    assert not is_dlc_rune("Grand Emerald")
+
+    # Base-game mode substitutes Runes by class & slot
+    barb_gems, barb_note = resolve_socket_recommendations(["Igni", "Gar"], slot="helm", class_name="Barbarian", owns_dlc=False)
+    assert barb_gems == ["Ruby (+Strength)"]
+    assert barb_note is not None and "Vessel of Hatred" in barb_note
+
+    sorc_gems, _ = resolve_socket_recommendations(["Cir", "Mot"], slot="chest", class_name="Sorcerer", owns_dlc=False)
+    assert sorc_gems == ["Topaz (+Intelligence)"]
+
+    ring_gems, _ = resolve_socket_recommendations(["Bac", "Tec"], slot="ring", class_name="Barbarian", owns_dlc=False)
+    assert any("Diamond" in g for g in ring_gems)
+
+    # Expansion DLC mode preserves original Runes untouched
+    dlc_gems, dlc_note = resolve_socket_recommendations(["Igni", "Gar"], slot="helm", class_name="Barbarian", owns_dlc=True)
+    assert dlc_gems == ["Igni", "Gar"]
+    assert dlc_note is None
+
+    # End-to-end evaluation against imported Whirlwind Barbarian Endgame (which uses Igni/Gar on Helm)
+    ww_build = load_build_profile(BUILDS_DIR / "barbarian_whirlwind_barbarian_endgame.yaml")
+    helm = Item(
+        name="TUSKHELM OF JORITZ THE MIGHTY",
+        rarity="unique",
+        slot="helm",
+        item_type="Unique Helm",
+        item_power=800,
+        sockets=[],
+        affixes=[Affix("strength", "Strength", "+105 Strength", value=105.0)],
+    )
+    ev_base = evaluate_item(helm, ww_build, owns_dlc=False)
+    assert ev_base.verdict == "KEEP"
+    assert ev_base.slot_recommendation is not None
+    assert ev_base.slot_recommendation.recommended_gems == ["Ruby (+Strength)"]
+    assert ev_base.slot_recommendation.dlc_note is not None
+    socket_steps = [s for s in ev_base.crafting_plan if s.action == "SOCKET"]
+    assert len(socket_steps) == 1
+    assert "Jeweler -> Add Sockets tab" in socket_steps[0].detail
+    assert "Ruby (+Strength)" in socket_steps[0].detail
+
+    ev_dlc = evaluate_item(helm, ww_build, owns_dlc=True)
+    assert ev_dlc.slot_recommendation is not None
+    assert ev_dlc.slot_recommendation.recommended_gems == ["Igni", "Gar"]
+    assert ev_dlc.slot_recommendation.dlc_note is None
+    socket_steps_dlc = [s for s in ev_dlc.crafting_plan if s.action == "SOCKET"]
+    assert len(socket_steps_dlc) == 1
+    assert "Igni, Gar" in socket_steps_dlc[0].detail
 
 
 # --- Task 2: Equipped Gear Ledger & Upgrade Comparison ---

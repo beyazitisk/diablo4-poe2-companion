@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -8,6 +9,137 @@ import yaml
 from rapidfuzz import fuzz, process
 
 _DEFAULT_DATA_PATH = Path(__file__).resolve().parent / "drop_sources.yaml"
+
+# Vessel of Hatred Ritual & Invocation Runes (DLC-only socketables)
+_KNOWN_DLC_RUNES: frozenset[str] = frozenset(
+    {
+        # Ritual Runes (Triggers)
+        "ahu",
+        "bac",
+        "cem",
+        "cir",
+        "feo",
+        "igni",
+        "kaa",
+        "lith",
+        "moni",
+        "neo",
+        "noc",
+        "poc",
+        "tam",
+        "xol",
+        "yax",
+        "yul",
+        "zan",
+        # Invocation Runes (Effects)
+        "ceh",
+        "chak",
+        "eom",
+        "gar",
+        "jah",
+        "kry",
+        "lac",
+        "lum",
+        "met",
+        "mot",
+        "ner",
+        "ohm",
+        "ona",
+        "qax",
+        "qua",
+        "que",
+        "tal",
+        "teb",
+        "tec",
+        "thul",
+        "ton",
+        "tun",
+        "tzic",
+        "vex",
+        "wat",
+        "xal",
+        "xan",
+        "yom",
+        "zec",
+    }
+)
+
+_RUNE_SPLIT_RE = re.compile(r"[\s+/&,-]+")
+
+_ARMOR_SLOTS = frozenset({"helm", "chest", "pants"})
+_WEAPON_SLOTS = frozenset({"one_handed_weapon", "two_handed_weapon", "offhand"})
+_JEWELRY_SLOTS = frozenset({"amulet", "ring"})
+
+_CLASS_ARMOR_GEM: dict[str, str] = {
+    "barbarian": "Ruby (+Strength)",
+    "sorcerer": "Topaz (+Intelligence)",
+    "necromancer": "Topaz (+Intelligence)",
+    "warlock": "Topaz (+Intelligence)",
+    "rogue": "Emerald (+Dexterity)",
+    "spiritborn": "Emerald (+Dexterity)",
+    "druid": "Sapphire (+Willpower)",
+}
+
+
+def is_dlc_rune(name: str) -> bool:
+    """Return True if a socketable string refers to a Vessel of Hatred Rune/Runeword."""
+    cleaned = name.strip().lower()
+    if not cleaned:
+        return False
+    if "rune" in cleaned:
+        return True
+    tokens = [t for t in _RUNE_SPLIT_RE.split(cleaned) if t]
+    if not tokens:
+        return False
+    return all(t in _KNOWN_DLC_RUNES for t in tokens) or (tokens[0] in _KNOWN_DLC_RUNES and len(tokens) <= 2)
+
+
+def base_game_gem_fallback(slot: str, class_name: str = "") -> str:
+    """Return a sensible Base-Game (no-DLC) Gem recommendation for a given slot and class."""
+    slot_low = slot.strip().lower()
+    if slot_low in _ARMOR_SLOTS:
+        return _CLASS_ARMOR_GEM.get(class_name.strip().lower(), "Ruby (+Main Stat / Max Life)")
+    if slot_low in _WEAPON_SLOTS:
+        return "Emerald (+Crit Damage) or Skull (+Life on Kill)"
+    if slot_low in _JEWELRY_SLOTS:
+        return "Diamond (+All Resistance) or Skull (+Armor)"
+    return "Diamond (+All Resistance) or Main-Stat Gem"
+
+
+def resolve_socket_recommendations(
+    gems: list[str],
+    slot: str,
+    class_name: str = "",
+    owns_dlc: bool = False,
+) -> tuple[list[str], str | None]:
+    """Resolve socket recommendations for Base-Game vs DLC players.
+
+    When `owns_dlc` is False and the build specifies Vessel of Hatred Runes (e.g. Igni/Gar,
+    Cir/Mot, Bac/Tec), replaces them with an appropriate Base-Game Gem and returns a short note.
+    """
+    if not gems or owns_dlc:
+        return list(gems), None
+
+    dlc_runes: list[str] = []
+    base_gems: list[str] = []
+    for entry in gems:
+        if is_dlc_rune(entry):
+            dlc_runes.append(entry)
+        else:
+            base_gems.append(entry)
+
+    if not dlc_runes:
+        return list(gems), None
+
+    fallback = base_game_gem_fallback(slot, class_name)
+    resolved = list(base_gems)
+    if fallback not in resolved:
+        resolved.append(fallback)
+    note = (
+        f"Base-Game mode (No DLC): replaced Vessel of Hatred Runes "
+        f"({', '.join(dlc_runes)}) with {fallback}."
+    )
+    return resolved, note
 
 
 @lru_cache(maxsize=1)

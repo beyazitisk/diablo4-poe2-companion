@@ -15,6 +15,7 @@ param(
     [string]$Engine = "winrt",
     [switch]$AnyWindow,
     [switch]$DebugCaptures,
+    [switch]$OwnsDlc,
     [switch]$Preview,
     [string]$PreviewImage = ""
 )
@@ -42,6 +43,9 @@ if ($AnyWindow) {
 }
 if ($DebugCaptures) {
     $ArgsList += "--debug-captures"
+}
+if ($OwnsDlc) {
+    $ArgsList += "--owns-dlc"
 }
 
 if ($Preview -or $PreviewImage) {

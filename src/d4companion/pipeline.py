@@ -53,11 +53,13 @@ class TooltipScanner:
         build: BuildProfile | None = None,
         stage: str | None = None,
         ledger: GearLedger | None = None,
+        owns_dlc: bool = False,
         **backend_kwargs,
     ) -> None:
         self.backend = backend if backend is not None else create_ocr_backend(engine, **backend_kwargs)
         self.build = build.with_stage(stage) if (build is not None and stage) else build
         self.ledger = ledger
+        self.owns_dlc = owns_dlc
 
     def scan_image(
         self,
@@ -68,6 +70,7 @@ class TooltipScanner:
         build: BuildProfile | None = None,
         stage: str | None = None,
         ledger: GearLedger | None = None,
+        owns_dlc: bool | None = None,
     ) -> ScanResult:
         t0 = time.perf_counter()
         det = detect_tooltips(
@@ -86,6 +89,7 @@ class TooltipScanner:
         if active_build is not None and stage:
             active_build = active_build.with_stage(stage)
         active_ledger = ledger if ledger is not None else self.ledger
+        effective_owns_dlc = self.owns_dlc if owns_dlc is None else owns_dlc
 
         items: list[Item] = []
         for tt in det.tooltips:
@@ -140,9 +144,10 @@ class TooltipScanner:
                             equipped_item=eq_item,
                             equipped_scanned_at="live compare",
                             duplicate_resist_notes=dup_notes,
+                            owns_dlc=effective_owns_dlc,
                         )
                     else:
-                        ev = evaluate_item(it, active_build)
+                        ev = evaluate_item(it, active_build, owns_dlc=effective_owns_dlc)
                     evaluations.append(ev)
             else:
                 for it in items:
@@ -161,6 +166,7 @@ class TooltipScanner:
                         equipped_item=eq_ref,
                         equipped_scanned_at=eq_when,
                         duplicate_resist_notes=dup_notes,
+                        owns_dlc=effective_owns_dlc,
                     )
                     evaluations.append(ev)
                     if ev.upgrade_comparison is not None:
@@ -187,6 +193,7 @@ class TooltipScanner:
         build: BuildProfile | None = None,
         stage: str | None = None,
         ledger: GearLedger | None = None,
+        owns_dlc: bool | None = None,
     ) -> ScanResult:
         path = Path(image_path)
         if not path.exists():
@@ -210,4 +217,5 @@ class TooltipScanner:
             build=build,
             stage=stage,
             ledger=ledger,
+            owns_dlc=owns_dlc,
         )

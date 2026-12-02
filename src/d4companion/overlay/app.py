@@ -86,6 +86,7 @@ class CompanionController:
         hide_ms: int = 6500,
         debug_captures: bool = False,
         triage_sound: bool = True,
+        owns_dlc: bool = False,
         ledger_path: Path | None = None,
     ) -> None:
         self.app = app
@@ -97,6 +98,7 @@ class CompanionController:
         self.debug_captures = debug_captures
         self.triage_enabled = False
         self.triage_sound = triage_sound
+        self.owns_dlc = owns_dlc
 
         self._scan_lock = threading.Lock()
         self._scanner_lock = threading.Lock()
@@ -208,6 +210,11 @@ class CompanionController:
         act_chime.toggled.connect(lambda checked: setattr(self, "triage_sound", checked))
         menu.addAction(act_chime)
 
+        act_dlc = QAction("I Own Expansion DLCs (Runewords / Talisman)", menu, checkable=True)
+        act_dlc.setChecked(self.owns_dlc)
+        act_dlc.toggled.connect(self._toggle_owns_dlc)
+        menu.addAction(act_dlc)
+
         menu.addSeparator()
 
         act_fg = QAction("Only Scan When Diablo IV Focused", menu, checkable=True)
@@ -302,6 +309,21 @@ class CompanionController:
         self.diablo_only = checked
         self.hover_watcher.diablo_only = checked
 
+    def _toggle_owns_dlc(self, enabled: bool) -> None:
+        self.owns_dlc = enabled
+        if enabled:
+            self.overlay.show_notice(
+                "Expansion DLC Mode ON",
+                "Keeping full Vessel of Hatred / expansion Runeword recommendations.",
+                duration_ms=2600,
+            )
+        else:
+            self.overlay.show_notice(
+                "Base-Game Mode (No DLC)",
+                "DLC Runewords will automatically display Base-Game Gem replacements.",
+                duration_ms=2600,
+            )
+
     def _toggle_triage_mode(self, enabled: bool) -> None:
         self.triage_enabled = enabled
         self._last_triage_fp = None
@@ -329,7 +351,7 @@ class CompanionController:
         if self.active_build is None:
             self.overlay.show_notice("No Active Build", "Load or import a build profile first.", duration_ms=2400)
             return
-        report = audit_character(self.active_build, self.ledger)
+        report = audit_character(self.active_build, self.ledger, owns_dlc=self.owns_dlc)
         dlg = AuditDialog(report, on_reset_ledger=self._reset_equipped_gear)
         dlg.exec()
 
@@ -428,6 +450,7 @@ class CompanionController:
                 max_tooltips=2,
                 build=self.active_build,
                 ledger=self.ledger,
+                owns_dlc=self.owns_dlc,
             )
             res.total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -536,6 +559,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--any-window", action="store_true", help="Allow scanning even when Diablo IV is not focused.")
     parser.add_argument("--hide-ms", type=int, default=6500, help="Overlay auto-hide timeout in ms (default: 6500).")
     parser.add_argument("--debug-captures", action="store_true", help="Save captured screenshots to debug-captures/.")
+    parser.add_argument(
+        "--owns-dlc",
+        action="store_true",
+        help="Enable expansion DLC recommendations (Vessel of Hatred Runewords, etc.).",
+    )
     parser.add_argument("--preview", type=Path, default=None, help="Preview the overlay using a screenshot file.")
     parser.add_argument("--snapshot", type=Path, default=None, help="Render --preview overlay card to a PNG image and exit.")
     args = parser.parse_args(argv)
@@ -549,7 +577,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             found = discover_builds(args.builds_dir)
             build = found[0][1].with_stage(args.stage) if (found and args.stage) else (found[0][1] if found else None)
-        scanner = TooltipScanner(engine=args.engine, build=build)
+        scanner = TooltipScanner(engine=args.engine, build=build, owns_dlc=args.owns_dlc)
         res = scanner.scan_file(args.preview, mode="auto")
         if not res.found or not res.evaluations:
             print(f"ERROR: {res.error or 'Could not preview image.'}", file=sys.stderr)
@@ -594,6 +622,7 @@ def main(argv: list[str] | None = None) -> int:
         diablo_only=not args.any_window,
         hide_ms=args.hide_ms,
         debug_captures=args.debug_captures,
+        owns_dlc=args.owns_dlc,
     )
     controller.start()
     return app.exec()

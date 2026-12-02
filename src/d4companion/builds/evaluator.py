@@ -6,7 +6,12 @@ from typing import Any, Literal
 
 from rapidfuzz import fuzz
 
-from d4companion.data import lookup_aspect_source, lookup_slot_farm_tip, lookup_unique_source
+from d4companion.data import (
+    lookup_aspect_source,
+    lookup_slot_farm_tip,
+    lookup_unique_source,
+    resolve_socket_recommendations,
+)
 from d4companion.models import Affix, Item
 from d4companion.parsing.affix_catalog import AFFIX_CATALOG
 
@@ -65,6 +70,7 @@ class SlotRecommendation:
     masterwork_targets: list[str] = field(default_factory=list)
     farm_tip: str = ""
     notes: str | None = None
+    dlc_note: str | None = None
 
 
 @dataclass
@@ -155,6 +161,8 @@ class EvaluationResult:
                 lines.append(f"    Tempers: {', '.join(rec.recommended_tempers)}")
             if rec.recommended_gems:
                 lines.append(f"    Gems/Runes: {', '.join(rec.recommended_gems)}")
+            if rec.dlc_note:
+                lines.append(f"    Note: {rec.dlc_note}")
         for r in self.reasons:
             lines.append(f"  Note: {r}")
         return "\n".join(lines)
@@ -175,7 +183,11 @@ def _display_for_priority(ap: AffixPriority) -> str:
     return _CANONICAL_DISPLAY.get(ap.key, ap.key.replace("_", " ").title())
 
 
-def _build_slot_recommendation(rules: SlotRules) -> SlotRecommendation:
+def _build_slot_recommendation(
+    rules: SlotRules,
+    class_name: str = "",
+    owns_dlc: bool = False,
+) -> SlotRecommendation:
     sorted_aff = sorted(rules.affixes, key=lambda ap: _PRIORITY_ORDER.get(ap.priority, 9))
     top_affixes = [_display_for_priority(ap) for ap in sorted_aff[:4]]
     target_uniques = [
@@ -186,16 +198,23 @@ def _build_slot_recommendation(rules: SlotRules) -> SlotRecommendation:
         {"name": a.name, "source": lookup_aspect_source(a.name, a.source)}
         for a in rules.preferred_aspects
     ]
+    resolved_gems, dlc_note = resolve_socket_recommendations(
+        rules.recommended_gems,
+        slot=rules.slot,
+        class_name=class_name,
+        owns_dlc=owns_dlc,
+    )
     return SlotRecommendation(
         slot=rules.slot,
         target_uniques=target_uniques,
         target_aspects=target_aspects,
         top_affixes=top_affixes,
         recommended_tempers=list(rules.recommended_tempers),
-        recommended_gems=list(rules.recommended_gems),
+        recommended_gems=resolved_gems,
         masterwork_targets=list(rules.masterwork_targets),
         farm_tip=lookup_slot_farm_tip(rules.slot),
         notes=rules.notes,
+        dlc_note=dlc_note,
     )
 
 
@@ -205,8 +224,10 @@ def _build_crafting_plan(
     verdict: Verdict,
     reroll_suggestion: str | None,
     aspect_hit: AspectTarget | None,
+    class_name: str = "",
+    owns_dlc: bool = False,
 ) -> list[CraftingStep]:
-    """Produce a safe, beginner-proof Diablo IV crafting order (Temper -> Enchant -> Imprint -> Socket -> Masterwork)."""
+    """Produce a safe, beginner-proof Diablo IV crafting order naming exact Town NPC + Shop Tab + Material."""
     if verdict not in ("KEEP", "ENCHANT"):
         return []
 
@@ -226,8 +247,8 @@ def _build_crafting_plan(
                     step=len(steps) + 1,
                     action="TEMPER",
                     detail=(
-                        f"Temper FIRST at Blacksmith ({', '.join(rules.recommended_tempers)}) "
-                        "before spending gold on Enchanting."
+                        f"Go to Blacksmith -> Tempering tab FIRST: roll {', '.join(rules.recommended_tempers)} "
+                        "(uses Tempering Manuals — always Temper before spending gold on Enchanting)."
                     ),
                 )
             )
@@ -238,7 +259,10 @@ def _build_crafting_plan(
             CraftingStep(
                 step=len(steps) + 1,
                 action="ENCHANT",
-                detail=f"At Occultist: {reroll_suggestion}.",
+                detail=(
+                    f"Go to Occultist -> Enchant Item tab: {reroll_suggestion} "
+                    "(uses Gold + Forgotten Souls / Veiled Crystals)."
+                ),
             )
         )
 
@@ -250,17 +274,29 @@ def _build_crafting_plan(
             CraftingStep(
                 step=len(steps) + 1,
                 action="IMPRINT",
-                detail=f"Imprint '{first_asp.name}' at Occultist (Source: {src}).",
+                detail=(
+                    f"Go to Occultist -> Imprint Aspect tab: imprint '{first_asp.name}' "
+                    f"from Codex (Source: {src})."
+                ),
             )
         )
 
-    # 4. Add sockets & insert recommended Gems/Runes
+    # 4. Add sockets & insert recommended Gems/Runes (respecting Base-Game vs DLC toggle)
     if item.slot in _SOCKETABLE_SLOTS and rules.recommended_gems and len(item.sockets) == 0:
+        resolved_gems, _ = resolve_socket_recommendations(
+            rules.recommended_gems,
+            slot=item.slot,
+            class_name=class_name,
+            owns_dlc=owns_dlc,
+        )
         steps.append(
             CraftingStep(
                 step=len(steps) + 1,
                 action="SOCKET",
-                detail=f"Add socket(s) at Jeweler and insert {', '.join(rules.recommended_gems)}.",
+                detail=(
+                    f"Go to Jeweler -> Add Sockets tab (needs Scattered Prism), "
+                    f"then insert {', '.join(resolved_gems)}."
+                ),
             )
         )
 
@@ -270,7 +306,10 @@ def _build_crafting_plan(
             CraftingStep(
                 step=len(steps) + 1,
                 action="MASTERWORK",
-                detail=f"Masterwork at Blacksmith — aim crits on {', '.join(rules.masterwork_targets)}.",
+                detail=(
+                    f"Go to Blacksmith -> Masterworking tab (uses Obducite from Pit/Nightmare Dungeons) — "
+                    f"aim crits on {', '.join(rules.masterwork_targets)}."
+                ),
             )
         )
 
@@ -464,6 +503,7 @@ def evaluate_item(
     equipped_item: Item | None = None,
     equipped_scanned_at: str | None = None,
     duplicate_resist_notes: list[str] | None = None,
+    owns_dlc: bool = False,
 ) -> EvaluationResult:
     """Evaluate a parsed Diablo IV Item against a BuildProfile with transparent reasoning."""
     stage_name = build.stage_label
@@ -499,7 +539,7 @@ def evaluate_item(
             ],
         )
 
-    slot_rec = _build_slot_recommendation(rules)
+    slot_rec = _build_slot_recommendation(rules, class_name=build.class_name, owns_dlc=owns_dlc)
     matched, unwanted, missing = _evaluate_affixes(item.affixes, rules)
     reasons: list[str] = []
     if duplicate_resist_notes:
@@ -556,7 +596,9 @@ def evaluate_item(
             unique_match=unique_hit.name,
             reasons=reasons,
             slot_recommendation=slot_rec,
-            crafting_plan=_build_crafting_plan(item, rules, verdict, None, None),
+            crafting_plan=_build_crafting_plan(
+                item, rules, verdict, None, None, class_name=build.class_name, owns_dlc=owns_dlc
+            ),
             upgrade_comparison=upgrade_cmp,
         )
 
@@ -649,7 +691,9 @@ def evaluate_item(
             aspect_match=aspect_hit.name if aspect_hit else None,
             reasons=reasons,
             slot_recommendation=slot_rec,
-            crafting_plan=_build_crafting_plan(item, rules, "KEEP", reroll_hint, aspect_hit),
+            crafting_plan=_build_crafting_plan(
+                item, rules, "KEEP", reroll_hint, aspect_hit, class_name=build.class_name, owns_dlc=owns_dlc
+            ),
             upgrade_comparison=upgrade_cmp,
         )
 
@@ -685,13 +729,18 @@ def evaluate_item(
             aspect_match=aspect_hit.name if aspect_hit else None,
             reasons=reasons,
             slot_recommendation=slot_rec,
-            crafting_plan=_build_crafting_plan(item, rules, "ENCHANT", suggestion, aspect_hit),
+            crafting_plan=_build_crafting_plan(
+                item, rules, "ENCHANT", suggestion, aspect_hit, class_name=build.class_name, owns_dlc=owns_dlc
+            ),
             upgrade_comparison=upgrade_cmp,
         )
 
     # Codex / Aspect extraction candidate
     if aspect_hit is not None:
         headline = f"Low affix match ({n_matched}/{n_total}), but carries target aspect '{aspect_hit.name}'."
+        reasons.append(
+            "Tip: Salvage at Blacksmith -> Salvage tab to save/upgrade this Aspect in your Codex of Power."
+        )
         return EvaluationResult(
             verdict="ASPECT",
             headline=headline,

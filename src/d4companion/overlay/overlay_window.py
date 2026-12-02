@@ -273,8 +273,13 @@ class OverlayCard(QWidget):
                     f"<div style='color:#b5c7d3; font-size:11px;'>Tempers: {esc(', '.join(rec.recommended_tempers))}</div>"
                 )
             if rec.recommended_gems:
+                gem_lbl = "Gems (Base Game)" if rec.dlc_note else "Gems / Runes"
                 rec_rows.append(
-                    f"<div style='color:#b8b0a4; font-size:10.5px;'>Gems: {esc(', '.join(rec.recommended_gems))}</div>"
+                    f"<div style='color:#b8b0a4; font-size:10.5px;'>{gem_lbl}: {esc(', '.join(rec.recommended_gems))}</div>"
+                )
+            if rec.dlc_note:
+                rec_rows.append(
+                    f"<div style='color:#9fb6c9; font-size:10px;'>&#9432; {esc(rec.dlc_note)}</div>"
                 )
             parts.append(
                 f"<table width='100%' cellspacing='0' cellpadding='6' style='margin-top:6px;'><tr>"

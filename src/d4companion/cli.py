@@ -43,11 +43,16 @@ def _cmd_audit(argv: list[str]) -> int:
     parser.add_argument("--build", type=Path, required=True, help="Path to YAML/JSON build profile.")
     parser.add_argument("--stage", default=None, help="Optional build stage (starter / ancestral / endgame).")
     parser.add_argument("--ledger", type=Path, default=None, help="Optional path to character_gear.json.")
+    parser.add_argument(
+        "--owns-dlc",
+        action="store_true",
+        help="Enable expansion DLC recommendations (Vessel of Hatred Runewords, etc.).",
+    )
     args = parser.parse_args(argv)
 
     profile = load_build_profile(args.build, stage=args.stage)
     ledger = GearLedger(args.ledger) if args.ledger else GearLedger()
-    report = audit_character(profile, ledger)
+    report = audit_character(profile, ledger, owns_dlc=args.owns_dlc)
     print(report.format_text())
     return 0
 
@@ -100,6 +105,11 @@ def main(argv: list[str] | None = None) -> int:
         help="Force JSON output even when --build is provided.",
     )
     parser.add_argument(
+        "--owns-dlc",
+        action="store_true",
+        help="Keep expansion DLC Runeword recommendations instead of substituting Base-Game Gems.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=None,
@@ -109,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
 
     build_profile = load_build_profile(args.build, stage=args.stage) if args.build else None
     ledger = GearLedger(args.ledger) if args.ledger else None
-    scanner = TooltipScanner(engine=args.engine, build=build_profile, ledger=ledger)
+    scanner = TooltipScanner(engine=args.engine, build=build_profile, ledger=ledger, owns_dlc=args.owns_dlc)
     res = scanner.scan_file(args.image, mode=args.mode)
     if not res.found or not res.items:
         print(f"ERROR: {res.error or 'Tooltip not found.'}", file=sys.stderr)

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "d4companion"
 version = "0.1.0"
 description = "Lightweight Diablo IV build companion: tooltip detection, OCR, item parsing, build evaluation, and in-game overlay."
-readme = "PROJECT.md"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",
