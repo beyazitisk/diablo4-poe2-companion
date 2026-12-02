@@ -147,6 +147,8 @@ Selected high-leverage upgrades queued for the next implementation wave:
 | **V3-6** | **Multi-Slot Equipment (`Ring 1/2`, `2H Bludgeon/Slash`, `1H Dual-Wield`) & Character Profiles** | Separates twin slots (`ring_1` / `ring_2`, `one_handed_weapon_1` / `2`, `two_handed_bludgeoning` / `slashing`) in `GearLedger` and adds independent per-character profiles so multi-character seasons never collide. | Medium | Planned |
 | **V3-7** | **Multi-Resolution (1440p / 4K / 21:9 Ultrawide) & Windows DPI (125%–150%) Calibration** | Resolution-independent detector thresholds, DPI-aware Win32 cursor/capture coordinate scaling, and automated synthetic/real test coverage across 1080p, 1440p, 4K, and Ultrawide frames. | Medium | Planned |
 | **V3-8** | **1-Click Portable Windows `.exe` Release & Optional Auto-Start** | Packaged standalone `dist/D4BuildCompanion/` build via PyInstaller (no Python/venv setup for end users) plus optional quiet Windows startup toggle in Settings. | Small | Planned |
+| **V3-9** | **In-Game `F3` Quick Hover Auto-Scan Toggle + Card Mode** | Global `F3` hotkey to toggle passive Hover Auto-Scan (Town Triage) on/off right inside Diablo IV without Alt-Tabbing (user moves mouse manually — 0% automated input, 100% ToS-safe), plus option to pick Compact Pill vs Full Card during auto-scan. | Small | Planned |
+| **V3-10** | **Comprehensive Illustrated User Manual (`USER_GUIDE_TR.md` & `USER_GUIDE_EN.md`)** | Complete step-by-step handbook (Turkish + English) covering installation, Diablo IV display/tooltip settings, all hotkeys (`F2`/`F3`/`F4`/`F5`), importing from Maxroll/D4Builds/Mobalytics, Base-Game (No-DLC) alternatives, Skill Tree & Paragon 21×21 usage, Torment Caps, and troubleshooting FAQ. | Small | Planned |
 
 ---
 
