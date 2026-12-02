@@ -20,6 +20,7 @@ from d4companion.live import (
     play_triage_chime,
 )
 from d4companion.overlay.audit_dialog import AuditDialog
+from d4companion.overlay.build_manager import BuildManagerDialog
 from d4companion.overlay.import_dialog import ImportBuildDialog
 from d4companion.overlay.overlay_window import OverlayCard
 from d4companion.paths import get_builds_dir, get_runtime_root
@@ -162,6 +163,10 @@ class CompanionController:
         act_audit = QAction("Audit My Build (Farm & Obols)...", menu)
         act_audit.triggered.connect(self._open_audit_dialog)
         menu.addAction(act_audit)
+
+        act_mgr = QAction("Build Manager & Website Importer...", menu)
+        act_mgr.triggered.connect(self._open_build_manager)
+        menu.addAction(act_mgr)
 
         act_hide = QAction("Hide Overlay", menu)
         act_hide.triggered.connect(self.overlay.hide)
@@ -327,6 +332,28 @@ class CompanionController:
         report = audit_character(self.active_build, self.ledger)
         dlg = AuditDialog(report, on_reset_ledger=self._reset_equipped_gear)
         dlg.exec()
+
+    def _open_build_manager(self) -> None:
+        dlg = BuildManagerDialog(
+            builds_dir=self.builds_dir,
+            active_build_id=self._base_build.id if self._base_build else None,
+            on_activate_build=self._on_manager_activate_build,
+        )
+        dlg.exec()
+        self._rebuild_build_menu()
+        self._rebuild_stage_menu()
+
+    def _on_manager_activate_build(self, prof: BuildProfile) -> None:
+        self._base_build = prof
+        self.active_stage = None
+        self._resolve_active_build()
+        self._rebuild_build_menu()
+        self._rebuild_stage_menu()
+        self.overlay.show_notice(
+            "Active Build Updated",
+            f"{prof.name} ({prof.class_name}, {len(prof.slots)} slots)",
+            duration_ms=2600,
+        )
 
     def _open_import_dialog(self) -> None:
         dlg = ImportBuildDialog(self.builds_dir)

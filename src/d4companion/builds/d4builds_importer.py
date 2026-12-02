@@ -269,6 +269,17 @@ def parse_d4builds_dom(html_text: str, url: str = "") -> tuple[dict[str, Any] | 
                 b["tempers"].append(clean_t)
                 continue
 
+            # D4Builds Horadric/Transfigure stat slots can hold a Legendary Aspect name (e.g. 'Aspect of Anger Management')
+            if "aspect" in stat_txt.lower():
+                b["aspects"].append(
+                    {
+                        "name": stat_txt,
+                        "match_phrases": _default_phrases(stat_txt),
+                        "source": lookup_aspect_source(stat_txt),
+                    }
+                )
+                continue
+
             key, disp, score = match_affix_label(stat_txt, score_cutoff=78.0)
             if key and key != "unknown_affix":
                 b["affixes"].append((key, disp or stat_txt, is_ga_prio))

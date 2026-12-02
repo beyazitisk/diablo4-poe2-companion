@@ -35,6 +35,7 @@ dev = [
 [project.scripts]
 d4companion = "d4companion.cli:main"
 d4companion-overlay = "d4companion.overlay.app:main"
+d4companion-builds = "d4companion.overlay.build_manager:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

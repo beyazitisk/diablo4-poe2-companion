@@ -317,14 +317,19 @@ def test_colonless_browser_copy_paste_and_d4builds_dom(tmp_path: Path):
       <div class="builder__stat">
         <div class="dropdown__button__wrapper"><img alt="Tempering Stat"><span>Maximum Life (Worldly Endurance - Defensive)</span></div>
       </div>
+      <div class="builder__stat">
+        <div class="dropdown__button__wrapper"><span>Aspect of Anger Management</span></div>
+      </div>
     </div>
     </body></html>
     """
-    d4_dict, _w, err = parse_d4builds_dom(sample_dom, url="https://d4builds.gg/builds/test/")
+    d4_dict, warns, err = parse_d4builds_dom(sample_dom, url="https://d4builds.gg/builds/test/")
     assert err is None and d4_dict is not None
+    assert warns == []
     assert d4_dict["class"] == "Barbarian"
     helm = d4_dict["slots"]["helm"]
     assert helm["preferred_uniques"][0]["name"] == "Tuskhelm of Joritz the Mighty"
+    assert helm["preferred_aspects"][0]["name"] == "Aspect of Anger Management"
     assert helm["affixes"][0]["key"] == "strength" and helm["affixes"][0]["priority"] == "core"
     assert helm["recommended_tempers"] == ["Maximum Life"]
     assert helm["recommended_gems"] == ["Bac"]

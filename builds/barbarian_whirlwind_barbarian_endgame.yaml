@@ -1,0 +1,294 @@
+schema_version: '1.1'
+id: barbarian_whirlwind_barbarian_endgame
+name: Whirlwind Barbarian Endgame
+class: Barbarian
+description: 'Imported from D4Builds: https://d4builds.gg/builds/whirlwind-barbarian-endgame/?var=1'
+min_item_power: 750
+stages:
+  starter:
+    label: Starter (Leveling / T1)
+    min_item_power: 700
+    min_rarity: rare
+    min_matches_keep: 2
+    min_ga: 0
+    ignore_uniques: true
+  ancestral:
+    label: Ancestral (Torment 2-3)
+    min_item_power: 750
+    min_rarity: legendary
+    min_matches_keep: 2
+    min_ga: 0
+  endgame:
+    label: Endgame (Torment 4 / Pit Push)
+    min_item_power: 800
+    min_rarity: legendary
+    min_matches_keep: 3
+    min_ga: 1
+slots:
+  helm:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+    - key: strength
+      priority: core
+      display_name: Strength
+    - key: maximum_resource
+      priority: core
+      display_name: Maximum Resource
+    - key: cooldown_reduction
+      priority: high
+      display_name: Cooldown Reduction
+    - key: life_regeneration
+      priority: high
+      display_name: Life Regeneration
+    preferred_uniques:
+    - name: Tuskhelm of Joritz the Mighty
+      source: Echo of Duriel / Echo of Andariel (Lair Boss)
+    recommended_tempers:
+    - Maximum Life
+    recommended_gems:
+    - Igni
+    - Gar
+  chest:
+    min_rarity: rare
+    min_matches_keep: 3
+    affixes:
+    - key: life_regeneration
+      priority: core
+      display_name: Life Regeneration
+    - key: maximum_resource
+      priority: core
+      display_name: Maximum Resource
+    - key: strength
+      priority: high
+      display_name: Strength
+    - key: maximum_life
+      priority: high
+      display_name: Maximum Life
+    - key: damage_reduction
+      priority: useful
+      display_name: Damage Reduction
+    preferred_aspects:
+    - name: Aspect of Disobedience
+      match_phrases:
+      - Disobedience
+      source: 'Dungeon: Halls of the Damned (Kehjistan) — unlocks in Codex'
+    recommended_tempers:
+    - Maximum Life
+    recommended_gems:
+    - Cir
+    - Mot
+  gloves:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+    - key: ranks_to_whirlwind
+      priority: core
+      display_name: Ranks to Whirlwind
+    - key: damage
+      priority: core
+      display_name: Damage
+    - key: strength
+      priority: high
+      display_name: Strength
+    - key: physical_damage
+      priority: useful
+      display_name: Physical Damage
+    preferred_uniques:
+    - name: Gohr's Devastating Grips
+      source: Echo of Varshan (Malignant Hearts — Tree of Whispers)
+    recommended_tempers:
+    - Critical Strike Damage
+  pants:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+    - key: strength
+      priority: core
+      display_name: Strength
+    - key: armor
+      priority: core
+      display_name: Armor
+    - key: life_regeneration
+      priority: core
+      display_name: Life Regeneration
+    - key: maximum_life
+      priority: high
+      display_name: Maximum Life
+    - key: critical_strike_chance
+      priority: useful
+      display_name: Critical Strike Chance
+    preferred_uniques:
+    - name: Tibault's Will
+      source: Echo of Duriel / Echo of Andariel (Lair Boss)
+    recommended_tempers:
+    - Maximum Life
+    recommended_gems:
+    - Ruby
+  boots:
+    min_rarity: rare
+    min_matches_keep: 3
+    affixes:
+    - key: movement_speed
+      priority: core
+      display_name: Movement Speed
+    - key: life_regeneration
+      priority: core
+      display_name: Life Regeneration
+    - key: maximum_life
+      priority: core
+      display_name: Maximum Life
+    - key: strength
+      priority: high
+      display_name: Strength
+    - key: critical_strike_chance
+      priority: useful
+      display_name: Critical Strike Chance
+    - key: damage_reduction
+      priority: useful
+      display_name: Damage Reduction
+    preferred_aspects:
+    - name: Earthstriker's Aspect
+      match_phrases:
+      - Earthstriker
+      source: World Drop / Helltide Chests / Obols (Gamble 1H Weapons or Gloves)
+    recommended_tempers:
+    - Movement Speed
+  two_handed_weapon:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+    - key: strength
+      priority: core
+      display_name: Strength
+    - key: critical_strike_chance
+      priority: core
+      display_name: Critical Strike Chance
+    - key: damage
+      priority: core
+      display_name: Damage
+    - key: maximum_life
+      priority: useful
+      display_name: Maximum Life
+    - key: physical_damage
+      priority: useful
+      display_name: Physical Damage
+    - key: weapon_damage
+      priority: useful
+      display_name: Weapon Damage
+    preferred_uniques:
+    - name: The Grandfather
+      source: 'Mythic Unique — Duriel, Andariel, or Tormented Lair Bosses (or Craft:
+        2 Resplendent Sparks + Runes)'
+    preferred_aspects:
+    - name: Aspect of Channeling
+      match_phrases:
+      - Channeling
+      source: World Drop / Helltide Chests / Obols (Gamble 1H Weapons or Gloves)
+    recommended_tempers:
+    - Critical Strike Damage
+    - Critical Strike Chance
+    recommended_gems:
+    - Skull
+  one_handed_weapon:
+    min_rarity: legendary
+    min_matches_keep: 3
+    affixes:
+    - key: damage
+      priority: core
+      display_name: Damage
+    - key: maximum_resource
+      priority: core
+      display_name: Maximum Resource
+    - key: strength
+      priority: high
+      display_name: Strength
+    - key: all_damage_multiplier
+      priority: high
+      display_name: All Damage Multiplier
+    - key: maximum_life
+      priority: useful
+      display_name: Maximum Life
+    - key: physical_damage
+      priority: useful
+      display_name: Physical Damage
+    preferred_uniques:
+    - name: Ramaladni's Magnum Opus
+      source: Grigoire (Living Steel — Helltide) / Lord Zir (Exquisite Blood)
+    preferred_aspects:
+    - name: Heavy Hitting Aspect
+      match_phrases:
+      - Heavy
+      - Hitting
+      source: World Drop / Helltide Chests / Obols (Gamble 1H Weapons or Gloves)
+    recommended_tempers:
+    - Critical Strike Chance
+    recommended_gems:
+    - Skull
+    - Cir
+  amulet:
+    min_rarity: rare
+    min_matches_keep: 3
+    affixes:
+    - key: maximum_resistance_to_all_elements
+      priority: core
+      display_name: Maximum Resistance to All Elements
+    - key: damage
+      priority: core
+      display_name: Damage
+    - key: critical_strike_chance
+      priority: high
+      display_name: Critical Strike Chance
+    - key: damage_to_close_enemies
+      priority: useful
+      display_name: Damage to Close Enemies
+    preferred_aspects:
+    - name: Crushing Aspect
+      match_phrases:
+      - Crushing
+      source: World Drop / Obols (Gamble 1H Weapons or Gloves — Offensive pool)
+    - name: Aspect of Anger Management
+      match_phrases:
+      - Anger
+      - Management
+      source: 'Dungeon: Dark Ravine (Dry Steppes) — unlocks in Codex'
+    recommended_tempers:
+    - Cooldown Reduction
+    recommended_gems:
+    - Emerald
+  ring:
+    min_rarity: rare
+    min_matches_keep: 3
+    affixes:
+    - key: critical_strike_chance
+      priority: core
+      display_name: Critical Strike Chance
+    - key: cooldown_reduction
+      priority: core
+      display_name: Cooldown Reduction
+    - key: damage
+      priority: core
+      display_name: Damage
+    - key: resource_generation
+      priority: core
+      display_name: Resource Generation
+    - key: maximum_resistance_to_all_elements
+      priority: useful
+      display_name: Maximum Resistance to All Elements
+    - key: lucky_hit_deal_lightning_damage
+      priority: useful
+      display_name: 'Lucky Hit: Chance to Deal Lightning Damage'
+    preferred_aspects:
+    - name: Aspect of the Warpath
+      match_phrases:
+      - Warpath
+      source: World Drop / Helltide Chests / Obols (Gamble 1H Weapons or Gloves)
+    - name: Edgemaster's Aspect
+      match_phrases:
+      - Edgemaster
+      source: 'Dungeon: Oldstones (Scosglen) — unlocks in Codex'
+    recommended_tempers:
+    - Cooldown Reduction
+    recommended_gems:
+    - Topaz
+    - Ruby
