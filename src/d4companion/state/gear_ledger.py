@@ -16,9 +16,52 @@ from d4companion.models import (
     SocketEntry,
 )
 
+from d4companion.i18n import slot_label
 from d4companion.paths import get_runtime_root
 
 _DEFAULT_LEDGER_PATH = get_runtime_root() / "character_gear.json"
+
+_TWIN_SUBSLOTS: dict[str, tuple[str, str]] = {
+    "ring": ("ring_1", "ring_2"),
+    "one_handed_weapon": ("one_handed_weapon_1", "one_handed_weapon_2"),
+    "two_handed_weapon": ("two_handed_bludgeoning", "two_handed_slashing"),
+}
+
+_SUBSLOT_TO_CANONICAL: dict[str, str] = {
+    sub: canon for canon, subs in _TWIN_SUBSLOTS.items() for sub in subs
+}
+
+
+def canonical_slot_key(storage_slot: str) -> str:
+    return _SUBSLOT_TO_CANONICAL.get(storage_slot.lower(), storage_slot.lower())
+
+
+def resolve_storage_slot(item: Item, existing_bucket: dict[str, Any]) -> str:
+    """Resolve storage sub-slot for twin equipment (Ring 1/2, 1H Weapon 1/2, 2H Bludgeoning/Slashing)."""
+    slot = item.slot.lower()
+    if slot == "two_handed_weapon":
+        itype = (item.item_type or "").lower()
+        if "mace" in itype or "bludgeon" in itype:
+            return "two_handed_bludgeoning"
+        if any(k in itype for k in ("sword", "axe", "polearm", "slash", "glaive")):
+            return "two_handed_slashing"
+        return "two_handed_weapon"
+
+    if slot in ("ring", "one_handed_weapon"):
+        s1, s2 = _TWIN_SUBSLOTS[slot]
+        r1 = existing_bucket.get(s1)
+        r2 = existing_bucket.get(s2)
+        name_up = item.name.upper()
+        if r1 is None or (isinstance(r1.get("item"), dict) and str(r1["item"].get("name", "")).upper() == name_up):
+            return s1
+        if r2 is None or (isinstance(r2.get("item"), dict) and str(r2["item"].get("name", "")).upper() == name_up):
+            return s2
+        # Both occupied by different names -> replace the older scanned slot
+        t1 = str(r1.get("scanned_at", ""))
+        t2 = str(r2.get("scanned_at", ""))
+        return s1 if t1 <= t2 else s2
+
+    return slot
 
 _SINGLE_ELEMENT_RESISTS = {
     "fire_resistance": "Fire Resistance",
@@ -115,13 +158,21 @@ class EquippedSlotRecord:
     scanned_at: str
     item: Item
 
-    def age_label(self) -> str:
+    def age_label(self, lang: str = "en") -> str:
         try:
             dt = datetime.fromisoformat(self.scanned_at)
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
             delta = datetime.now(timezone.utc) - dt
             secs = max(0, int(delta.total_seconds()))
+            if lang == "tr":
+                if secs < 60:
+                    return "az önce tarandı"
+                if secs < 3600:
+                    return f"{secs // 60} dk önce"
+                if secs < 86400:
+                    return f"{secs // 3600} sa önce"
+                return f"{secs // 86400} gün önce"
             if secs < 60:
                 return "scanned just now"
             if secs < 3600:
@@ -130,16 +181,31 @@ class EquippedSlotRecord:
                 return f"scanned {secs // 3600}h ago"
             return f"scanned {secs // 86400}d ago"
         except Exception:
-            return "scanned earlier"
+            return "daha önce tarandı" if lang == "tr" else "scanned earlier"
 
 
 class GearLedger:
-    """Persists scanned EQUIPPED items per build so new drops compare against your actual gear."""
+    """Persists scanned EQUIPPED items per character & build (supporting twin slots like Ring 1/2 & 2H weapons)."""
 
     def __init__(self, path: str | Path = _DEFAULT_LEDGER_PATH) -> None:
         self.path = Path(path)
         self._data: dict[str, dict[str, dict[str, Any]]] = {}
         self.load()
+
+    @staticmethod
+    def _bucket_key(build_id: str, character: str = "Default") -> str:
+        bid = build_id or "default"
+        ch = (character or "Default").strip()
+        if not ch or ch == "Default":
+            return bid
+        return f"{ch}::{bid}"
+
+    def list_characters(self) -> list[str]:
+        chars = {"Default"}
+        for key in self._data:
+            if "::" in key:
+                chars.add(key.split("::", 1)[0])
+        return sorted(chars, key=lambda c: (0 if c == "Default" else 1, c.lower()))
 
     def load(self) -> None:
         if not self.path.exists():
@@ -157,48 +223,87 @@ class GearLedger:
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            "schema_version": "1.0",
+            "schema_version": "1.1",
             "builds": self._data,
         }
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.path)
 
-    def record_equipped(self, build_id: str, item: Item) -> bool:
-        """Save an equipped gear item into the ledger for its slot."""
+    def record_equipped(
+        self,
+        build_id: str,
+        item: Item,
+        character: str = "Default",
+        sub_slot: str | None = None,
+    ) -> bool:
+        """Save an equipped gear item into the ledger for its slot (supports twin slots & characters)."""
         if not item.slot or item.slot in ("gem", "unknown"):
             return False
         now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        build_bucket = self._data.setdefault(build_id or "default", {})
-        build_bucket[item.slot] = {
-            "slot": item.slot,
+        bkey = self._bucket_key(build_id, character)
+        build_bucket = self._data.setdefault(bkey, {})
+        storage_key = sub_slot or resolve_storage_slot(item, build_bucket)
+        build_bucket[storage_key] = {
+            "slot": storage_key,
+            "canonical_slot": item.slot,
             "scanned_at": now_iso,
             "item": item.to_dict(),
         }
         self.save()
         return True
 
-    def record_if_equipped(self, build_id: str, item: Item) -> bool:
+    def record_if_equipped(self, build_id: str, item: Item, character: str = "Default") -> bool:
         if not item.is_equipped:
             return False
-        return self.record_equipped(build_id, item)
+        return self.record_equipped(build_id, item, character=character)
 
-    def get_equipped(self, build_id: str, slot: str) -> EquippedSlotRecord | None:
-        bucket = self._data.get(build_id or "default", {})
-        rec = bucket.get(slot.lower())
-        if not rec or "item" not in rec:
-            return None
-        try:
-            return EquippedSlotRecord(
-                slot=rec["slot"],
-                scanned_at=rec.get("scanned_at", ""),
-                item=item_from_dict(rec["item"]),
-            )
-        except Exception:
-            return None
+    def get_equipped_list(
+        self,
+        build_id: str,
+        slot: str,
+        character: str = "Default",
+    ) -> list[EquippedSlotRecord]:
+        """Return all equipped records matching a canonical slot (e.g. both Ring 1 & Ring 2)."""
+        bucket = self._data.get(self._bucket_key(build_id, character), {})
+        sl = slot.lower()
+        candidate_keys = [sl] + list(_TWIN_SUBSLOTS.get(sl, ()))
+        out: list[EquippedSlotRecord] = []
+        seen: set[str] = set()
+        for k in candidate_keys:
+            if k in seen:
+                continue
+            seen.add(k)
+            rec = bucket.get(k)
+            if not rec or "item" not in rec:
+                continue
+            try:
+                out.append(
+                    EquippedSlotRecord(
+                        slot=rec.get("slot", k),
+                        scanned_at=rec.get("scanned_at", ""),
+                        item=item_from_dict(rec["item"]),
+                    )
+                )
+            except Exception:
+                continue
+        return out
 
-    def get_all_equipped(self, build_id: str) -> dict[str, EquippedSlotRecord]:
-        bucket = self._data.get(build_id or "default", {})
+    def get_equipped(
+        self,
+        build_id: str,
+        slot: str,
+        character: str = "Default",
+    ) -> EquippedSlotRecord | None:
+        recs = self.get_equipped_list(build_id, slot, character=character)
+        return recs[0] if recs else None
+
+    def get_all_equipped(
+        self,
+        build_id: str,
+        character: str = "Default",
+    ) -> dict[str, EquippedSlotRecord]:
+        bucket = self._data.get(self._bucket_key(build_id, character), {})
         out: dict[str, EquippedSlotRecord] = {}
         for slot, rec in bucket.items():
             if "item" not in rec:
@@ -213,9 +318,15 @@ class GearLedger:
                 continue
         return out
 
-    def find_duplicate_resistance_notes(self, build_id: str, candidate: Item) -> list[str]:
+    def find_duplicate_resistance_notes(
+        self,
+        build_id: str,
+        candidate: Item,
+        character: str = "Default",
+        lang: str = "en",
+    ) -> list[str]:
         """Warn if a candidate carries a single-element resistance already stacked on other equipped slots."""
-        equipped_map = self.get_all_equipped(build_id)
+        equipped_map = self.get_all_equipped(build_id, character=character)
         if not equipped_map:
             return []
         notes: list[str] = []
@@ -228,20 +339,26 @@ class GearLedger:
             other_slots = [
                 sl
                 for sl, rec in equipped_map.items()
-                if sl != candidate.slot
+                if canonical_slot_key(sl) != candidate.slot
                 and any(a.canonical_name == res_key for a in rec.item.affixes)
             ]
             if len(other_slots) >= 2:
                 label = _SINGLE_ELEMENT_RESISTS[res_key]
-                slots_txt = ", ".join(s.replace("_", " ").title() for s in sorted(other_slots))
-                notes.append(
-                    f"You already stack {label} on {slots_txt} — consider rerolling it if capped (70%)."
-                )
+                slots_txt = ", ".join(slot_label(canonical_slot_key(s), lang) for s in sorted(other_slots))
+                if lang == "tr":
+                    notes.append(
+                        f"{slots_txt} slotlarında zaten {label} biriktirmişsin — %70 sınırındaysan bunu Enchant ile değiştir."
+                    )
+                else:
+                    notes.append(
+                        f"You already stack {label} on {slots_txt} — consider rerolling it if capped (70%)."
+                    )
         return notes
 
-    def clear_build(self, build_id: str) -> None:
-        if build_id in self._data:
-            del self._data[build_id]
+    def clear_build(self, build_id: str, character: str = "Default") -> None:
+        bkey = self._bucket_key(build_id, character)
+        if bkey in self._data:
+            del self._data[bkey]
             self.save()
 
     def clear_all(self) -> None:

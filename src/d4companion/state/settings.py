@@ -17,6 +17,11 @@ class UserSettings:
     lord_of_hatred: bool = False
     torment_tier: int = 1
     onboarding_seen: bool = False
+    active_character: str = "Default"
+    triage_full_card: bool = False
+    event_alerts: bool = True
+    bridge_enabled: bool = True
+    bridge_port: int = 18444
 
     @property
     def dlc_config(self) -> DlcConfig:
@@ -48,6 +53,11 @@ class UserSettings:
                 lord_of_hatred=bool(raw.get("lord_of_hatred", False)),
                 torment_tier=max(0, min(4, int(raw.get("torment_tier", 1)))),
                 onboarding_seen=bool(raw.get("onboarding_seen", False)),
+                active_character=str(raw.get("active_character", "Default")).strip() or "Default",
+                triage_full_card=bool(raw.get("triage_full_card", False)),
+                event_alerts=bool(raw.get("event_alerts", True)),
+                bridge_enabled=bool(raw.get("bridge_enabled", True)),
+                bridge_port=int(raw.get("bridge_port", 18444)),
             )
         except Exception:
             return cls()

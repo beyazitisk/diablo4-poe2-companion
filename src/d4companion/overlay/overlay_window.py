@@ -219,6 +219,26 @@ class OverlayCard(QWidget):
                 f"&#9733; {esc(tr('aspect', lang))}: <b>{esc(ev.aspect_match)}</b></div>"
             )
 
+        # Cross-Build High Trade Value Banner (protects beginners from salvaging multi-GA meta drops!)
+        if ev.trade_alert is not None:
+            ta = ev.trade_alert
+            parts.append(
+                f"<table width='100%' cellspacing='0' cellpadding='6' style='margin-top:6px;'><tr>"
+                f"<td style='background-color:#2a1738; border:1px solid #8e44ad; color:#e9c7ff; font-size:11.5px;'>"
+                f"<b>&#9830; {esc(ta.headline)}</b><br>"
+                f"<span style='color:#d4b3eb; font-size:11px;'>{esc(ta.reason)}</span>"
+                f"</td></tr></table>"
+            )
+
+        # Live Codex of Power Roll Upgrade Banner
+        if ev.codex_upgrade is not None and ev.codex_upgrade.is_upgrade:
+            parts.append(
+                f"<table width='100%' cellspacing='0' cellpadding='5' style='margin-top:6px;'><tr>"
+                f"<td style='background-color:#132838; border:1px solid #2e86c1; color:#9bd4ff; font-size:11px;'>"
+                f"<b>&#8679; {esc(ev.codex_upgrade.format_message(lang))}</b>"
+                f"</td></tr></table>"
+            )
+
         # Affixes list
         if ev.matched_affixes or ev.unwanted_affixes:
             parts.append("<div style='margin-top:5px; border-top:1px solid #302a26; padding-top:5px;'>")

@@ -29,6 +29,7 @@ from .schema import (
     TalismanSpec,
     UniqueTarget,
 )
+from .trade_advisor import TradeAlert, evaluate_trade_value
 
 __all__ = [
     "BUILD_SCHEMA_VERSION",
@@ -52,6 +53,7 @@ __all__ = [
     "SlotRules",
     "StageConfig",
     "TalismanSpec",
+    "TradeAlert",
     "UniqueTarget",
     "UpgradeComparison",
     "UpgradeStatus",
@@ -61,6 +63,7 @@ __all__ = [
     "compare_items",
     "estimate_stats_from_ledger",
     "evaluate_item",
+    "evaluate_trade_value",
     "export_d4lf_yaml",
     "export_filter_checklist",
     "import_build",

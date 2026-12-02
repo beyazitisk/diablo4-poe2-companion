@@ -7,7 +7,7 @@ import webbrowser
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -62,9 +63,17 @@ from d4companion.data import (
     resolve_socket_recommendations,
 )
 from d4companion.data.beginner_guides import BOSS_LADDER, GLOSSARY_ENTRIES, SETUP_CHECKLIST
+from d4companion.data.milestones import PROGRESSION_MILESTONES
 from d4companion.i18n import slot_label, tr
-from d4companion.live import fetch_world_event_status
+from d4companion.live import (
+    DEFAULT_BRIDGE_PORT,
+    fetch_world_event_status,
+    generate_bookmarklet_js,
+    is_autostart_enabled,
+    set_autostart_enabled,
+)
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
+from d4companion.parsing import CharacterStatsSnapshot, scan_character_stats_image
 from d4companion.state import GearLedger, ProgressStore, TownChecklist
 
 
@@ -228,17 +237,30 @@ class ControlCenterDialog(QDialog):
         triage_enabled: bool = False,
         triage_sound: bool = True,
         debug_captures: bool = False,
+        active_character: str = "Default",
+        triage_full_card: bool = False,
+        event_alerts: bool = True,
+        bridge_enabled: bool = True,
+        bridge_port: int = DEFAULT_BRIDGE_PORT,
+        bridge_running: bool = False,
+        triage_hotkey: str = "F3",
         initial_page: int = 0,
         on_activate_build: Callable[[BuildProfile], None] | None = None,
+        on_set_character: Callable[[str], None] | None = None,
         on_toggle_voh: Callable[[bool], None] | None = None,
         on_toggle_loh: Callable[[bool], None] | None = None,
         on_set_language: Callable[[str], None] | None = None,
         on_set_engine: Callable[[str], None] | None = None,
         on_toggle_diablo_only: Callable[[bool], None] | None = None,
         on_toggle_triage: Callable[[bool], None] | None = None,
+        on_toggle_triage_full_card: Callable[[bool], None] | None = None,
         on_toggle_triage_sound: Callable[[bool], None] | None = None,
+        on_toggle_event_alerts: Callable[[bool], None] | None = None,
+        on_toggle_bridge: Callable[[bool], None] | None = None,
         on_toggle_debug: Callable[[bool], None] | None = None,
         on_reset_gear: Callable[[], None] | None = None,
+        on_reset_codex: Callable[[], None] | None = None,
+        on_scan_stats_c: Callable[[], CharacterStatsSnapshot | None] | None = None,
         on_open_skills: Callable[[], None] | None = None,
         on_open_paragon: Callable[[], None] | None = None,
         parent: QWidget | None = None,
@@ -257,17 +279,31 @@ class ControlCenterDialog(QDialog):
         self.triage_enabled = triage_enabled
         self.triage_sound = triage_sound
         self.debug_captures = debug_captures
+        self.active_character = (active_character or "Default").strip() or "Default"
+        self.triage_full_card = triage_full_card
+        self.event_alerts = event_alerts
+        self.bridge_enabled = bridge_enabled
+        self.bridge_port = bridge_port
+        self.bridge_running = bridge_running
+        self.triage_hotkey = triage_hotkey
+        self._last_stats_snapshot: CharacterStatsSnapshot | None = None
 
         self._cb_activate_build = on_activate_build
+        self._cb_set_character = on_set_character
         self._cb_toggle_voh = on_toggle_voh
         self._cb_toggle_loh = on_toggle_loh
         self._cb_set_language = on_set_language
         self._cb_set_engine = on_set_engine
         self._cb_toggle_diablo_only = on_toggle_diablo_only
         self._cb_toggle_triage = on_toggle_triage
+        self._cb_toggle_triage_full_card = on_toggle_triage_full_card
         self._cb_toggle_triage_sound = on_toggle_triage_sound
+        self._cb_toggle_event_alerts = on_toggle_event_alerts
+        self._cb_toggle_bridge = on_toggle_bridge
         self._cb_toggle_debug = on_toggle_debug
         self._cb_reset_gear = on_reset_gear
+        self._cb_reset_codex = on_reset_codex
+        self._cb_scan_stats_c = on_scan_stats_c
         self._cb_open_skills = on_open_skills
         self._cb_open_paragon = on_open_paragon
 
@@ -393,6 +429,29 @@ class ControlCenterDialog(QDialog):
 
         tb_l.addStretch(1)
 
+        # Character profile switcher (multi-character GearLedger isolation)
+        char_lbl = QLabel(tr("char_profile_lbl", self.lang))
+        char_lbl.setStyleSheet("color: #9e9488; font-size: 11px;")
+        tb_l.addWidget(char_lbl)
+
+        char_cb = QComboBox()
+        chars = list(self.ledger.list_characters())
+        if self.active_character not in chars:
+            chars.append(self.active_character)
+        for ch in chars:
+            char_cb.addItem(ch, ch)
+        char_cb.setCurrentText(self.active_character)
+        char_cb.setFixedWidth(120)
+        char_cb.currentTextChanged.connect(self._switch_character)
+        tb_l.addWidget(char_cb)
+
+        new_ch_btn = QPushButton("+")
+        new_ch_btn.setToolTip(tr("btn_new_char", self.lang))
+        new_ch_btn.setFixedWidth(34)
+        new_ch_btn.setStyleSheet("padding: 4px 0px; font-weight: 800; font-size: 14px;")
+        new_ch_btn.clicked.connect(self._create_character)
+        tb_l.addWidget(new_ch_btn)
+
         dlc_pill = QLabel(self.dlc_config.label(self.lang))
         dlc_pill.setObjectName("pillGold")
         tb_l.addWidget(dlc_pill)
@@ -422,6 +481,28 @@ class ControlCenterDialog(QDialog):
     def _switch_page(self, idx: int) -> None:
         self._current_page = idx
         self._stack.setCurrentIndex(idx)
+        if 0 <= idx < len(self._nav_buttons):
+            self._nav_buttons[idx].setChecked(True)
+
+    def _switch_character(self, name: str) -> None:
+        clean = (name or "Default").strip() or "Default"
+        if clean == self.active_character:
+            return
+        self.active_character = clean
+        if self._cb_set_character is not None:
+            self._cb_set_character(clean)
+        self._build_ui()
+
+    def _create_character(self) -> None:
+        title = "Yeni Karakter Profili" if self.lang == "tr" else "New Character Profile"
+        prompt = (
+            "Karakter adı gir (örn: Sezon Rogue, HC Barb):"
+            if self.lang == "tr"
+            else "Enter character profile name (e.g. Season Rogue, HC Barb):"
+        )
+        name, ok = QInputDialog.getText(self, title, prompt)
+        if ok and name.strip():
+            self._switch_character(name.strip())
 
     def _switch_language(self, new_lang: str) -> None:
         if new_lang == self.lang:
@@ -477,7 +558,13 @@ class ControlCenterDialog(QDialog):
             vl.addStretch(1)
             return _scroll_page(inner)
 
-        report = audit_character(self.active_build, self.ledger, dlc_config=self.dlc_config, lang=self.lang)
+        report = audit_character(
+            self.active_build,
+            self.ledger,
+            dlc_config=self.dlc_config,
+            lang=self.lang,
+            character=self.active_character,
+        )
 
         # KPI Row
         kpi_row = QHBoxLayout()
@@ -614,7 +701,72 @@ class ControlCenterDialog(QDialog):
 
         cols.addLayout(right_stack, 2)
         vl.addLayout(cols)
+
+        # Level 1 -> 60 -> Torment 4 Progression Roadmap Card
+        ms_card = QFrame()
+        ms_card.setObjectName("card")
+        msl = QVBoxLayout(ms_card)
+        msl.setContentsMargins(14, 12, 14, 12)
+        msl.setSpacing(8)
+
+        done_ms = self.progress.get_milestones_done()
+        ms_hdr_row = QHBoxLayout()
+        msh = QLabel(tr("sec_milestones", self.lang))
+        msh.setObjectName("sectionTitle")
+        ms_hdr_row.addWidget(msh)
+        ms_hdr_row.addStretch(1)
+        ms_badge = QLabel(f"{len(done_ms)} / {len(PROGRESSION_MILESTONES)}")
+        ms_badge.setObjectName("pillGreen" if len(done_ms) >= len(PROGRESSION_MILESTONES) else "pillGold")
+        ms_hdr_row.addWidget(ms_badge)
+        msl.addLayout(ms_hdr_row)
+
+        ms_grid = QGridLayout()
+        ms_grid.setSpacing(8)
+        next_found = False
+        for idx, m in enumerate(PROGRESSION_MILESTONES):
+            is_done = m.id in done_ms
+            is_next = not is_done and not next_found
+            if is_next:
+                next_found = True
+            item_box = QFrame()
+            item_box.setObjectName("okCard" if is_done else ("accentCard" if is_next else "kpiCard"))
+            ibl = QVBoxLayout(item_box)
+            ibl.setContentsMargins(10, 8, 10, 8)
+            ibl.setSpacing(4)
+
+            top_r = QHBoxLayout()
+            top_r.setContentsMargins(0, 0, 0, 0)
+            top_r.setSpacing(8)
+            cb = QCheckBox("")
+            cb.setChecked(is_done)
+            cb.setFixedWidth(22)
+            cb.toggled.connect(lambda st, mid=m.id: self._toggle_milestone(mid, st))
+            top_r.addWidget(cb, alignment=Qt.AlignmentFlag.AlignTop)
+
+            title_lbl = QLabel(
+                f"<span style='color:#cfa254; font-weight:700;'>[{html.escape(m.stage_tag)}]</span> "
+                f"<b style='color:#f5ecde;'>{html.escape(m.title(self.lang))}</b>"
+            )
+            title_lbl.setWordWrap(True)
+            title_lbl.setStyleSheet("font-size: 11.5px;")
+            top_r.addWidget(title_lbl, 1)
+            ibl.addLayout(top_r)
+
+            tip = QLabel(m.action(self.lang))
+            tip.setWordWrap(True)
+            tip.setStyleSheet("color: #a89e92; font-size: 10.5px; margin-left: 30px;")
+            ibl.addWidget(tip)
+            ms_grid.addWidget(item_box, idx // 2, idx % 2)
+        ms_grid.setColumnStretch(0, 1)
+        ms_grid.setColumnStretch(1, 1)
+        msl.addLayout(ms_grid)
+        vl.addWidget(ms_card)
+
         return _scroll_page(inner)
+
+    def _toggle_milestone(self, mid: str, done: bool) -> None:
+        self.progress.set_milestone_done(mid, done)
+        self._build_ui()
 
     # =========================================================================
     # PAGE 1: BUILDS & WEBSITE IMPORTER
@@ -683,6 +835,33 @@ class ControlCenterDialog(QDialog):
         self._imp_status = QLabel("")
         self._imp_status.setStyleSheet("color: #ecc77d; font-size: 11.5px;")
         il.addWidget(self._imp_status)
+
+        # 1-Click Browser Bookmarklet Strip (zero Cloudflare issues — runs inside user's own tab)
+        bm_strip = QFrame()
+        bm_strip.setObjectName("accentCard")
+        bml = QHBoxLayout(bm_strip)
+        bml.setContentsMargins(10, 7, 10, 7)
+        bml.setSpacing(10)
+        br_pill = QLabel(
+            (f"127.0.0.1:{self.bridge_port} Aktif" if self.lang == "tr" else f"127.0.0.1:{self.bridge_port} Ready")
+            if (self.bridge_enabled or self.bridge_running)
+            else ("Köprü Kapalı" if self.lang == "tr" else "Bridge Off")
+        )
+        br_pill.setObjectName("pillGreen" if (self.bridge_enabled or self.bridge_running) else "pillGold")
+        bml.addWidget(br_pill)
+        bm_lbl = QLabel(
+            "Tarayıcında (Maxroll / D4Builds / Mobalytics) tek tıkla aktarmak için yer imini kopyala:"
+            if self.lang == "tr"
+            else "Send any open build page (Maxroll / D4Builds / Mobalytics) in 1 click from your browser:"
+        )
+        bm_lbl.setWordWrap(True)
+        bm_lbl.setStyleSheet("color: #ddd4c7; font-size: 11px;")
+        bml.addWidget(bm_lbl, 1)
+        bm_btn = QPushButton(tr("btn_copy_bookmarklet", self.lang))
+        bm_btn.clicked.connect(self._copy_bookmarklet)
+        bml.addWidget(bm_btn)
+        il.addWidget(bm_strip)
+
         vl.addWidget(imp_card)
 
         # Saved Builds + Preview Splitter
@@ -776,6 +955,12 @@ class ControlCenterDialog(QDialog):
                 prof, self.lang, dlc_config=self.dlc_config, warnings=self._last_warnings.get(prof.id)
             )
         )
+
+    def _copy_bookmarklet(self) -> None:
+        cb = QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(generate_bookmarklet_js(self.bridge_port))
+        self._imp_status.setText(tr("bookmarklet_copied", self.lang))
 
     def _import_clipboard(self) -> None:
         cb = QGuiApplication.clipboard()
@@ -1063,7 +1248,9 @@ class ControlCenterDialog(QDialog):
         grid.addWidget(self._tier_cb, 0, 1)
 
         est_arm, est_res, scanned_n = (
-            estimate_stats_from_ledger(self.active_build.id, self.ledger)
+            estimate_stats_from_ledger(
+                self.active_build.id, self.ledger, character=self.active_character
+            )
             if self.active_build
             else (850, {lbl: 55.0 for _, lbl in RESIST_ELEMENTS}, 0)
         )
@@ -1087,10 +1274,24 @@ class ControlCenterDialog(QDialog):
 
         cpl.addLayout(grid)
 
+        cap_btns = QHBoxLayout()
+        cap_btns.setSpacing(6)
+        if self._cb_scan_stats_c is not None:
+            scan_c_btn = QPushButton(tr("btn_scan_stats_c", self.lang))
+            scan_c_btn.setObjectName("primaryBtn")
+            scan_c_btn.clicked.connect(self._scan_stats_live_c)
+            cap_btns.addWidget(scan_c_btn)
+
+        scan_f_btn = QPushButton(tr("btn_scan_stats_file", self.lang))
+        scan_f_btn.clicked.connect(self._scan_stats_from_file)
+        cap_btns.addWidget(scan_f_btn)
+
         chk_btn = QPushButton(tr("btn_check_caps", self.lang))
-        chk_btn.setObjectName("primaryBtn")
+        if self._cb_scan_stats_c is None:
+            chk_btn.setObjectName("primaryBtn")
         chk_btn.clicked.connect(self._run_caps)
-        cpl.addWidget(chk_btn)
+        cap_btns.addWidget(chk_btn)
+        cpl.addLayout(cap_btns)
 
         self._cap_out = QTextEdit()
         self._cap_out.setReadOnly(True)
@@ -1100,6 +1301,63 @@ class ControlCenterDialog(QDialog):
 
         vl.addLayout(cols, 1)
         return page
+
+    def _apply_stats_snapshot(self, snap: CharacterStatsSnapshot | None) -> None:
+        if snap is None or snap.parsed_field_count == 0:
+            self._cap_out.setPlainText(
+                "Karakter statları okunamadı. Diablo IV içinde 'C' -> 'Stats & Materials' panelinin açık olduğundan emin ol."
+                if self.lang == "tr"
+                else "Could not read character stats. Make sure Diablo IV's 'C' -> 'Stats & Materials' panel is visible."
+            )
+            return
+        self._last_stats_snapshot = snap
+        if snap.armor is not None:
+            self._arm_spin.setValue(int(snap.armor))
+        for elem, val in snap.resistances.items():
+            if elem in self._res_spins:
+                self._res_spins[elem].setValue(float(val))
+        self._run_caps()
+
+    def _scan_stats_live_c(self) -> None:
+        if self._cb_scan_stats_c is None:
+            return
+        self._cap_out.setPlainText(
+            "1.2 sn sonra ekran taranacak — Diablo IV 'C' -> Stats & Materials paneline geç..."
+            if self.lang == "tr"
+            else "Scanning screen in 1.2s — show Diablo IV 'C' -> Stats & Materials panel..."
+        )
+        self.showMinimized()
+
+        def _do_scan() -> None:
+            snap = self._cb_scan_stats_c() if self._cb_scan_stats_c else None
+            self.showNormal()
+            self.raise_()
+            self.activateWindow()
+            self._apply_stats_snapshot(snap)
+
+        QTimer.singleShot(1200, _do_scan)
+
+    def _scan_stats_from_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            tr("btn_scan_stats_file", self.lang),
+            str(Path.home() / "Pictures"),
+            "Images (*.png *.jpg *.jpeg *.bmp);;All Files (*)",
+        )
+        if not path:
+            return
+        try:
+            import cv2
+            from d4companion.ocr import create_ocr_backend
+
+            img = cv2.imread(path)
+            if img is None:
+                return
+            backend = create_ocr_backend(self.engine_name)
+            snap = scan_character_stats_image(img, backend)
+            self._apply_stats_snapshot(snap)
+        except Exception as exc:
+            self._cap_out.setPlainText(str(exc))
 
     def _clear_town_list(self) -> None:
         self.town_checklist.clear()
@@ -1122,6 +1380,21 @@ class ControlCenterDialog(QDialog):
             lines = [hdr, f"Armor: {rep.effective_armor} / {rep.armor_cap}{arm_st}", f"Resistances: {res_str}", ""]
         for r in rep.recommendations:
             lines.append(f"• {r}")
+        if self._last_stats_snapshot is not None:
+            extras: list[str] = []
+            s = self._last_stats_snapshot
+            if s.max_life is not None:
+                extras.append(f"Max Life: {s.max_life:,}")
+            if s.crit_chance is not None:
+                extras.append(f"Crit: {s.crit_chance:.1f}%")
+            if s.attack_speed is not None:
+                extras.append(f"Atk Spd: {s.attack_speed:.1f}%")
+            if s.cooldown_reduction is not None:
+                extras.append(f"CDR: {s.cooldown_reduction:.1f}%")
+            if extras:
+                lines.append("")
+                lbl = "Okunan Ek Statlar (C Paneli):" if self.lang == "tr" else "OCR Combat Stats (C Panel):"
+                lines.append(f"{lbl} " + " | ".join(extras))
         self._cap_out.setPlainText("\n".join(lines))
 
     # =========================================================================
@@ -1318,10 +1591,17 @@ class ControlCenterDialog(QDialog):
         cb_fg.toggled.connect(lambda v: self._call_opt(self._cb_toggle_diablo_only, v, "diablo_only"))
         c2l.addWidget(cb_fg)
 
-        cb_tr = QCheckBox(tr("tray_triage_mode", self.lang))
+        cb_tr = QCheckBox(tr("tray_triage_mode_hk", self.lang, hotkey=self.triage_hotkey))
         cb_tr.setChecked(self.triage_enabled)
         cb_tr.toggled.connect(lambda v: self._call_opt(self._cb_toggle_triage, v, "triage_enabled"))
         c2l.addWidget(cb_tr)
+
+        cb_fc = QCheckBox(tr("tray_triage_full_card", self.lang))
+        cb_fc.setChecked(self.triage_full_card)
+        cb_fc.toggled.connect(
+            lambda v: self._call_opt(self._cb_toggle_triage_full_card, v, "triage_full_card")
+        )
+        c2l.addWidget(cb_fc)
 
         cb_snd = QCheckBox(tr("tray_triage_sound", self.lang))
         cb_snd.setChecked(self.triage_sound)
@@ -1334,6 +1614,38 @@ class ControlCenterDialog(QDialog):
         c2l.addWidget(cb_dbg)
         vl.addWidget(c2)
 
+        # Card 2.5: Alerts, Browser Bridge & Windows Startup
+        c_sys = QFrame()
+        c_sys.setObjectName("card")
+        csyl = QVBoxLayout(c_sys)
+        csyl.setContentsMargins(16, 14, 16, 14)
+        csyl.setSpacing(8)
+        sh_sys = QLabel(
+            "Bildirimler, Tarayıcı Köprüsü ve Windows"
+            if self.lang == "tr"
+            else "Alerts, Browser Bridge & Windows"
+        )
+        sh_sys.setObjectName("sectionTitle")
+        csyl.addWidget(sh_sys)
+
+        cb_ev = QCheckBox(tr("tray_event_alerts", self.lang))
+        cb_ev.setChecked(self.event_alerts)
+        cb_ev.toggled.connect(
+            lambda v: self._call_opt(self._cb_toggle_event_alerts, v, "event_alerts")
+        )
+        csyl.addWidget(cb_ev)
+
+        cb_br = QCheckBox(tr("tray_bridge_enabled", self.lang, port=self.bridge_port))
+        cb_br.setChecked(self.bridge_enabled)
+        cb_br.toggled.connect(lambda v: self._call_opt(self._cb_toggle_bridge, v, "bridge_enabled"))
+        csyl.addWidget(cb_br)
+
+        cb_auto = QCheckBox(tr("tray_autostart", self.lang))
+        cb_auto.setChecked(is_autostart_enabled())
+        cb_auto.toggled.connect(self._on_autostart_toggle)
+        csyl.addWidget(cb_auto)
+        vl.addWidget(c_sys)
+
         # Card 3: Hotkeys & Maintenance
         c3 = QFrame()
         c3.setObjectName("card")
@@ -1344,24 +1656,48 @@ class ControlCenterDialog(QDialog):
         sh3.setObjectName("sectionTitle")
         c3l.addWidget(sh3)
         hk_txt = (
-            "<b>F2</b>: Üzerindeki eşyayı tara (Shift basılıyken karşılaştırmalı tarama)  •  "
-            "<b>F4</b>: Yetenek Ağacı Paneli  •  <b>F5</b>: Paragon & Glyph Paneli"
+            f"<b>F2</b>: Üzerindeki eşyayı tara (Shift basılıyken karşılaştır)  •  "
+            f"<b>{html.escape(self.triage_hotkey)}</b>: Otomatik Taramayı Aç/Kapat  •  "
+            f"<b>F4</b>: Yetenek Ağacı  •  <b>F5</b>: Paragon & Glyph"
             if self.lang == "tr"
-            else "<b>F2</b>: Scan hovered item (hold Shift for Compare View)  •  "
-            "<b>F4</b>: Skill Tree Panel  •  <b>F5</b>: Paragon & Glyph Panel"
+            else f"<b>F2</b>: Scan hovered item (hold Shift for Compare View)  •  "
+            f"<b>{html.escape(self.triage_hotkey)}</b>: Toggle Auto-Scan on Hover  •  "
+            f"<b>F4</b>: Skill Tree  •  <b>F5</b>: Paragon & Glyph"
         )
         hkl = QLabel(hk_txt)
         hkl.setWordWrap(True)
         c3l.addWidget(hkl)
 
+        maint_row = QHBoxLayout()
+        maint_row.setSpacing(8)
         rbtn = QPushButton(tr("btn_reset_gear", self.lang))
         rbtn.setObjectName("dangerBtn")
         rbtn.clicked.connect(self._on_reset_gear_click)
-        c3l.addWidget(rbtn, alignment=Qt.AlignmentFlag.AlignLeft)
+        maint_row.addWidget(rbtn)
+
+        cbtn = QPushButton(tr("btn_reset_codex", self.lang))
+        cbtn.setObjectName("dangerBtn")
+        cbtn.clicked.connect(self._on_reset_codex_click)
+        maint_row.addWidget(cbtn)
+        maint_row.addStretch(1)
+        c3l.addLayout(maint_row)
         vl.addWidget(c3)
 
         vl.addStretch(1)
         return _scroll_page(inner)
+
+    def _on_autostart_toggle(self, enabled: bool) -> None:
+        ok, err = set_autostart_enabled(enabled)
+        if not ok and err:
+            QMessageBox.warning(
+                self,
+                "Windows Başlangıç" if self.lang == "tr" else "Windows Startup",
+                err,
+            )
+
+    def _on_reset_codex_click(self) -> None:
+        if self._cb_reset_codex is not None:
+            self._cb_reset_codex()
 
     def _on_engine_pick(self, engine_key: str) -> None:
         self.engine_name = str(engine_key)
@@ -1377,5 +1713,5 @@ class ControlCenterDialog(QDialog):
         if self._cb_reset_gear is not None:
             self._cb_reset_gear()
         elif self.active_build is not None:
-            self.ledger.clear_build(self.active_build.id)
+            self.ledger.clear_build(self.active_build.id, character=self.active_character)
         self._build_ui()

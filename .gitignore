@@ -23,6 +23,7 @@ debug-captures/
 benchmark/
 character_gear.json
 character_progress.json
+codex_rolls.json
 user_settings.json
 .cache/
 *.debug.png

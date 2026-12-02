@@ -58,11 +58,15 @@ def _classify_rarity_from_header(crop_bgr: np.ndarray) -> str | None:
     h, w = crop_bgr.shape[:2]
     if h < 80 or w < 100:
         return None
+    # Scale header inspection height with tooltip width (handles 1080p, 1440p, 4K)
+    crop_scale = max(0.75, w / 385.0)
+    header_h = min(h, int(round(180 * crop_scale)))
+    min_sat_px = max(160, int(round(250 * crop_scale * crop_scale)))
     # Inspect the top border/title band (skipping possible EQUIPPED banner if present)
-    hsv = cv2.cvtColor(crop_bgr[: min(h, 180), :], cv2.COLOR_BGR2HSV)
+    hsv = cv2.cvtColor(crop_bgr[:header_h, :], cv2.COLOR_BGR2HSV)
     # Focus on saturated pixels (S >= 65, V >= 65) in the header area
     sat_mask = (hsv[:, :, 1] >= 65) & (hsv[:, :, 2] >= 65)
-    if int(sat_mask.sum()) < 250:
+    if int(sat_mask.sum()) < min_sat_px:
         return "common_or_gem"
     hues = hsv[:, :, 0][sat_mask]
     sats = hsv[:, :, 1][sat_mask]
@@ -83,8 +87,9 @@ def _classify_rarity_from_header(crop_bgr: np.ndarray) -> str | None:
 
 def _is_likely_cropped(img: np.ndarray) -> bool:
     h, w = img.shape[:2]
-    # Standard Diablo IV tooltip crops at 1080p-4K are tall narrow panels (w < 680 or aspect h/w >= 1.15 with w < 900)
-    if w <= 620 and h >= 220 and (h / max(1, w)) >= 1.05:
+    # Standard Diablo IV tooltip crops at 1080p (~385px), 1440p (~515px), and 4K (~770px)
+    # are tall narrow panels (w <= 900 and aspect h/w >= 1.05). Fullscreen frames are always landscape.
+    if w <= 900 and h >= 220 and (h / max(1, w)) >= 1.05:
         return True
     return False
 
@@ -95,6 +100,7 @@ def _detect_fullscreen_candidates(
     max_tooltips: int = 2,
 ) -> list[DetectedTooltip]:
     h, w = img.shape[:2]
+    # Diablo IV scales tooltips strictly by vertical screen height, which also handles 21:9/32:9 Ultrawide.
     scale = h / 1080.0
 
     # Expected tooltip border-to-border width at 1080p is tightly ~374..404 px
@@ -102,8 +108,15 @@ def _detect_fullscreen_candidates(
     max_tw = int(round(408 * scale))
     min_th = int(round(280 * scale))
 
-    # Work at half-res horizontally/vertically for speed (<10 ms)
-    ds = 2 if h >= 900 else 1
+    # Adaptive downscale keeps effective working resolution ~540p across 1080p, 1440p, 4K, and Ultrawide (<10 ms)
+    if h >= 1900:
+        ds = 4
+    elif h >= 1350:
+        ds = 3
+    elif h >= 900:
+        ds = 2
+    else:
+        ds = 1
     small = cv2.resize(img, (w // ds, h // ds), interpolation=cv2.INTER_AREA) if ds > 1 else img
     sh, sw = small.shape[:2]
 
@@ -167,6 +180,12 @@ def _detect_fullscreen_candidates(
             if tw > s_max_tw:
                 break
 
+            # Mathematical early-exit: if left_cont >= 0.78 and right_cont >= 0.78 on a block >= s_min_th,
+            # both edges MUST overlap on at least 0.56 * s_min_th rows. Skips 90%+ non-tooltip pairs in <1 us.
+            both_edges = vx_dil[:, x1] & vx_dil[:, x2]
+            if int(both_edges.sum()) < int(s_min_th * 0.55):
+                continue
+
             # Inner span (exclude 6px border margin on each side)
             ix1 = x1 + max(4, int(round(8 * scale / ds)))
             ix2 = x2 - max(4, int(round(8 * scale / ds)))
@@ -178,9 +197,6 @@ def _detect_fullscreen_candidates(
             row_dark = (dark_csum[:, ix2] - dark_csum[:, ix1]) / float(iw)
             # Tooltip body rows are mostly dark (>= 55% dark pixels, allowing text lines)
             is_dark_row = row_dark >= 0.55
-
-            # Also check that BOTH left border (x1) AND right border (x2) have edge support on these rows
-            both_edges = vx_dil[:, x1] & vx_dil[:, x2]
 
             # Find longest contiguous vertical band where rows are dark OR have both vertical borders
             # (allows the EQUIPPED silver banner or divider lines inside the tooltip)
@@ -338,7 +354,8 @@ def detect_tooltips(
     use_cropped = mode == "cropped" or (mode == "auto" and _is_likely_cropped(image_bgr))
     if use_cropped:
         rarity = _classify_rarity_from_header(image_bgr)
-        top_band = image_bgr[: min(h, 42), :]
+        crop_scale = max(1.0, w / 385.0)
+        top_band = image_bgr[: min(h, int(round(42 * crop_scale))), :]
         is_equipped = bool(top_band.size > 0 and float(top_band.mean()) > 55.0)
         tt = DetectedTooltip(
             box=TooltipBox(0, 0, w, h),

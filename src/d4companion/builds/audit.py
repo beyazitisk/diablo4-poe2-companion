@@ -92,10 +92,11 @@ def audit_character(
     owns_dlc: bool = False,
     dlc_config: DlcConfig | None = None,
     lang: str = "en",
+    character: str = "Default",
 ) -> CharacterAuditReport:
     """Audit all saved equipped gear in GearLedger against a BuildProfile."""
     eff_dlc = dlc_config if dlc_config is not None else DlcConfig.from_bool(owns_dlc)
-    equipped_map = ledger.get_all_equipped(build.id)
+    equipped_map = ledger.get_all_equipped(build.id, character=character)
     slot_entries: list[SlotAuditEntry] = []
     farm_targets: list[FarmTarget] = []
     all_crafting_alerts: list[str] = []
@@ -113,7 +114,8 @@ def audit_character(
         return adapt_drop_source_for_dlc(lookup_unique_source(uname, explicit_src), eff_dlc, lang=lang)
 
     for slot_name, rules in build.slots.items():
-        rec = equipped_map.get(slot_name)
+        recs = ledger.get_equipped_list(build.id, slot_name, character=character)
+        rec = recs[0] if recs else None
         if rec is None:
             # Slot hasn't been scanned yet — still surface target uniques/aspects to farm
             for u in rules.preferred_uniques:

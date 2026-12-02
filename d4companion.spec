@@ -28,6 +28,8 @@ hiddenimports = [
     "winrt.windows.graphics.imaging",
     "winrt.windows.media.ocr",
     "winrt.windows.storage.streams",
+    "http.server",
+    "winreg",
 ]
 
 a = Analysis(

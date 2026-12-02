@@ -14,7 +14,7 @@ class ProgressStore:
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or _DEFAULT_PROGRESS_PATH
-        self._data: dict[str, Any] = {"builds": {}, "setup_checklist": []}
+        self._data: dict[str, Any] = {"builds": {}, "setup_checklist": [], "milestones": []}
         self._load()
 
     def _load(self) -> None:
@@ -25,6 +25,7 @@ class ProgressStore:
             if isinstance(raw, dict):
                 self._data["builds"] = dict(raw.get("builds") or {})
                 self._data["setup_checklist"] = list(raw.get("setup_checklist") or [])
+                self._data["milestones"] = list(raw.get("milestones") or [])
         except Exception:
             pass
 
@@ -129,4 +130,17 @@ class ProgressStore:
         else:
             cur.discard(item_id)
         self._data["setup_checklist"] = sorted(cur)
+        self._save()
+
+    # --- Level 1 -> 60 -> Torment 4 Progression Milestones ---
+    def get_milestones_done(self) -> set[str]:
+        return set(self._data.get("milestones") or [])
+
+    def set_milestone_done(self, milestone_id: str, done: bool) -> None:
+        cur = self.get_milestones_done()
+        if done:
+            cur.add(milestone_id)
+        else:
+            cur.discard(milestone_id)
+        self._data["milestones"] = sorted(cur)
         self._save()

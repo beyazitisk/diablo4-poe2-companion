@@ -19,7 +19,7 @@ from d4companion.detection import DetectMode, DetectionResult, detect_tooltips
 from d4companion.models import Item
 from d4companion.ocr import OcrBackend, create_ocr_backend
 from d4companion.parsing import parse_tooltip
-from d4companion.state import GearLedger
+from d4companion.state import CodexTracker, GearLedger
 
 
 @dataclass
@@ -54,6 +54,8 @@ class TooltipScanner:
         build: BuildProfile | None = None,
         stage: str | None = None,
         ledger: GearLedger | None = None,
+        codex_tracker: CodexTracker | None = None,
+        character: str = "Default",
         owns_dlc: bool = False,
         dlc_config: DlcConfig | None = None,
         lang: str = "en",
@@ -62,6 +64,8 @@ class TooltipScanner:
         self.backend = backend if backend is not None else create_ocr_backend(engine, **backend_kwargs)
         self.build = build.with_stage(stage) if (build is not None and stage) else build
         self.ledger = ledger
+        self.codex_tracker = codex_tracker
+        self.character = character
         self.dlc_config = dlc_config if dlc_config is not None else DlcConfig.from_bool(owns_dlc)
         self.owns_dlc = self.dlc_config.any_dlc
         self.lang = lang
@@ -75,6 +79,8 @@ class TooltipScanner:
         build: BuildProfile | None = None,
         stage: str | None = None,
         ledger: GearLedger | None = None,
+        codex_tracker: CodexTracker | None = None,
+        character: str | None = None,
         owns_dlc: bool | None = None,
         dlc_config: DlcConfig | None = None,
         lang: str | None = None,
@@ -96,6 +102,8 @@ class TooltipScanner:
         if active_build is not None and stage:
             active_build = active_build.with_stage(stage)
         active_ledger = ledger if ledger is not None else self.ledger
+        active_codex = codex_tracker if codex_tracker is not None else self.codex_tracker
+        active_char = character if character is not None else self.character
         effective_dlc = (
             dlc_config
             if dlc_config is not None
@@ -118,7 +126,7 @@ class TooltipScanner:
         if active_ledger is not None:
             build_key = active_build.id if active_build is not None else "default"
             for it in items:
-                if active_ledger.record_if_equipped(build_key, it):
+                if active_ledger.record_if_equipped(build_key, it, character=active_char):
                     equipped_recorded = True
 
         evaluations: list[EvaluationResult] = []
@@ -147,7 +155,9 @@ class TooltipScanner:
                 for it in items:
                     if cand_item is not None and it is cand_item and eq_item is not None:
                         dup_notes = (
-                            active_ledger.find_duplicate_resistance_notes(active_build.id, it)
+                            active_ledger.find_duplicate_resistance_notes(
+                                active_build.id, it, character=active_char, lang=effective_lang
+                            )
                             if active_ledger
                             else None
                         )
@@ -155,13 +165,20 @@ class TooltipScanner:
                             it,
                             active_build,
                             equipped_item=eq_item,
-                            equipped_scanned_at="live compare",
+                            equipped_scanned_at="canlı kıyas" if effective_lang == "tr" else "live compare",
                             duplicate_resist_notes=dup_notes,
                             dlc_config=effective_dlc,
                             lang=effective_lang,
+                            codex_tracker=active_codex,
                         )
                     else:
-                        ev = evaluate_item(it, active_build, dlc_config=effective_dlc, lang=effective_lang)
+                        ev = evaluate_item(
+                            it,
+                            active_build,
+                            dlc_config=effective_dlc,
+                            lang=effective_lang,
+                            codex_tracker=active_codex,
+                        )
                     evaluations.append(ev)
             else:
                 for it in items:
@@ -169,11 +186,13 @@ class TooltipScanner:
                     eq_when = None
                     dup_notes = None
                     if active_ledger is not None and not it.is_equipped:
-                        rec = active_ledger.get_equipped(active_build.id, it.slot)
+                        rec = active_ledger.get_equipped(active_build.id, it.slot, character=active_char)
                         if rec is not None:
                             eq_ref = rec.item
-                            eq_when = rec.age_label()
-                        dup_notes = active_ledger.find_duplicate_resistance_notes(active_build.id, it)
+                            eq_when = rec.age_label(lang=effective_lang)
+                        dup_notes = active_ledger.find_duplicate_resistance_notes(
+                            active_build.id, it, character=active_char, lang=effective_lang
+                        )
                     ev = evaluate_item(
                         it,
                         active_build,
@@ -182,6 +201,7 @@ class TooltipScanner:
                         duplicate_resist_notes=dup_notes,
                         dlc_config=effective_dlc,
                         lang=effective_lang,
+                        codex_tracker=active_codex,
                     )
                     evaluations.append(ev)
                     if ev.upgrade_comparison is not None:

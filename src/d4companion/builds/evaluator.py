@@ -19,8 +19,10 @@ from d4companion.data import (
 from d4companion.i18n import rarity_label, slot_label
 from d4companion.models import Affix, Item
 from d4companion.parsing.affix_catalog import AFFIX_CATALOG
+from d4companion.state.codex_tracker import CodexTracker, CodexUpgradeInfo
 
 from .schema import AffixPriority, AspectTarget, BuildProfile, SlotRules, UniqueTarget
+from .trade_advisor import TradeAlert, evaluate_trade_value
 
 Verdict = Literal["KEEP", "ENCHANT", "ASPECT", "SALVAGE", "IGNORE", "UNKNOWN"]
 UpgradeStatus = Literal["UPGRADE", "SIDEGRADE", "DOWNGRADE"]
@@ -114,6 +116,8 @@ class EvaluationResult:
     slot_recommendation: SlotRecommendation | None = None
     crafting_plan: list[CraftingStep] = field(default_factory=list)
     upgrade_comparison: UpgradeComparison | None = None
+    trade_alert: TradeAlert | None = None
+    codex_upgrade: CodexUpgradeInfo | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -140,6 +144,10 @@ class EvaluationResult:
             lines.append(f"  * Target Unique: {self.unique_match}")
         if self.aspect_match:
             lines.append(f"  * Target Aspect: {self.aspect_match}")
+        if self.trade_alert is not None:
+            lines.append(f"  $ [{self.trade_alert.headline}] {self.trade_alert.reason}")
+        if self.codex_upgrade is not None and self.codex_upgrade.is_upgrade:
+            lines.append(f"  ^ {self.codex_upgrade.format_message()}")
         for m in self.matched_affixes:
             ga = " [GA]" if m.is_greater_affix else ""
             val = _fmt_value(m.value, m.is_percent, m.is_multiplicative)
@@ -666,8 +674,48 @@ def evaluate_item(
     owns_dlc: bool = False,
     dlc_config: DlcConfig | None = None,
     lang: str = "en",
+    codex_tracker: CodexTracker | None = None,
 ) -> EvaluationResult:
     """Evaluate a parsed Diablo IV Item against a BuildProfile with transparent reasoning."""
+    res = _evaluate_item_core(
+        item=item,
+        build=build,
+        equipped_item=equipped_item,
+        equipped_scanned_at=equipped_scanned_at,
+        duplicate_resist_notes=duplicate_resist_notes,
+        owns_dlc=owns_dlc,
+        dlc_config=dlc_config,
+        lang=lang,
+    )
+    # Cross-build High Trade Value check (especially critical when verdict is SALVAGE!)
+    if res.verdict in ("SALVAGE", "ENCHANT", "ASPECT", "KEEP") and not item.is_equipped:
+        res.trade_alert = evaluate_trade_value(item, lang=lang)
+
+    # Codex of Power Roll Upgrade check (when item carries an Aspect with a numeric value)
+    if (
+        codex_tracker is not None
+        and item.rarity == "legendary"
+        and item.aspect is not None
+        and item.aspect.values
+    ):
+        asp_name = res.aspect_match or item.aspect.matched_name
+        if asp_name:
+            info = codex_tracker.check_and_record(asp_name, item.aspect.values[0], record_if_higher=True)
+            if info is not None and info.is_upgrade:
+                res.codex_upgrade = info
+    return res
+
+
+def _evaluate_item_core(
+    item: Item,
+    build: BuildProfile,
+    equipped_item: Item | None = None,
+    equipped_scanned_at: str | None = None,
+    duplicate_resist_notes: list[str] | None = None,
+    owns_dlc: bool = False,
+    dlc_config: DlcConfig | None = None,
+    lang: str = "en",
+) -> EvaluationResult:
     stage_name = build.stage_label
     eff_dlc = dlc_config if dlc_config is not None else DlcConfig.from_bool(owns_dlc)
 

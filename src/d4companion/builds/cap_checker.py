@@ -41,9 +41,13 @@ class CapCheckReport:
         return self.armor_deficit <= 0 and not self.resist_deficits
 
 
-def estimate_stats_from_ledger(build_id: str, ledger: GearLedger) -> tuple[int, dict[str, float], int]:
+def estimate_stats_from_ledger(
+    build_id: str,
+    ledger: GearLedger,
+    character: str = "Default",
+) -> tuple[int, dict[str, float], int]:
     """Sum visible base Armor and Resistance affixes from saved equipped items in GearLedger."""
-    equipped = ledger.get_all_equipped(build_id)
+    equipped = ledger.get_all_equipped(build_id, character=character)
     total_armor = 0.0
     total_armor_pct = 0.0
     all_res = 0.0

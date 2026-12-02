@@ -10,14 +10,17 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from d4companion.builds import BuildProfile, load_build_profile
+from d4companion.builds import BuildProfile, ImportResult, load_build_profile
 from d4companion.data import DlcConfig
 from d4companion.i18n import tr
 from d4companion.live import (
+    DEFAULT_BRIDGE_PORT,
     HoverIdleWatcher,
+    LocalImportBridge,
     Win32HotkeyListener,
     capture_screen,
     compute_crop_fingerprint,
+    enable_dpi_awareness,
     fetch_world_event_status,
     is_diablo_foreground,
     play_triage_chime,
@@ -27,9 +30,10 @@ from d4companion.overlay.overlay_window import OverlayCard
 from d4companion.overlay.paragon_helper import ParagonHelperWindow
 from d4companion.overlay.skill_tree_helper import SkillTreeHelperWindow
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
+from d4companion.parsing import CharacterStatsSnapshot, scan_character_stats_image
 from d4companion.paths import get_builds_dir, get_runtime_root
 from d4companion.pipeline import ScanResult, TooltipScanner
-from d4companion.state import GearLedger, ProgressStore, TownChecklist, UserSettings
+from d4companion.state import CodexTracker, GearLedger, ProgressStore, TownChecklist, UserSettings
 
 _DEFAULT_BUILDS_DIR = get_builds_dir()
 _DEFAULT_DEBUG_DIR = get_runtime_root() / "debug-captures"
@@ -70,15 +74,17 @@ def discover_builds(builds_dir: Path) -> list[tuple[Path, BuildProfile]]:
 
 class _ScanSignals(QObject):
     hotkey_pressed = Signal()
+    triage_hotkey_pressed = Signal()
     skill_hotkey_pressed = Signal()
     paragon_hotkey_pressed = Signal()
     triage_triggered = Signal()
+    bridge_build_imported = Signal(object)  # ImportResult from localhost bookmarklet bridge
     scan_completed = Signal(object, object, object, bool)  # (ScanResult, anchor_rect, monitor_origin, is_triage)
     notice_ready = Signal(str, str)
 
 
 class CompanionController:
-    """Coordinates hotkeys (F2/F4/F5), scanner, GearLedger, Control Center, Panels, DLC config, TR/EN & Tray."""
+    """Coordinates hotkeys (F2/F3/F4/F5), scanner, GearLedger, CodexTracker, Bridge, Control Center, Panels & Tray."""
 
     def __init__(
         self,
@@ -88,6 +94,7 @@ class CompanionController:
         initial_stage: str | None = None,
         engine: str = "winrt",
         hotkey: str = "F2",
+        triage_hotkey: str = "F3",
         skill_hotkey: str = "F4",
         paragon_hotkey: str = "F5",
         diablo_only: bool = True,
@@ -103,6 +110,7 @@ class CompanionController:
         self.builds_dir = builds_dir
         self.engine_name = engine
         self.hotkey_spec = hotkey
+        self.triage_hotkey_spec = triage_hotkey
         self.skill_hotkey_spec = skill_hotkey
         self.paragon_hotkey_spec = paragon_hotkey
         self.diablo_only = diablo_only
@@ -125,14 +133,21 @@ class CompanionController:
         self.dlc_config = self.settings.dlc_config
         self.owns_dlc = self.dlc_config.any_dlc
         self.lang = self.settings.language
+        self.active_character = self.settings.active_character or "Default"
+        self.triage_full_card = bool(self.settings.triage_full_card)
+        self.event_alerts = bool(self.settings.event_alerts)
+        self.bridge_enabled = bool(self.settings.bridge_enabled)
+        self.bridge_port = int(self.settings.bridge_port or DEFAULT_BRIDGE_PORT)
 
         self._scan_lock = threading.Lock()
         self._scanner_lock = threading.Lock()
         self._scanner: TooltipScanner | None = None
         self._last_triage_fp: str | None = None
+        self._last_event_alert_key: str | None = None
         self._control_center: ControlCenterDialog | None = None
 
         self.ledger = GearLedger(ledger_path) if ledger_path is not None else GearLedger()
+        self.codex = CodexTracker()
         self.progress = ProgressStore()
         self.town_checklist = TownChecklist()
         self.builds = discover_builds(builds_dir)
@@ -154,9 +169,11 @@ class CompanionController:
         self.paragon_helper = ParagonHelperWindow(progress=self.progress, lang=self.lang)
 
         self.signals.hotkey_pressed.connect(lambda: self.trigger_scan(is_triage=False))
+        self.signals.triage_hotkey_pressed.connect(self._on_triage_hotkey)
         self.signals.skill_hotkey_pressed.connect(self.toggle_skill_helper)
         self.signals.paragon_hotkey_pressed.connect(self.toggle_paragon_helper)
         self.signals.triage_triggered.connect(lambda: self.trigger_scan(is_triage=True))
+        self.signals.bridge_build_imported.connect(self._on_bridge_imported)
         self.signals.scan_completed.connect(self._on_scan_completed)
         self.signals.notice_ready.connect(self._on_notice)
 
@@ -183,10 +200,20 @@ class CompanionController:
             on_trigger=self.signals.paragon_hotkey_pressed.emit,
             hotkey_id=3,
         )
+        self.triage_hotkey_listener = Win32HotkeyListener(
+            hotkey_spec=triage_hotkey,
+            on_trigger=self.signals.triage_hotkey_pressed.emit,
+            hotkey_id=4,
+        )
         self.hover_watcher = HoverIdleWatcher(
             on_idle_hover=self.signals.triage_triggered.emit,
             idle_ms=420,
             diablo_only=diablo_only,
+        )
+        self.local_bridge = LocalImportBridge(
+            builds_dir=self.builds_dir,
+            on_imported=self.signals.bridge_build_imported.emit,
+            port=self.bridge_port,
         )
         self._event_timer = QTimer()
         self._event_timer.timeout.connect(self._refresh_event_tooltip)
@@ -207,7 +234,11 @@ class CompanionController:
         with self._scanner_lock:
             expected_name = "winrt" if self.engine_name == "winrt" else "rapidocr_d4"
             if self._scanner is None or self._scanner.backend.name != expected_name:
-                self._scanner = TooltipScanner(engine=self.engine_name, ledger=self.ledger)
+                self._scanner = TooltipScanner(
+                    engine=self.engine_name,
+                    ledger=self.ledger,
+                    codex_tracker=self.codex,
+                )
             return self._scanner
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
@@ -301,7 +332,11 @@ class CompanionController:
                 stage_sub.addAction(act)
 
         quick_menu.addSeparator()
-        act_triage = QAction(tr("tray_triage_mode", lang), quick_menu, checkable=True)
+        act_triage = QAction(
+            tr("tray_triage_mode_hk", lang, hotkey=self.triage_hotkey_spec),
+            quick_menu,
+            checkable=True,
+        )
         act_triage.setChecked(self.triage_enabled)
         act_triage.toggled.connect(self._toggle_triage_mode)
         quick_menu.addAction(act_triage)
@@ -400,17 +435,30 @@ class CompanionController:
             triage_enabled=self.triage_enabled,
             triage_sound=self.triage_sound,
             debug_captures=self.debug_captures,
+            active_character=self.active_character,
+            triage_full_card=self.triage_full_card,
+            event_alerts=self.event_alerts,
+            bridge_enabled=self.bridge_enabled,
+            bridge_port=self.bridge_port,
+            bridge_running=self.local_bridge.is_running,
+            triage_hotkey=self.triage_hotkey_spec,
             initial_page=initial_page,
             on_activate_build=self._set_active_build,
+            on_set_character=self._set_character,
             on_toggle_voh=self._toggle_voh,
             on_toggle_loh=self._toggle_loh,
             on_set_language=self._set_language,
             on_set_engine=self._set_engine,
             on_toggle_diablo_only=self._toggle_diablo_only,
             on_toggle_triage=self._toggle_triage_mode,
+            on_toggle_triage_full_card=self._toggle_triage_full_card,
             on_toggle_triage_sound=lambda v: setattr(self, "triage_sound", v),
+            on_toggle_event_alerts=self._toggle_event_alerts,
+            on_toggle_bridge=self._toggle_bridge,
             on_toggle_debug=lambda v: setattr(self, "debug_captures", v),
             on_reset_gear=self._reset_equipped_gear,
+            on_reset_codex=self._reset_codex,
+            on_scan_stats_c=self.scan_character_stats_live,
             on_open_skills=self.toggle_skill_helper,
             on_open_paragon=self.toggle_paragon_helper,
         )
@@ -531,9 +579,67 @@ class CompanionController:
             duration_ms=2400,
         )
 
+    def _on_triage_hotkey(self) -> None:
+        self._toggle_triage_mode(not self.triage_enabled)
+
+    def _toggle_triage_full_card(self, enabled: bool) -> None:
+        self.triage_full_card = enabled
+        self.settings.triage_full_card = enabled
+        self.settings.save()
+
+    def _toggle_event_alerts(self, enabled: bool) -> None:
+        self.event_alerts = enabled
+        self.settings.event_alerts = enabled
+        self.settings.save()
+
+    def _toggle_bridge(self, enabled: bool) -> None:
+        self.bridge_enabled = enabled
+        self.settings.bridge_enabled = enabled
+        self.settings.save()
+        if enabled:
+            self.local_bridge.start()
+        else:
+            self.local_bridge.stop()
+
+    def _set_character(self, name: str) -> None:
+        clean = (name or "Default").strip() or "Default"
+        self.active_character = clean
+        self.settings.active_character = clean
+        self.settings.save()
+
+    def _reset_codex(self) -> None:
+        self.codex.clear()
+        self.overlay.show_notice(
+            tr("notice_codex_cleared", self.lang),
+            tr("notice_codex_cleared_body", self.lang),
+            duration_ms=2200,
+        )
+
+    def _on_bridge_imported(self, res: ImportResult) -> None:
+        if not res.success or res.profile is None:
+            return
+        self._set_active_build(res.profile)
+        self.overlay.show_notice(
+            tr("notice_bridge_imported", self.lang),
+            f"{res.profile.name} ({len(res.profile.slots)} slot)",
+            duration_ms=3400,
+        )
+        if self._control_center is not None:
+            self._control_center.active_build = res.profile
+            self._control_center._refresh_builds_list(select_id=res.profile.id)
+
+    def scan_character_stats_live(self) -> CharacterStatsSnapshot | None:
+        """Capture the screen and OCR Diablo IV's 'C' -> Stats & Materials panel."""
+        try:
+            frame = capture_screen(target_foreground=False)
+            scanner = self._get_scanner()
+            return scan_character_stats_image(frame.image_bgr, scanner.backend)
+        except Exception:
+            return None
+
     def _reset_equipped_gear(self) -> None:
         if self.active_build is not None:
-            self.ledger.clear_build(self.active_build.id)
+            self.ledger.clear_build(self.active_build.id, character=self.active_character)
             self.overlay.show_notice(
                 tr("notice_gear_cleared", self.lang),
                 tr("notice_gear_cleared_body", self.lang, build=self.active_build.name),
@@ -544,6 +650,34 @@ class CompanionController:
         try:
             st = fetch_world_event_status(allow_network=False)
             self.tray.setToolTip(f"Diablo IV Build Companion\n{st.format_short(lang=self.lang)}")
+            if self.event_alerts:
+                if not st.helltide_active and 0 < st.helltide_seconds_left <= 300:
+                    key = f"ht_{time.strftime('%Y%m%d%H')}"
+                    if key != self._last_event_alert_key:
+                        self._last_event_alert_key = key
+                        mins = max(1, (st.helltide_seconds_left + 59) // 60)
+                        body = (
+                            f"Yeni Helltide ~{mins} dk içinde başlıyor!"
+                            if self.lang == "tr"
+                            else f"Next Helltide begins in ~{mins} min!"
+                        )
+                        self.overlay.show_notice(
+                            tr("notice_event_helltide_soon", self.lang), body, duration_ms=4200
+                        )
+                elif st.world_boss_seconds_left is not None and 0 < st.world_boss_seconds_left <= 600:
+                    key = f"wb_{time.strftime('%Y%m%d%H')}"
+                    if key != self._last_event_alert_key:
+                        self._last_event_alert_key = key
+                        mins = max(1, (st.world_boss_seconds_left + 59) // 60)
+                        boss = st.world_boss_name or "World Boss"
+                        body = (
+                            f"{boss} ~{mins} dk içinde çıkacak!"
+                            if self.lang == "tr"
+                            else f"{boss} spawns in ~{mins} min!"
+                        )
+                        self.overlay.show_notice(
+                            tr("notice_event_boss_soon", self.lang), body, duration_ms=4500
+                        )
         except Exception:
             pass
 
@@ -560,8 +694,11 @@ class CompanionController:
     def start(self) -> None:
         threading.Thread(target=self._get_scanner, name="ocr-warmup", daemon=True).start()
         ok = self.hotkey_listener.start()
+        self.triage_hotkey_listener.start()
         self.skill_hotkey_listener.start()
         self.paragon_hotkey_listener.start()
+        if self.bridge_enabled:
+            self.local_bridge.start()
         if ok:
             build_label = self.active_build.name if self.active_build else "—"
             stage_txt = (
@@ -575,12 +712,13 @@ class CompanionController:
                     "notice_ready_body",
                     self.lang,
                     f2=self.hotkey_spec,
+                    f3=self.triage_hotkey_spec,
                     f4=self.skill_hotkey_spec,
                     f5=self.paragon_hotkey_spec,
                     build=f"{build_label}{stage_txt}",
                     dlc=self.dlc_config.label(self.lang),
                 ),
-                duration_ms=3400,
+                duration_ms=3600,
             )
         else:
             self.overlay.show_notice(
@@ -627,6 +765,8 @@ class CompanionController:
                 max_tooltips=2,
                 build=self.active_build,
                 ledger=self.ledger,
+                codex_tracker=self.codex,
+                character=self.active_character,
                 dlc_config=self.dlc_config,
                 lang=self.lang,
             )
@@ -690,14 +830,28 @@ class CompanionController:
             self.town_checklist.record_evaluation(ev)
             if is_triage:
                 if self.triage_sound:
-                    play_triage_chime(ev.verdict)
-                self.overlay.show_triage_pill(
-                    ev,
-                    elapsed_ms=res.total_ms,
-                    anchor_rect=anchor_rect,
-                    monitor_origin=monitor_origin,
-                    duration_ms=3500,
-                )
+                    chime_verdict = (
+                        "KEEP"
+                        if (ev.trade_alert is not None or ev.codex_upgrade is not None)
+                        else ev.verdict
+                    )
+                    play_triage_chime(chime_verdict)
+                if self.triage_full_card:
+                    self.overlay.show_evaluation(
+                        ev,
+                        elapsed_ms=res.total_ms,
+                        anchor_rect=anchor_rect,
+                        monitor_origin=monitor_origin,
+                        duration_ms=4500,
+                    )
+                else:
+                    self.overlay.show_triage_pill(
+                        ev,
+                        elapsed_ms=res.total_ms,
+                        anchor_rect=anchor_rect,
+                        monitor_origin=monitor_origin,
+                        duration_ms=3500,
+                    )
             else:
                 self.overlay.show_evaluation(
                     ev,
@@ -721,8 +875,10 @@ class CompanionController:
 
     def shutdown(self) -> None:
         self._event_timer.stop()
+        self.local_bridge.stop()
         self.hover_watcher.stop()
         self.hotkey_listener.stop()
+        self.triage_hotkey_listener.stop()
         self.skill_hotkey_listener.stop()
         self.paragon_hotkey_listener.stop()
         self.skill_helper.hide()
@@ -733,6 +889,7 @@ class CompanionController:
 
 
 def main(argv: list[str] | None = None) -> int:
+    enable_dpi_awareness()
     parser = argparse.ArgumentParser(
         prog="d4companion-overlay",
         description="Diablo IV Build Companion live capture & click-through in-game overlay.",
@@ -742,6 +899,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--builds-dir", type=Path, default=_DEFAULT_BUILDS_DIR, help="Directory of build profiles.")
     parser.add_argument("--engine", choices=("winrt", "rapidocr"), default="winrt", help="OCR backend (default: winrt).")
     parser.add_argument("--hotkey", default="F2", help="Global scan hotkey (default: F2).")
+    parser.add_argument("--triage-hotkey", default="F3", help="Global Auto-Scan (Town Triage) toggle hotkey (default: F3).")
     parser.add_argument("--skill-hotkey", default="F4", help="Global Skill Tree Helper toggle hotkey (default: F4).")
     parser.add_argument("--paragon-hotkey", default="F5", help="Global Paragon Helper toggle hotkey (default: F5).")
     parser.add_argument("--any-window", action="store_true", help="Allow scanning even when Diablo IV is not focused.")
@@ -820,6 +978,7 @@ def main(argv: list[str] | None = None) -> int:
         initial_stage=args.stage,
         engine=args.engine,
         hotkey=args.hotkey,
+        triage_hotkey=args.triage_hotkey,
         skill_hotkey=args.skill_hotkey,
         paragon_hotkey=args.paragon_hotkey,
         diablo_only=not args.any_window,

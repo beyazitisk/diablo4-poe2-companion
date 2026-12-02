@@ -1,7 +1,9 @@
 # Diablo IV Build Companion
 
 A **lightweight, beginner-friendly, Blizzard ToS-safe** in-game build companion for **Diablo IV** on Windows.  
-Hover any item in Diablo IV and press **`F2`** for an instant click-through overlay verdict (**KEEP / ENCHANT / ASPECT / SALVAGE**), press **`F4`** for your interactive **Skill Tree Helper**, or press **`F5`** for your **Paragon Board 21×21 Mini-Map & Pit Glyph Tracker** — with full **No-DLC Base-Game Alternatives** and **English / Türkçe** coaching!
+Hover any item in Diablo IV and press **`F2`** for an instant click-through overlay verdict (**KEEP / ENCHANT / ASPECT / SALVAGE**), press **`F3`** to toggle passive **Hover Auto-Scan (Town Triage)**, press **`F4`** for your interactive **Skill Tree Helper**, or press **`F5`** for your **Paragon Board 21×21 Mini-Map & Pit Glyph Tracker** — with **1-Click Browser Bookmarklet import**, **Character Stats (`C`) Live OCR Cap Reader**, **High Trade Value & Codex Upgrade alerts**, full **No-DLC Base-Game Alternatives**, and **English / Türkçe** coaching!
+
+> **User Manuals:** **[Türkçe Kullanma Kılavuzu (`USER_GUIDE_TR.md`)](USER_GUIDE_TR.md)** • **[English User Guide (`USER_GUIDE_EN.md`)](USER_GUIDE_EN.md)**
 
 > **100% Read-Only & Safe:** Works strictly via screen capture + OCR + non-activating click-through overlays. No memory reading, no DLL/DirectX injection, no game file modification, and no automated clicking.
 
@@ -19,9 +21,14 @@ Hover any item in Diablo IV and press **`F2`** for an instant click-through over
   4. **Jeweler → Add Sockets tab** *(Scattered Prism + recommended Gem/Rune)*
   5. **Blacksmith → Masterworking tab** *(Obducite + priority crit targets)*
 - **Smart Town Return Checklist:** Automatically aggregates scanned bag items during your play session into an NPC-grouped checklist (*Blacksmith / Occultist / Jeweler*) so town runs take seconds.
-- **Equipped Gear Ledger (`UPGRADE` / `SIDEGRADE` / `DOWNGRADE`):** Automatically remembers your scanned equipped gear per build, compares new drops against what you wear, and warns about duplicate elemental resistances.
-- **Build Progression Stages:** Switch between **Starter (Leveling / T1)**, **Ancestral (T2–T3)**, and **Endgame (T4 / Pit Push)** from the system tray.
-- **Fast Town Triage (Opt-in):** Optional hover-idle bag sweep mode with compact verdict pills and a subtle audio ping on `KEEP`/`ENCHANT` drops.
+- **Equipped Gear Ledger (`UPGRADE` / `SIDEGRADE` / `DOWNGRADE`):** Automatically remembers your scanned equipped gear per build & **per-character profile** (`Default`, `Season Rogue`, etc.), tracks twin slots independently (`Ring 1/2`, `1H Weapon 1/2`, `2H Bludgeoning/Slashing`), compares new drops against what you wear, and warns about duplicate elemental resistances.
+- **Cross-Build High Trade Value Alert (`HIGH TRADE VALUE`):** Flashes a purple trade alert (even on `SALVAGE` items!) when a drop rolls billion-gold cross-build combos (**2GA+ Uniques**, **3GA+ Ancestrals**, **GA CDR / Double-Passive Amulets**, **2GA Meta**) so you never accidentally salvage a jackpot drop.
+- **Live Codex of Power Roll Tracker (`+X% Upgrade!`):** Tracks your highest scanned Aspect rolls in `codex_rolls.json` and flashes a blue upgrade badge whenever a drop improves your Codex roll.
+- **Build Progression Stages & Lv 1 → 60 → Torment 4 Roadmap:** Switch between **Starter**, **Ancestral**, and **Endgame** stages from the tray, and track 8 checkable progression milestones right in Control Center Overview.
+- **In-Game `F3` Quick Hover Auto-Scan (Opt-in Town Triage):** Press **`F3`** right inside Diablo IV to toggle passive hover-idle scanning (0% automated input) with your choice of **Compact Badge** or **Full Detailed Card** plus audio pings.
+- **Character Stats Panel (`C`) Live OCR Cap Reader:** Click **`Scan Character Panel (C)`** in Control Center to auto-OCR live **Armor, 5 Elemental Resistances, Max Life, Crit Chance, Attack Speed, and CDR** into the Torment 1–4 Survival Cap Checker.
+- **1-Click Browser Bookmarklet & Localhost Bridge (`127.0.0.1:18444`):** Copy the Bookmarklet from Control Center once, then click it on any open **Maxroll / D4Builds / Mobalytics** tab in your own browser to import straight into the companion in 1 click (zero Cloudflare bypass).
+- **Multi-Resolution (1080p / 1440p / 4K / 21:9 Ultrawide) & Windows DPI Calibration:** Per-Monitor-V2 DPI awareness + height-adaptive tooltip detection.
 
 ### Skill Tree & Paragon Assistants (Zero Alt-Tab!)
 - **Skill Tree Distribution Helper (`F4`):** Dockable always-on-top checklist showing your exact **6-slot Action Bar**, **Class Mechanic** (e.g., Barbarian Technique & Arsenal assignments), cluster-by-cluster skill points (`Basic → Core → Defensive → Brawling → Ultimate → Key Passive`), upgrades, 1-line beginner *why* notes, and persistent checkmarks (`character_progress.json`).
@@ -95,6 +102,7 @@ Verify everything passes:
 2. **Launch the Live Overlay (`start-overlay.bat`):** Double-click `start-overlay.bat` — a crimson/gold **`D4`** icon appears in the system tray.
 3. **Use Hotkeys In-Game:**
    - **`F2`** — Scan hovered item (or hold `Shift` + `F2` for **Compare View**)
+   - **`F3`** — Toggle **Hover Auto-Scan (Town Triage)** on/off in-game
    - **`F4`** — Toggle **Skill Tree Distribution Helper** beside Diablo's `A` window
    - **`F5`** — Toggle **Paragon Board 21×21 Mini-Map & Glyph Tracker** beside Diablo's `P` window
 
@@ -139,24 +147,34 @@ Verify everything passes:
 
 # Check Helltide / World Boss / Legion timers
 .\.venv\Scripts\d4companion.exe events --lang tr
+
+# OCR a Diablo IV Character Stats ('C') screenshot & check Torment 4 caps
+.\.venv\Scripts\d4companion.exe scan-stats "path\to\stats_panel.png" --tier 4 --lang tr
+
+# Print the 1-Click Browser Bookmarklet JavaScript URL
+.\.venv\Scripts\d4companion.exe bookmarklet
 ```
 
 ---
 
-## Portable Windows Build (Optional)
+## Portable Windows Build (1-Click)
+
+Double-click **`build-portable.bat`** (or run PyInstaller manually):
 
 ```powershell
 .\.venv\Scripts\pip.exe install pyinstaller
 .\.venv\Scripts\pyinstaller.exe --noconfirm d4companion.spec
 ```
 
-Outputs a standalone portable folder at `dist/D4BuildCompanion/`.
+Outputs a standalone portable folder at `dist/D4BuildCompanion/D4BuildCompanion.exe` (no Python installation required). You can also toggle quiet Windows startup in **Control Center → Settings**.
 
 ---
 
 ## Project Documentation
 
-- **[ROADMAP_V2.md](ROADMAP_V2.md)** — `r/diablo4` beginner market research & completed V2 pillars.
+- **[USER_GUIDE_TR.md](USER_GUIDE_TR.md)** — Kapsamlı Türkçe Kullanma Kılavuzu (V3).
+- **[USER_GUIDE_EN.md](USER_GUIDE_EN.md)** — Complete English User Guide (V3).
+- **[ROADMAP_V2.md](ROADMAP_V2.md)** — `r/diablo4` beginner market research, V2 pillars & completed Phase V3 wave.
 - **[PROJECT.md](PROJECT.md)** — Architecture, OCR benchmark numbers, and ToS safety rules.
 - **[PLAN.md](PLAN.md)** — Original V1 engineering milestones.
 

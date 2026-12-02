@@ -7,16 +7,23 @@ from pathlib import Path
 
 from d4companion.builds import (
     audit_character,
+    check_torment_caps,
     export_d4lf_yaml,
     export_filter_checklist,
     import_build,
     load_build_profile,
 )
 from d4companion.data import DlcConfig, analyze_build_dlc_gaps
-from d4companion.live import fetch_world_event_status
+from d4companion.live import (
+    DEFAULT_BRIDGE_PORT,
+    fetch_world_event_status,
+    generate_bookmarklet_js,
+)
+from d4companion.ocr import create_ocr_backend
+from d4companion.parsing import scan_character_stats_image
 from d4companion.paths import get_builds_dir
 from d4companion.pipeline import TooltipScanner
-from d4companion.state import GearLedger
+from d4companion.state import CodexTracker, GearLedger
 
 _DEFAULT_BUILDS_DIR = get_builds_dir()
 
@@ -60,6 +67,7 @@ def _cmd_audit(argv: list[str]) -> int:
     parser.add_argument("--build", type=Path, required=True, help="Path to YAML/JSON build profile.")
     parser.add_argument("--stage", default=None, help="Optional build stage (starter / ancestral / endgame).")
     parser.add_argument("--ledger", type=Path, default=None, help="Optional path to character_gear.json.")
+    parser.add_argument("--character", default="Default", help="Character profile name (default: Default).")
     parser.add_argument("--voh", action="store_true", help="Enable Vessel of Hatred DLC features.")
     parser.add_argument("--loh", action="store_true", help="Enable Lord of Hatred DLC features.")
     parser.add_argument("--owns-dlc", action="store_true", help="Enable all expansion DLC recommendations.")
@@ -68,7 +76,13 @@ def _cmd_audit(argv: list[str]) -> int:
 
     profile = load_build_profile(args.build, stage=args.stage)
     ledger = GearLedger(args.ledger) if args.ledger else GearLedger()
-    report = audit_character(profile, ledger, dlc_config=_dlc_from_args(args), lang=args.lang)
+    report = audit_character(
+        profile,
+        ledger,
+        dlc_config=_dlc_from_args(args),
+        lang=args.lang,
+        character=args.character,
+    )
     print(report.format_text())
     return 0
 
@@ -144,6 +158,56 @@ def _cmd_events(argv: list[str]) -> int:
     return 0
 
 
+def _cmd_scan_stats(argv: list[str]) -> int:
+    import cv2
+
+    parser = argparse.ArgumentParser(
+        prog="d4companion scan-stats",
+        description="OCR a Diablo IV Character Stats ('C' -> Stats & Materials) screenshot and check Torment caps.",
+    )
+    parser.add_argument("image", type=Path, help="Path to Character Stats screenshot.")
+    parser.add_argument("--tier", type=int, choices=(0, 1, 2, 3, 4), default=1, help="Torment tier (0-4).")
+    parser.add_argument("--engine", choices=("winrt", "rapidocr"), default="winrt")
+    parser.add_argument("--lang", choices=("en", "tr"), default="en")
+    parser.add_argument("--json", dest="as_json", action="store_true")
+    args = parser.parse_args(argv)
+
+    img = cv2.imread(str(args.image))
+    if img is None:
+        print(f"ERROR: Could not read image: {args.image}", file=sys.stderr)
+        return 1
+
+    backend = create_ocr_backend(args.engine)
+    snap = scan_character_stats_image(img, backend)
+    rep = check_torment_caps(
+        args.tier,
+        snap.armor if snap.armor is not None else 0,
+        snap.resistances,
+        already_penalized=True,
+        lang=args.lang,
+    )
+    if args.as_json:
+        print(json.dumps({"stats": snap.to_dict(), "torment_tier": rep.torment_tier, "armor_deficit": rep.armor_deficit, "recommendations": rep.recommendations}, indent=2, ensure_ascii=False))
+        return 0
+
+    print(snap.format_summary(lang=args.lang))
+    print()
+    for r in rep.recommendations:
+        print(f"  * {r}")
+    return 0
+
+
+def _cmd_bookmarklet(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion bookmarklet",
+        description="Print the 1-Click Browser Bookmarklet JavaScript URL for local build import.",
+    )
+    parser.add_argument("--port", type=int, default=DEFAULT_BRIDGE_PORT)
+    args = parser.parse_args(argv)
+    print(generate_bookmarklet_js(args.port))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv and raw_argv[0] == "import-build":
@@ -156,6 +220,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_export_filter(raw_argv[1:])
     if raw_argv and raw_argv[0] == "events":
         return _cmd_events(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "scan-stats":
+        return _cmd_scan_stats(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "bookmarklet":
+        return _cmd_bookmarklet(raw_argv[1:])
 
     parser = argparse.ArgumentParser(
         prog="d4companion",
@@ -178,6 +246,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help="Optional GearLedger JSON path to record equipped items and compare new drops.",
+    )
+    parser.add_argument(
+        "--character",
+        default="Default",
+        help="Character profile name inside GearLedger (default: Default).",
     )
     parser.add_argument(
         "--engine",
@@ -227,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
         dlc_config=_dlc_from_args(args),
         lang=args.lang,
     )
-    res = scanner.scan_file(args.image, mode=args.mode)
+    res = scanner.scan_file(args.image, mode=args.mode, character=args.character)
     if not res.found or not res.items:
         print(f"ERROR: {res.error or 'Tooltip not found.'}", file=sys.stderr)
         return 1

@@ -68,6 +68,55 @@ def get_cursor_pos() -> tuple[int, int] | None:
     return None
 
 
+# DPI awareness context constants (Windows 10 1703+)
+DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
+
+
+def enable_dpi_awareness() -> bool:
+    """Enable Per-Monitor-V2 DPI awareness so GetCursorPos and screen capture share physical coordinates.
+
+    Must be called early at startup (before creating Qt windows). Safe no-op on non-Windows.
+    """
+    if sys.platform != "win32":
+        return False
+    try:
+        user32 = ctypes.windll.user32
+        if hasattr(user32, "SetProcessDpiAwarenessContext"):
+            user32.SetProcessDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+            user32.SetProcessDpiAwarenessContext.restype = wintypes.BOOL
+            if user32.SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2):
+                return True
+    except Exception:
+        pass
+    try:
+        # Fallback for older Windows 10/8.1 builds
+        shcore = ctypes.windll.shcore
+        if shcore.SetProcessDpiAwareness(2) == 0:  # PROCESS_PER_MONITOR_DPI_AWARE
+            return True
+    except Exception:
+        pass
+    try:
+        ctypes.windll.user32.SetProcessDPIAware()
+        return True
+    except Exception:
+        return False
+
+
+def get_system_dpi_scale() -> float:
+    """Return primary display Windows DPI scale factor (e.g., 1.0, 1.25, 1.5, 2.0)."""
+    if sys.platform != "win32":
+        return 1.0
+    try:
+        user32 = ctypes.windll.user32
+        if hasattr(user32, "GetDpiForSystem"):
+            dpi = int(user32.GetDpiForSystem())
+            if dpi > 0:
+                return round(dpi / 96.0, 2)
+    except Exception:
+        pass
+    return 1.0
+
+
 def apply_clickthrough_overlay_flags(hwnd: int) -> None:
     """Apply Win32 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW."""
     if sys.platform != "win32" or not hwnd:

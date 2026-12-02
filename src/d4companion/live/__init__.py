@@ -1,30 +1,47 @@
+from .autostart import build_autostart_command, is_autostart_enabled, set_autostart_enabled
 from .capture import CaptureFrame, capture_screen
 from .hotkey import Win32HotkeyListener, parse_hotkey
+from .local_bridge import (
+    DEFAULT_BRIDGE_PORT,
+    LocalImportBridge,
+    generate_bookmarklet_js,
+    import_from_bridge_payload,
+)
 from .triage import HoverIdleWatcher, compute_crop_fingerprint, play_triage_chime
 from .win32_window import (
     WindowInfo,
     apply_clickthrough_overlay_flags,
+    enable_dpi_awareness,
     get_cursor_pos,
     get_foreground_window,
+    get_system_dpi_scale,
     is_diablo_foreground,
 )
-
 from .world_events import WorldEventStatus, compute_helltide_status, fetch_world_event_status
 
 __all__ = [
     "CaptureFrame",
+    "DEFAULT_BRIDGE_PORT",
     "HoverIdleWatcher",
+    "LocalImportBridge",
     "Win32HotkeyListener",
     "WindowInfo",
     "WorldEventStatus",
     "apply_clickthrough_overlay_flags",
+    "build_autostart_command",
     "capture_screen",
     "compute_crop_fingerprint",
     "compute_helltide_status",
+    "enable_dpi_awareness",
     "fetch_world_event_status",
+    "generate_bookmarklet_js",
     "get_cursor_pos",
     "get_foreground_window",
+    "get_system_dpi_scale",
+    "import_from_bridge_payload",
+    "is_autostart_enabled",
     "is_diablo_foreground",
     "parse_hotkey",
     "play_triage_chime",
+    "set_autostart_enabled",
 ]
