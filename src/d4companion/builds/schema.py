@@ -75,11 +75,175 @@ class SkillAllocation:
 
 
 @dataclass
+class SkillStep:
+    step: int  # 1-based point order (1, 2, 3, ...)
+    skill: str
+    cluster: str = "Core"
+    action: SkillKind = "active"  # active | upgrade | passive | key_passive
+    rank: int | None = None
+    max_rank: int | None = None
+    upgrade_name: str | None = None
+    phase: str | None = None
+
+    def level_label(self, lang: str = "en") -> str:
+        # Diablo IV grants skill points at Lv 2..60 (points 1..59), then Renown/Bonus points (60+)
+        if self.step <= 59:
+            return f"Sv {self.step + 1}" if lang == "tr" else f"Lv {self.step + 1}"
+        bonus = self.step - 59
+        return f"Bölge +{bonus}" if lang == "tr" else f"Bonus +{bonus}"
+
+    def action_title(self, lang: str = "en") -> str:
+        if self.upgrade_name:
+            return f"{self.skill} → {self.upgrade_name}"
+        if self.action == "key_passive":
+            return f"{self.skill} [{'Ana Pasif' if lang == 'tr' else 'Key Passive'}]"
+        if self.rank is not None:
+            if self.max_rank:
+                return f"{self.skill}  ({self.rank}/{self.max_rank})"
+            return f"{self.skill}  ({self.rank})"
+        return self.skill
+
+
+@dataclass
+class SkillPhase:
+    name: str
+    steps: list[SkillStep] = field(default_factory=list)
+    respec_removed: list[str] = field(default_factory=list)
+
+
+_FALLBACK_CLUSTER_PRIORITY: tuple[str, ...] = (
+    "Basic",
+    "Core",
+    "Fury",
+    "Spirit",
+    "Minor Destruction",
+    "Major Destruction",
+    "Combat",
+    "Essence",
+    "Defensive",
+    "Brawling",
+    "Subterfuge",
+    "Conjuration",
+    "Wrath",
+    "Summoning",
+    "Macabre",
+    "Weapon Mastery",
+    "Mastery",
+    "Imbuement",
+    "Agility",
+    "Companion",
+    "Corruption",
+    "Ultimate",
+    "Key Passive",
+    "Passive",
+    "Active Skill",
+)
+
+
+def _cluster_rank(cluster: str) -> int:
+    try:
+        return _FALLBACK_CLUSTER_PRIORITY.index(cluster)
+    except ValueError:
+        return 99
+
+
+def generate_smart_skill_order(skills: SkillBuildSpec) -> list[SkillStep]:
+    """Generate a realistic 1-by-1 leveling order from summary allocations when explicit order isn't stored.
+
+    Follows natural Diablo IV unlock progression:
+      Pass 1: Unlock each active skill (1 point) + its upgrades in cluster order, then Key Passive.
+      Pass 2: Max the primary damage skill (Core/Combat/first skill-bar active) point-by-point.
+      Pass 3: Invest remaining ranks into passives & secondary skills point-by-point in cluster order.
+    """
+    if not skills.allocations:
+        return []
+
+    ordered = sorted(skills.allocations, key=lambda a: (_cluster_rank(a.cluster), 0 if a.kind == "active" else 1))
+    steps: list[SkillStep] = []
+    spent: dict[str, int] = {a.name: 0 for a in ordered}
+    step_num = 0
+
+    def _add(alloc: SkillAllocation, upgrade: str | None = None) -> None:
+        nonlocal step_num
+        step_num += 1
+        if upgrade:
+            steps.append(
+                SkillStep(
+                    step=step_num,
+                    skill=alloc.name,
+                    cluster=alloc.cluster,
+                    action="upgrade",
+                    upgrade_name=upgrade,
+                )
+            )
+        else:
+            spent[alloc.name] = spent.get(alloc.name, 0) + 1
+            steps.append(
+                SkillStep(
+                    step=step_num,
+                    skill=alloc.name,
+                    cluster=alloc.cluster,
+                    action=alloc.kind,
+                    rank=spent[alloc.name],
+                    max_rank=alloc.max_points or alloc.points,
+                )
+            )
+
+    # Pass 1: Unlock actives (1 pt + upgrades) in cluster order, plus 1st point of early passives
+    for alloc in ordered:
+        if alloc.kind == "key_passive":
+            continue
+        if alloc.points >= 1:
+            _add(alloc)
+        for up in alloc.upgrades:
+            _add(alloc, upgrade=up)
+
+    # Key Passive as soon as tree unlocks
+    for alloc in ordered:
+        if alloc.kind == "key_passive" and spent[alloc.name] < max(1, alloc.points):
+            _add(alloc)
+
+    # Pass 2: Prioritize primary damage skill (Core / Combat / Fury / Spirit or 1st high-rank active)
+    primaries = [
+        a
+        for a in ordered
+        if a.kind == "active"
+        and a.points > spent[a.name]
+        and a.cluster in ("Core", "Combat", "Fury", "Spirit", "Major Destruction")
+    ]
+    for alloc in primaries:
+        while spent[alloc.name] < alloc.points:
+            _add(alloc)
+
+    # Pass 3: Remaining points across passives and supporting actives
+    for alloc in ordered:
+        while spent[alloc.name] < alloc.points:
+            _add(alloc)
+
+    return steps
+
+
+@dataclass
 class SkillBuildSpec:
     skill_bar: list[str] = field(default_factory=list)
     allocations: list[SkillAllocation] = field(default_factory=list)
+    leveling_order: list[SkillStep] = field(default_factory=list)
+    phases: list[SkillPhase] = field(default_factory=list)
     class_mechanic: dict[str, Any] = field(default_factory=dict)
     notes: str | None = None
+
+    def resolve_phases(self, lang: str = "en") -> list[SkillPhase]:
+        """Return ordered leveling phases; falls back to leveling_order or smart 1-by-1 progression."""
+        if self.phases:
+            return list(self.phases)
+        if self.leveling_order:
+            lbl = "Seviye Atlama Sırası" if lang == "tr" else "Leveling Order"
+            return [SkillPhase(name=lbl, steps=list(self.leveling_order))]
+        generated = generate_smart_skill_order(self)
+        if generated:
+            lbl = "Önerilen Dağıtım Sırası" if lang == "tr" else "Recommended Order"
+            return [SkillPhase(name=lbl, steps=generated)]
+        return []
 
 
 @dataclass

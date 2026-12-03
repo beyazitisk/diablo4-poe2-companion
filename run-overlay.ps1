@@ -8,8 +8,6 @@
     .\run-overlay.ps1 -Hotkey Alt+Q -Stage starter
 #>
 param(
-    [ValidateSet("auto", "d4", "poe2")]
-    [string]$Game = "auto",
     [string]$Hotkey = "F2",
     [string]$TriageHotkey = "F3",
     [string]$Build = "",
@@ -37,7 +35,7 @@ if (-not (Test-Path $Python)) {
     exit 1
 }
 
-$ArgsList = @("-m", "d4companion.overlay", "--game", $Game, "--hotkey", $Hotkey, "--triage-hotkey", $TriageHotkey, "--engine", $Engine)
+$ArgsList = @("-m", "d4companion.overlay", "--hotkey", $Hotkey, "--triage-hotkey", $TriageHotkey, "--engine", $Engine)
 
 if ($Build) {
     $ArgsList += @("--build", $Build)
@@ -84,11 +82,9 @@ if ($Preview -or $PreviewImage) {
 }
 
 Write-Host "============================================================" -ForegroundColor DarkYellow
-Write-Host "  SanctumForge - Diablo IV & Path of Exile 2 Companion" -ForegroundColor Yellow
+Write-Host "  Diablo IV Build Companion - Live Overlay" -ForegroundColor Yellow
 Write-Host "============================================================" -ForegroundColor DarkYellow
-Write-Host "  Mode   : $Game (auto detects Diablo IV or Path of Exile 2)"
-Write-Host "  D4 Keys: $Hotkey (Scan) | $TriageHotkey (Auto-Scan) | F4 (Skills) | F5 (Paragon)"
-Write-Host "  PoE 2  : Ctrl+C / Ctrl+Alt+C (Instant Eval) | F4 (Gems/Spirit) | F5 (Passives/Atlas)"
+Write-Host "  Hotkeys: $Hotkey (Scan) | $TriageHotkey (Auto-Scan) | F4 (Skills) | F5 (Paragon)"
 Write-Host "  Engine : $Engine"
 if ($AnyWindow) {
     Write-Host "  Focus  : ANY window (test mode enabled)" -ForegroundColor Cyan

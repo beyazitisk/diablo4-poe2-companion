@@ -450,6 +450,106 @@ def _clean_technique_label(raw: str) -> str:
     return s.replace("_", " ").strip() + " Expertise" if "expertise" not in s.lower() else s.replace("_", " ").strip()
 
 
+def _decode_maxroll_step_sequence(
+    node_ids: list[Any],
+    tree_map: dict[str, dict[str, Any]],
+    skills_lu: dict[str, dict[str, Any]],
+    phase_name: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], set[str]]:
+    """Decode one Maxroll skillTree step into (1-by-1 steps, summary allocations, skill_names_set)."""
+    alloc_order: list[str] = []
+    alloc_by_power: dict[str, dict[str, Any]] = {}
+    steps_out: list[dict[str, Any]] = []
+    rank_counts: dict[str, int] = {}
+    skill_names_seen: set[str] = set()
+
+    for raw_nid in node_ids:
+        ninfo = tree_map.get(str(raw_nid))
+        if not ninfo:
+            continue
+        power = str(ninfo.get("power") or "")
+        if not power:
+            continue
+        sk_meta = skills_lu.get(power) or {}
+        sname = sk_meta.get("name") or re.sub(r"^[A-Za-z]+_", "", power)
+        cluster = sk_meta.get("cluster") or "Core"
+        ntype = ninfo.get("type", 0)
+        max_ranks = int(ninfo.get("max_ranks") or 5)
+        skill_names_seen.add(sname)
+
+        if ntype == 1:
+            mod_id = str(ninfo.get("mod") or "")
+            mname = (sk_meta.get("mods") or {}).get(mod_id)
+            if not mname:
+                rid = str(ninfo.get("reward") or "")
+                mname = rid.split("_")[-1] if "_" in rid else "Upgrade"
+            parent = alloc_by_power.get(power)
+            if parent is None:
+                parent = {
+                    "name": sname,
+                    "cluster": cluster,
+                    "points": 1,
+                    "max_points": max_ranks,
+                    "kind": "active",
+                    "upgrades": [],
+                }
+                alloc_by_power[power] = parent
+                alloc_order.append(power)
+            if mname and mname not in parent["upgrades"]:
+                parent["upgrades"].append(mname)
+            steps_out.append(
+                {
+                    "step": len(steps_out) + 1,
+                    "skill": sname,
+                    "cluster": cluster,
+                    "action": "upgrade",
+                    "upgrade_name": mname,
+                    "phase": phase_name,
+                }
+            )
+        else:
+            kind = "active" if ntype == 0 else ("key_passive" if sk_meta.get("type") == 2 else "passive")
+            eff_cluster = "Key Passive" if kind == "key_passive" else cluster
+            rank_counts[power] = rank_counts.get(power, 0) + 1
+            if power not in alloc_by_power:
+                alloc_by_power[power] = {
+                    "name": sname,
+                    "cluster": eff_cluster,
+                    "points": 1,
+                    "max_points": max_ranks,
+                    "kind": kind,
+                    "upgrades": [],
+                }
+                alloc_order.append(power)
+            else:
+                alloc_by_power[power]["points"] += 1
+            step_entry: dict[str, Any] = {
+                "step": len(steps_out) + 1,
+                "skill": sname,
+                "cluster": eff_cluster,
+                "action": kind,
+                "rank": rank_counts[power],
+                "max_rank": max_ranks,
+                "phase": phase_name,
+                "_power": power,
+            }
+            steps_out.append(step_entry)
+
+    # Set each step's max_rank to the target rank count within this phase (e.g. 1/5 instead of Maxroll's 1/15 gear cap)
+    for st in steps_out:
+        pwr = st.pop("_power", None)
+        if pwr and pwr in rank_counts:
+            st["max_rank"] = rank_counts[pwr]
+
+    allocations: list[dict[str, Any]] = []
+    for p in alloc_order:
+        al = alloc_by_power[p]
+        if al.get("kind") == "active" and int(al.get("max_points") or 5) > 5:
+            al["max_points"] = max(int(al["points"]), 5)
+        allocations.append(al)
+    return steps_out, allocations, skill_names_seen
+
+
 def _extract_maxroll_skills(
     chosen: dict[str, Any],
     class_name: str,
@@ -467,61 +567,35 @@ def _extract_maxroll_skills(
         if sname and sname not in skill_bar:
             skill_bar.append(sname)
 
-    # Decode skillTree node allocations (last step = complete build)
-    alloc_order: list[str] = []
-    alloc_by_power: dict[str, dict[str, Any]] = {}
+    # Decode EVERY Maxroll skillTree phase in exact chronological 1-by-1 click order!
     tree_map = trees_lu.get(class_name) or trees_lu.get(class_name.title()) or {}
     st_steps = ((chosen.get("skillTree") or {}).get("steps") or [])
-    node_ids = st_steps[-1].get("data") or [] if st_steps and isinstance(st_steps[-1], dict) else []
 
-    for raw_nid in node_ids:
-        ninfo = tree_map.get(str(raw_nid))
-        if not ninfo:
-            continue
-        power = str(ninfo.get("power") or "")
-        if not power:
-            continue
-        sk_meta = skills_lu.get(power) or {}
-        sname = sk_meta.get("name") or re.sub(r"^[A-Za-z]+_", "", power)
-        cluster = sk_meta.get("cluster") or "Core"
-        ntype = ninfo.get("type", 0)
-        if ntype == 1:
-            # Upgrade / Mod node attached to parent skill
-            mod_id = str(ninfo.get("mod") or "")
-            mname = (sk_meta.get("mods") or {}).get(mod_id)
-            if not mname:
-                rid = str(ninfo.get("reward") or "")
-                mname = rid.split("_")[-1] if "_" in rid else "Upgrade"
-            parent = alloc_by_power.get(power)
-            if parent is None:
-                parent = {
-                    "name": sname,
-                    "cluster": cluster,
-                    "points": 1,
-                    "max_points": ninfo.get("max_ranks") or 5,
-                    "kind": "active",
-                    "upgrades": [],
-                }
-                alloc_by_power[power] = parent
-                alloc_order.append(power)
-            if mname and mname not in parent["upgrades"]:
-                parent["upgrades"].append(mname)
-        else:
-            kind = "active" if ntype == 0 else ("key_passive" if sk_meta.get("type") == 2 else "passive")
-            if power not in alloc_by_power:
-                alloc_by_power[power] = {
-                    "name": sname,
-                    "cluster": "Key Passive" if kind == "key_passive" else cluster,
-                    "points": 1,
-                    "max_points": int(ninfo.get("max_ranks") or 5),
-                    "kind": kind,
-                    "upgrades": [],
-                }
-                alloc_order.append(power)
-            else:
-                alloc_by_power[power]["points"] += 1
+    phases_out: list[dict[str, Any]] = []
+    final_allocations: list[dict[str, Any]] = []
+    final_steps: list[dict[str, Any]] = []
+    prev_skills: set[str] = set()
 
-    allocations = [alloc_by_power[p] for p in alloc_order]
+    for idx, step_obj in enumerate(st_steps):
+        if not isinstance(step_obj, dict):
+            continue
+        raw_nids = step_obj.get("data") or []
+        if not raw_nids:
+            continue
+        pname = str(step_obj.get("name") or f"Step {idx + 1}").strip()
+        seq, allocs, sk_names = _decode_maxroll_step_sequence(raw_nids, tree_map, skills_lu, pname)
+        if not seq:
+            continue
+        removed = sorted(prev_skills - sk_names) if prev_skills else []
+        ph_entry: dict[str, Any] = {"name": pname, "steps": seq}
+        if removed:
+            ph_entry["respec_removed"] = removed
+        phases_out.append(ph_entry)
+        prev_skills = sk_names
+        final_allocations = allocs
+        final_steps = seq
+
+    allocations = final_allocations
 
     class_mech: dict[str, Any] = {}
     if chosen.get("technique"):
@@ -533,13 +607,17 @@ def _extract_maxroll_skills(
             arsenal_clean[sname] = str(wep).title()
         class_mech["weapon_assignments"] = arsenal_clean
 
-    if not skill_bar and not allocations and not class_mech:
+    if not skill_bar and not allocations and not class_mech and not phases_out:
         return None
     out: dict[str, Any] = {}
     if skill_bar:
         out["skill_bar"] = skill_bar
     if allocations:
         out["allocations"] = allocations
+    if final_steps:
+        out["leveling_order"] = final_steps
+    if phases_out:
+        out["phases"] = phases_out
     if class_mech:
         out["class_mechanic"] = class_mech
     return out

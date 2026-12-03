@@ -72,18 +72,8 @@ from d4companion.live import (
     is_autostart_enabled,
     set_autostart_enabled,
 )
-from d4companion.overlay.poe2_pages import (
-    build_poe2_builds_page,
-    build_poe2_crafting_page,
-    build_poe2_guides_page,
-    build_poe2_overview_page,
-    build_poe2_settings_page,
-    build_poe2_survival_page,
-)
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.parsing import CharacterStatsSnapshot, scan_character_stats_image
-from d4companion.paths import get_poe2_builds_dir
-from d4companion.poe2 import Poe2BuildProfile, discover_poe2_builds
 from d4companion.state import GearLedger, ProgressStore, TownChecklist
 
 
@@ -254,20 +244,8 @@ class ControlCenterDialog(QDialog):
         bridge_port: int = DEFAULT_BRIDGE_PORT,
         bridge_running: bool = False,
         triage_hotkey: str = "F3",
-        game_mode: str = "auto",
-        effective_game: str = "d4",
-        poe2_builds_dir: Path | None = None,
-        active_poe2_build: Poe2BuildProfile | None = None,
-        poe2_clipboard_watch: bool = True,
-        poe2_league: str = "Standard",
         initial_page: int = 0,
         on_activate_build: Callable[[BuildProfile], None] | None = None,
-        on_activate_poe2_build: Callable[[Poe2BuildProfile], None] | None = None,
-        on_set_game_mode: Callable[[str], None] | None = None,
-        on_toggle_poe2_watch: Callable[[bool], None] | None = None,
-        on_set_poe2_league: Callable[[str], None] | None = None,
-        on_open_poe2_gems: Callable[[], None] | None = None,
-        on_open_poe2_passives: Callable[[], None] | None = None,
         on_set_character: Callable[[str], None] | None = None,
         on_toggle_voh: Callable[[bool], None] | None = None,
         on_toggle_loh: Callable[[bool], None] | None = None,
@@ -308,25 +286,9 @@ class ControlCenterDialog(QDialog):
         self.bridge_port = bridge_port
         self.bridge_running = bridge_running
         self.triage_hotkey = triage_hotkey
-        self.game_mode = game_mode if game_mode in ("auto", "d4", "poe2") else "auto"
-        self.effective_game = effective_game if effective_game in ("d4", "poe2") else "d4"
-        self.poe2_builds_dir = poe2_builds_dir or get_poe2_builds_dir()
-        if active_poe2_build is not None:
-            self.active_poe2_build: Poe2BuildProfile | None = active_poe2_build
-        else:
-            p2_found = discover_poe2_builds(self.poe2_builds_dir)
-            self.active_poe2_build = p2_found[0][1] if p2_found else None
-        self.poe2_clipboard_watch = poe2_clipboard_watch
-        self.poe2_league = poe2_league
         self._last_stats_snapshot: CharacterStatsSnapshot | None = None
 
         self._cb_activate_build = on_activate_build
-        self._cb_activate_poe2_build = on_activate_poe2_build
-        self._cb_set_game_mode = on_set_game_mode
-        self._cb_toggle_poe2_watch = on_toggle_poe2_watch
-        self._cb_set_poe2_league = on_set_poe2_league
-        self._cb_open_poe2_gems = on_open_poe2_gems
-        self._cb_open_poe2_passives = on_open_poe2_passives
         self._cb_set_character = on_set_character
         self._cb_toggle_voh = on_toggle_voh
         self._cb_toggle_loh = on_toggle_loh
@@ -370,14 +332,7 @@ class ControlCenterDialog(QDialog):
 
     def _build_ui(self) -> None:
         self._clear_layout(self._root)
-        is_poe2 = self.effective_game == "poe2"
-        tr_mode = self.lang == "tr"
-        g_title = "Path of Exile 2" if is_poe2 else "Diablo IV"
-        self.setWindowTitle(
-            f"SanctumForge — {g_title} Kontrol Merkezi"
-            if tr_mode
-            else f"SanctumForge — {g_title} Control Center"
-        )
+        self.setWindowTitle(tr("cc_title", self.lang))
 
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
@@ -386,79 +341,33 @@ class ControlCenterDialog(QDialog):
         # --- Left Navigation Sidebar ---
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(226)
+        sidebar.setFixedWidth(220)
         sb_l = QVBoxLayout(sidebar)
-        sb_l.setContentsMargins(0, 14, 0, 14)
+        sb_l.setContentsMargins(0, 16, 0, 14)
         sb_l.setSpacing(2)
 
-        brand = QLabel("  SANCTUMFORGE")
-        brand.setStyleSheet("color: #ecc77d; font-size: 14px; font-weight: 800; letter-spacing: 1.2px; padding: 0 14px;")
+        brand = QLabel("  D4 COMPANION")
+        brand.setStyleSheet("color: #ecc77d; font-size: 14px; font-weight: 800; letter-spacing: 1px; padding: 0 14px;")
         sb_l.addWidget(brand)
         ver_sub = QLabel(
-            "  Diablo IV • Path of Exile 2"
+            "  Salt Okunur • Güvenli Koç" if self.lang == "tr" else "  Read-Only • ToS-Safe Coach"
         )
-        ver_sub.setStyleSheet("color: #7c7267; font-size: 10.5px; padding: 0 14px 8px 14px;")
+        ver_sub.setStyleSheet("color: #7c7267; font-size: 10.5px; padding: 0 14px 12px 14px;")
         sb_l.addWidget(ver_sub)
-
-        # Segmented Game Mode Switcher right in the sidebar
-        gsw_wrap = QWidget()
-        gsw_l = QHBoxLayout(gsw_wrap)
-        gsw_l.setContentsMargins(12, 2, 12, 10)
-        gsw_l.setSpacing(6)
-        b_d4 = QPushButton("Diablo IV")
-        b_p2 = QPushButton("PoE 2")
-        if not is_poe2:
-            b_d4.setStyleSheet(
-                "background-color: #3a1916; border: 1px solid #d93829; color: #ffdeda; font-weight: 700; padding: 5px 4px; font-size: 11.5px;"
-            )
-            b_p2.setStyleSheet("padding: 5px 4px; font-size: 11.5px; color: #9e9488;")
-        else:
-            b_d4.setStyleSheet("padding: 5px 4px; font-size: 11.5px; color: #9e9488;")
-            b_p2.setStyleSheet(
-                "background-color: #143627; border: 1px solid #3fb984; color: #dcffef; font-weight: 700; padding: 5px 4px; font-size: 11.5px;"
-            )
-        b_d4.clicked.connect(lambda: self._switch_effective_game("d4"))
-        b_p2.clicked.connect(lambda: self._switch_effective_game("poe2"))
-        gsw_l.addWidget(b_d4, 1)
-        gsw_l.addWidget(b_p2, 1)
-        sb_l.addWidget(gsw_wrap)
 
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
-        if is_poe2:
-            nav_labels = (
-                [
-                    "Genel Bakış && Kampanya",
-                    "Buildler && PoB2 Aktarım",
-                    "Craft, Para && Test",
-                    "Direnç && Spirit Limit",
-                    "Bosslar && Sözlük",
-                    "Ayarlar",
-                ]
-                if tr_mode
-                else [
-                    "Overview && Campaign",
-                    "Builds && PoB2 Importer",
-                    "Crafting && Currency",
-                    "Survival Caps && Spirit",
-                    "Bosses && Glossary",
-                    "Settings",
-                ]
-            )
-        else:
-            nav_keys = [
-                "nav_overview",
-                "nav_builds",
-                "nav_dlc",
-                "nav_town_caps",
-                "nav_guides",
-                "nav_settings",
-            ]
-            nav_labels = [tr(k, self.lang).replace("&", "&&") for k in nav_keys]
-
+        nav_keys = [
+            "nav_overview",
+            "nav_builds",
+            "nav_dlc",
+            "nav_town_caps",
+            "nav_guides",
+            "nav_settings",
+        ]
         self._nav_buttons: list[QPushButton] = []
-        for idx, lbl_txt in enumerate(nav_labels):
-            btn = QPushButton(lbl_txt)
+        for idx, key in enumerate(nav_keys):
+            btn = QPushButton(tr(key, self.lang).replace("&", "&&"))
             btn.setObjectName("navBtn")
             btn.setCheckable(True)
             btn.setChecked(idx == self._current_page)
@@ -474,44 +383,23 @@ class ControlCenterDialog(QDialog):
         panel_box.setContentsMargins(12, 8, 12, 0)
         panel_box.setSpacing(6)
 
-        if is_poe2:
-            if self._cb_open_poe2_gems is not None:
-                b_g = QPushButton("Yetenek Taşları (F4)" if tr_mode else "Skill Gems & Spirit (F4)".replace("&", "&&"))
-                b_g.clicked.connect(self._cb_open_poe2_gems)
-                panel_box.addWidget(b_g)
-            if self._cb_open_poe2_passives is not None:
-                b_pa = QPushButton("Pasifler & Atlas (F5)".replace("&", "&&") if tr_mode else "Passives & Atlas (F5)".replace("&", "&&"))
-                b_pa.clicked.connect(self._cb_open_poe2_passives)
-                panel_box.addWidget(b_pa)
-            p2_tip = QLabel(
-                "PoE 2: Eşyada Ctrl+C / Ctrl+Alt+C bas → Anında değerlendir!"
-                if tr_mode
-                else "PoE 2: Press Ctrl+C / Ctrl+Alt+C on any item for instant eval!"
-            )
-            p2_tip.setWordWrap(True)
-            p2_tip.setStyleSheet(
-                "background: #12211a; border: 1px solid #285c43; border-radius: 6px; "
-                "color: #7ee3b5; font-size: 10.5px; padding: 7px 8px;"
-            )
-            panel_box.addWidget(p2_tip)
-        else:
-            if self._cb_open_skills is not None:
-                b_sk = QPushButton(tr("btn_open_skills", self.lang))
-                b_sk.clicked.connect(self._cb_open_skills)
-                panel_box.addWidget(b_sk)
-            if self._cb_open_paragon is not None:
-                b_pg = QPushButton(tr("btn_open_paragon", self.lang))
-                b_pg.clicked.connect(self._cb_open_paragon)
-                panel_box.addWidget(b_pg)
+        if self._cb_open_skills is not None:
+            b_sk = QPushButton(tr("btn_open_skills", self.lang))
+            b_sk.clicked.connect(self._cb_open_skills)
+            panel_box.addWidget(b_sk)
+        if self._cb_open_paragon is not None:
+            b_pg = QPushButton(tr("btn_open_paragon", self.lang))
+            b_pg.clicked.connect(self._cb_open_paragon)
+            panel_box.addWidget(b_pg)
 
-            ev = fetch_world_event_status(allow_network=False)
-            ev_lbl = QLabel(ev.format_short(lang=self.lang))
-            ev_lbl.setWordWrap(True)
-            ev_lbl.setStyleSheet(
-                "background: #171412; border: 1px solid #2b241e; border-radius: 6px; "
-                "color: #cfa254; font-size: 10.5px; padding: 7px 8px;"
-            )
-            panel_box.addWidget(ev_lbl)
+        ev = fetch_world_event_status(allow_network=False)
+        ev_lbl = QLabel(ev.format_short(lang=self.lang))
+        ev_lbl.setWordWrap(True)
+        ev_lbl.setStyleSheet(
+            "background: #171412; border: 1px solid #2b241e; border-radius: 6px; "
+            "color: #cfa254; font-size: 10.5px; padding: 7px 8px;"
+        )
+        panel_box.addWidget(ev_lbl)
         sb_l.addLayout(panel_box)
 
         body.addWidget(sidebar)
@@ -528,61 +416,45 @@ class ControlCenterDialog(QDialog):
         tb_l.setContentsMargins(20, 0, 20, 0)
         tb_l.setSpacing(10)
 
-        if is_poe2:
-            pb = self.active_poe2_build
-            bname = pb.name if pb else ("PoE 2 Build seçilmedi" if tr_mode else "No PoE 2 build")
-            bcls = f" ({pb.class_name} / {pb.ascendancy})" if (pb and pb.ascendancy) else (f" ({pb.class_name})" if pb else "")
-            b_lbl = QLabel(f"<b>{html.escape(bname)}</b><span style='color:#9e9488;'>{html.escape(bcls)}</span>")
-            b_lbl.setStyleSheet("font-size: 13.5px; color: #f5ecde;")
-            tb_l.addWidget(b_lbl)
-            tb_l.addStretch(1)
-            if pb:
-                sp_pill = QLabel(f"Spirit {pb.total_spirit_used}/{pb.target_spirit}")
-                sp_pill.setObjectName("pillGold")
-                tb_l.addWidget(sp_pill)
-            mode_pill = QLabel("Path of Exile 2")
-            mode_pill.setObjectName("pillGreen")
-            tb_l.addWidget(mode_pill)
-        else:
-            bname = self.active_build.name if self.active_build else ("Build seçilmedi" if tr_mode else "No active build")
-            bcls = f" ({self.active_build.class_name})" if self.active_build else ""
-            b_lbl = QLabel(f"<b>{html.escape(bname)}</b><span style='color:#9e9488;'>{html.escape(bcls)}</span>")
-            b_lbl.setStyleSheet("font-size: 13.5px; color: #f5ecde;")
-            tb_l.addWidget(b_lbl)
+        bname = self.active_build.name if self.active_build else ("Build seçilmedi" if self.lang == "tr" else "No active build")
+        bcls = f" ({self.active_build.class_name})" if self.active_build else ""
+        b_lbl = QLabel(f"<b>{bname}</b><span style='color:#9e9488;'>{bcls}</span>")
+        b_lbl.setStyleSheet("font-size: 13.5px; color: #f5ecde;")
+        tb_l.addWidget(b_lbl)
 
-            if self.active_build and self.active_build.stage_label:
-                st_pill = QLabel(self.active_build.stage_label)
-                st_pill.setObjectName("pillGreen")
-                tb_l.addWidget(st_pill)
+        if self.active_build and self.active_build.stage_label:
+            st_pill = QLabel(self.active_build.stage_label)
+            st_pill.setObjectName("pillGreen")
+            tb_l.addWidget(st_pill)
 
-            tb_l.addStretch(1)
+        tb_l.addStretch(1)
 
-            # Character profile switcher (multi-character GearLedger isolation)
-            char_lbl = QLabel(tr("char_profile_lbl", self.lang))
-            char_lbl.setStyleSheet("color: #9e9488; font-size: 11px;")
-            tb_l.addWidget(char_lbl)
+        # Character profile switcher (multi-character GearLedger isolation)
+        char_lbl = QLabel(tr("char_profile_lbl", self.lang))
+        char_lbl.setStyleSheet("color: #9e9488; font-size: 11px;")
+        tb_l.addWidget(char_lbl)
 
-            char_cb = QComboBox()
-            chars = list(self.ledger.list_characters())
-            if self.active_character not in chars:
-                chars.append(self.active_character)
-            for ch in chars:
-                char_cb.addItem(ch, ch)
-            char_cb.setCurrentText(self.active_character)
-            char_cb.setFixedWidth(120)
-            char_cb.currentTextChanged.connect(self._switch_character)
-            tb_l.addWidget(char_cb)
+        char_cb = QComboBox()
+        chars = list(self.ledger.list_characters())
+        if self.active_character not in chars:
+            chars.append(self.active_character)
+        for ch in chars:
+            char_cb.addItem(ch, ch)
+        char_cb.setCurrentText(self.active_character)
+        char_cb.setFixedWidth(120)
+        char_cb.currentTextChanged.connect(self._switch_character)
+        tb_l.addWidget(char_cb)
 
-            new_ch_btn = QPushButton("+")
-            new_ch_btn.setToolTip(tr("btn_new_char", self.lang))
-            new_ch_btn.setFixedWidth(34)
-            new_ch_btn.setStyleSheet("padding: 4px 0px; font-weight: 800; font-size: 14px;")
-            new_ch_btn.clicked.connect(self._create_character)
-            tb_l.addWidget(new_ch_btn)
+        new_ch_btn = QPushButton("+")
+        new_ch_btn.setToolTip(tr("btn_new_char", self.lang))
+        new_ch_btn.setFixedWidth(34)
+        new_ch_btn.setStyleSheet("padding: 4px 0px; font-weight: 800; font-size: 14px;")
+        new_ch_btn.clicked.connect(self._create_character)
+        tb_l.addWidget(new_ch_btn)
 
-            dlc_pill = QLabel(self.dlc_config.label(self.lang))
-            dlc_pill.setObjectName("pillGold")
-            tb_l.addWidget(dlc_pill)
+        dlc_pill = QLabel(self.dlc_config.label(self.lang))
+        dlc_pill.setObjectName("pillGold")
+        tb_l.addWidget(dlc_pill)
 
         # Instant TR / EN Switch Pill right in top bar
         lang_btn = QPushButton("TR" if self.lang == "en" else "EN")
@@ -594,45 +466,17 @@ class ControlCenterDialog(QDialog):
         right_col.addWidget(topbar)
 
         self._stack = QStackedWidget()
-        if is_poe2:
-            self._stack.addWidget(build_poe2_overview_page(self))
-            self._stack.addWidget(build_poe2_builds_page(self))
-            self._stack.addWidget(build_poe2_crafting_page(self))
-            self._stack.addWidget(build_poe2_survival_page(self))
-            self._stack.addWidget(build_poe2_guides_page(self))
-            self._stack.addWidget(build_poe2_settings_page(self))
-        else:
-            self._stack.addWidget(self._page_overview())
-            self._stack.addWidget(self._page_builds())
-            self._stack.addWidget(self._page_dlc())
-            self._stack.addWidget(self._page_town_caps())
-            self._stack.addWidget(self._page_guides())
-            self._stack.addWidget(self._page_settings())
+        self._stack.addWidget(self._page_overview())
+        self._stack.addWidget(self._page_builds())
+        self._stack.addWidget(self._page_dlc())
+        self._stack.addWidget(self._page_town_caps())
+        self._stack.addWidget(self._page_guides())
+        self._stack.addWidget(self._page_settings())
         self._stack.setCurrentIndex(self._current_page)
         right_col.addWidget(self._stack, 1)
 
         body.addLayout(right_col, 1)
         self._root.addLayout(body, 1)
-
-    def _switch_effective_game(self, game: str) -> None:
-        if game not in ("d4", "poe2"):
-            return
-        self.effective_game = game
-        if self.game_mode != "auto":
-            self.game_mode = game
-        if self._cb_set_game_mode is not None:
-            self._cb_set_game_mode(game)
-        self._build_ui()
-
-    def _switch_game_mode(self, mode: str) -> None:
-        if mode not in ("auto", "d4", "poe2"):
-            return
-        self.game_mode = mode
-        if mode in ("d4", "poe2"):
-            self.effective_game = mode
-        if self._cb_set_game_mode is not None:
-            self._cb_set_game_mode(mode)
-        self._build_ui()
 
     def _switch_page(self, idx: int) -> None:
         self._current_page = idx

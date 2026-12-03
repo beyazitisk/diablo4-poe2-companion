@@ -14,14 +14,7 @@ class ProgressStore:
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or _DEFAULT_PROGRESS_PATH
-        self._data: dict[str, Any] = {
-            "builds": {},
-            "setup_checklist": [],
-            "milestones": [],
-            "poe2_campaign_bonuses": [],
-            "poe2_milestones": [],
-            "poe2_builds": {},
-        }
+        self._data: dict[str, Any] = {"builds": {}, "setup_checklist": [], "milestones": []}
         self._load()
 
     def _load(self) -> None:
@@ -33,9 +26,6 @@ class ProgressStore:
                 self._data["builds"] = dict(raw.get("builds") or {})
                 self._data["setup_checklist"] = list(raw.get("setup_checklist") or [])
                 self._data["milestones"] = list(raw.get("milestones") or [])
-                self._data["poe2_campaign_bonuses"] = list(raw.get("poe2_campaign_bonuses") or [])
-                self._data["poe2_milestones"] = list(raw.get("poe2_milestones") or [])
-                self._data["poe2_builds"] = dict(raw.get("poe2_builds") or {})
         except Exception:
             pass
 
@@ -68,7 +58,39 @@ class ProgressStore:
         self._save()
 
     def reset_skills(self, build_id: str) -> None:
-        self._build_entry(build_id)["checked_skills"] = []
+        entry = self._build_entry(build_id)
+        entry["checked_skills"] = []
+        entry["step_progress"] = {}
+        self._save()
+
+    # --- Step-by-Step Leveling Skill Order progress (per build + phase) ---
+    def get_skill_steps_done(self, build_id: str, phase: str = "default") -> set[int]:
+        sp = self._build_entry(build_id).get("step_progress") or {}
+        return {int(x) for x in (sp.get(phase) or [])}
+
+    def set_skill_step_done(self, build_id: str, step_num: int, done: bool, phase: str = "default") -> None:
+        sp = self._build_entry(build_id).setdefault("step_progress", {})
+        cur = {int(x) for x in (sp.get(phase) or [])}
+        if done:
+            cur.add(int(step_num))
+        else:
+            cur.discard(int(step_num))
+        sp[phase] = sorted(cur)
+        self._save()
+
+    def set_skill_steps_upto(self, build_id: str, upto_step: int, phase: str = "default") -> None:
+        """Mark steps 1..upto_step done (handy when jumping straight to your current character level)."""
+        sp = self._build_entry(build_id).setdefault("step_progress", {})
+        sp[phase] = list(range(1, max(0, int(upto_step)) + 1))
+        self._save()
+
+    def reset_skill_steps(self, build_id: str, phase: str | None = None) -> None:
+        entry = self._build_entry(build_id)
+        if phase is None:
+            entry["step_progress"] = {}
+        else:
+            sp = entry.setdefault("step_progress", {})
+            sp[phase] = []
         self._save()
 
     # --- Paragon board & Glyph levels ---
@@ -153,65 +175,4 @@ class ProgressStore:
         else:
             cur.discard(milestone_id)
         self._data["milestones"] = sorted(cur)
-        self._save()
-
-    # --- Path of Exile 2 Campaign Permanent Bonuses & Milestones ---
-    def get_poe2_campaign_bonuses_done(self) -> set[str]:
-        return set(self._data.get("poe2_campaign_bonuses") or [])
-
-    def set_poe2_campaign_bonus_done(self, bonus_id: str, done: bool) -> None:
-        cur = self.get_poe2_campaign_bonuses_done()
-        if done:
-            cur.add(bonus_id)
-        else:
-            cur.discard(bonus_id)
-        self._data["poe2_campaign_bonuses"] = sorted(cur)
-        self._save()
-
-    def get_poe2_milestones_done(self) -> set[str]:
-        return set(self._data.get("poe2_milestones") or [])
-
-    def set_poe2_milestone_done(self, milestone_id: str, done: bool) -> None:
-        cur = self.get_poe2_milestones_done()
-        if done:
-            cur.add(milestone_id)
-        else:
-            cur.discard(milestone_id)
-        self._data["poe2_milestones"] = sorted(cur)
-        self._save()
-
-    def _poe2_build_entry(self, build_id: str) -> dict[str, Any]:
-        builds = self._data.setdefault("poe2_builds", {})
-        return builds.setdefault(build_id, {"checked_gems": [], "checked_nodes": []})
-
-    def get_poe2_checked_gems(self, build_id: str) -> set[str]:
-        return set(self._poe2_build_entry(build_id).get("checked_gems") or [])
-
-    def set_poe2_gem_checked(self, build_id: str, gem_name: str, checked: bool) -> None:
-        cur = self.get_poe2_checked_gems(build_id)
-        if checked:
-            cur.add(gem_name)
-        else:
-            cur.discard(gem_name)
-        self._poe2_build_entry(build_id)["checked_gems"] = sorted(cur)
-        self._save()
-
-    def reset_poe2_gems(self, build_id: str) -> None:
-        self._poe2_build_entry(build_id)["checked_gems"] = []
-        self._save()
-
-    def get_poe2_checked_nodes(self, build_id: str) -> set[str]:
-        return set(self._poe2_build_entry(build_id).get("checked_nodes") or [])
-
-    def set_poe2_node_checked(self, build_id: str, node_name: str, checked: bool) -> None:
-        cur = self.get_poe2_checked_nodes(build_id)
-        if checked:
-            cur.add(node_name)
-        else:
-            cur.discard(node_name)
-        self._poe2_build_entry(build_id)["checked_nodes"] = sorted(cur)
-        self._save()
-
-    def reset_poe2_nodes(self, build_id: str) -> None:
-        self._poe2_build_entry(build_id)["checked_nodes"] = []
         self._save()

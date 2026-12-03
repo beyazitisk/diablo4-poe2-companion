@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -15,11 +16,13 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSlider,
+    QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from d4companion.builds import BuildProfile
+from d4companion.builds import BuildProfile, SkillPhase, SkillStep
 from d4companion.data import DlcConfig, lookup_dlc_class, lookup_dlc_skill
 from d4companion.i18n import cluster_label, tr
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
@@ -56,6 +59,15 @@ _CLUSTER_ORDER = [
 ]
 
 
+def _esc_qt(text: str) -> str:
+    """Escape '&' for Qt widgets (QPushButton / QCheckBox / QTabWidget) that interpret mnemonics."""
+    return text.replace("&", "&&")
+
+
+def _esc_html(text: str) -> str:
+    return html.escape(text, quote=True)
+
+
 @lru_cache(maxsize=1)
 def _load_skill_notes() -> dict[str, dict[str, str]]:
     if not _SKILL_NOTES_PATH.exists():
@@ -76,7 +88,7 @@ def lookup_skill_note(skill_name: str, explicit_note: str | None = None, lang: s
 
 
 class SkillTreeHelperWindow(QWidget):
-    """Always-on-top dockable Skill Tree Distribution Assistant (hotkey F4)."""
+    """Always-on-top dockable Step-by-Step Skill Tree Assistant (hotkey F4)."""
 
     def __init__(
         self,
@@ -93,18 +105,30 @@ class SkillTreeHelperWindow(QWidget):
         self.dlc_config = dlc_config or DlcConfig()
         self.lang = lang
         self._build: BuildProfile | None = None
+        self._last_build_id: str | None = None
+
+        # Multi-phase step-by-step state
+        self._phases: list[SkillPhase] = []
+        self._active_phase_idx: int = 0
+        self._has_official_order: bool = False
+        self._phase_buttons: list[QPushButton] = []
+        self._step_rows: dict[int, dict[str, Any]] = {}
+        self._steps_scroll: QScrollArea | None = None
+
+        # Summary tab checkboxes (backwards-compatible attribute)
         self._checkboxes: list[tuple[str, QCheckBox]] = []
 
         self.setWindowTitle(tr("skill_helper_title", self.lang))
-        self.resize(450, 720)
+        self.resize(476, 760)
         self.setStyleSheet(DESKTOP_THEME_QSS)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(12, 12, 12, 10)
         root.setSpacing(8)
 
-        # Header
+        # Header bar
         hdr = QHBoxLayout()
+        hdr.setSpacing(6)
         self._title_lbl = QLabel(tr("skill_helper_title", self.lang))
         self._title_lbl.setStyleSheet("font-size: 15px; font-weight: 700; color: #f5ecde;")
         hdr.addWidget(self._title_lbl, 1)
@@ -114,8 +138,8 @@ class SkillTreeHelperWindow(QWidget):
         hdr.addWidget(self._op_lbl)
         self._opacity = QSlider(Qt.Orientation.Horizontal)
         self._opacity.setRange(55, 100)
-        self._opacity.setValue(94)
-        self._opacity.setFixedWidth(70)
+        self._opacity.setValue(95)
+        self._opacity.setFixedWidth(68)
         self._opacity.valueChanged.connect(lambda v: self.setWindowOpacity(v / 100.0))
         hdr.addWidget(self._opacity)
 
@@ -132,44 +156,225 @@ class SkillTreeHelperWindow(QWidget):
         self._prog = QProgressBar()
         root.addWidget(self._prog)
 
-        # Scrollable body
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self._content = QWidget()
-        self._content_layout = QVBoxLayout(self._content)
-        self._content_layout.setContentsMargins(2, 2, 6, 8)
-        self._content_layout.setSpacing(8)
-        scroll.setWidget(self._content)
-        root.addWidget(scroll, 1)
+        # Top banners container (DLC class alert + compact Action Bar + Class Mechanic)
+        self._top_box = QWidget()
+        self._top_layout = QVBoxLayout(self._top_box)
+        self._top_layout.setContentsMargins(0, 0, 0, 0)
+        self._top_layout.setSpacing(6)
+        root.addWidget(self._top_box)
+
+        # Empty-state placeholder (hidden when build has skills)
+        self._empty_card = QFrame()
+        self._empty_card.setObjectName("card")
+        el = QVBoxLayout(self._empty_card)
+        self._empty_lbl = QLabel(tr("no_skills_msg", self.lang))
+        self._empty_lbl.setWordWrap(True)
+        self._empty_lbl.setStyleSheet("color: #c4b9aa; font-size: 12px;")
+        el.addWidget(self._empty_lbl)
+        self._empty_card.hide()
+        root.addWidget(self._empty_card)
+
+        # Main 2-tab workspace: Step-by-Step Leveling Order (Default) + Total Summary
+        self._tabs = QTabWidget()
+        self._tabs.currentChanged.connect(lambda _idx: self._update_progress_bar())
+
+        # --- Tab 0: Step-by-Step Order ---
+        self._steps_tab = QWidget()
+        steps_tab_layout = QVBoxLayout(self._steps_tab)
+        steps_tab_layout.setContentsMargins(8, 8, 8, 8)
+        steps_tab_layout.setSpacing(7)
+
+        # Phase selector strip (shown when build has >1 Maxroll phases)
+        self._phase_bar = QWidget()
+        self._phase_bar_layout = QHBoxLayout(self._phase_bar)
+        self._phase_bar_layout.setContentsMargins(0, 0, 0, 0)
+        self._phase_bar_layout.setSpacing(5)
+        self._phase_bar.hide()
+        steps_tab_layout.addWidget(self._phase_bar)
+
+        # Phase Respec Transition alert banner
+        self._respec_card = QFrame()
+        self._respec_card.setObjectName("warnCard")
+        rl = QVBoxLayout(self._respec_card)
+        rl.setContentsMargins(10, 6, 10, 6)
+        self._respec_lbl = QLabel("")
+        self._respec_lbl.setWordWrap(True)
+        self._respec_lbl.setStyleSheet("color: #f5c26b; font-size: 11px;")
+        rl.addWidget(self._respec_lbl)
+        self._respec_card.hide()
+        steps_tab_layout.addWidget(self._respec_card)
+
+        # Hero "NEXT SKILL POINT" Card
+        self._hero_card = QFrame()
+        self._hero_card.setObjectName("accentCard")
+        hl = QVBoxLayout(self._hero_card)
+        hl.setContentsMargins(11, 9, 11, 9)
+        hl.setSpacing(6)
+
+        hero_meta = QHBoxLayout()
+        hero_meta.setSpacing(6)
+        self._hero_kicker = QLabel(tr("skill_next_point_hdr", self.lang))
+        self._hero_kicker.setStyleSheet(
+            "font-size: 10px; font-weight: 800; color: #cfa254; letter-spacing: 0.6px;"
+        )
+        hero_meta.addWidget(self._hero_kicker)
+        self._hero_pill = QLabel("")
+        self._hero_pill.setObjectName("pillGold")
+        hero_meta.addWidget(self._hero_pill)
+        hero_meta.addStretch(1)
+        self._hero_cluster = QLabel("")
+        self._hero_cluster.setStyleSheet("font-size: 11px; color: #b8ad9f; font-weight: 600;")
+        hero_meta.addWidget(self._hero_cluster)
+        hl.addLayout(hero_meta)
+
+        self._hero_action_lbl = QLabel("")
+        self._hero_action_lbl.setWordWrap(True)
+        self._hero_action_lbl.setStyleSheet("font-size: 15.5px; font-weight: 700; color: #fff6e5;")
+        hl.addWidget(self._hero_action_lbl)
+
+        self._hero_note_lbl = QLabel("")
+        self._hero_note_lbl.setWordWrap(True)
+        self._hero_note_lbl.setStyleSheet("font-size: 11.5px; color: #c7bdb0;")
+        self._hero_note_lbl.hide()
+        hl.addWidget(self._hero_note_lbl)
+
+        self._hero_dlc_lbl = QLabel("")
+        self._hero_dlc_lbl.setWordWrap(True)
+        self._hero_dlc_lbl.setStyleSheet(
+            "background-color: #3a2612; color: #fde3a7; font-size: 11px; padding: 5px 7px; border-radius: 4px;"
+        )
+        self._hero_dlc_lbl.hide()
+        hl.addWidget(self._hero_dlc_lbl)
+
+        hero_btns = QHBoxLayout()
+        hero_btns.setSpacing(6)
+        self._btn_done_next = QPushButton(tr("skill_btn_done_next", self.lang))
+        self._btn_done_next.setObjectName("primaryBtn")
+        self._btn_done_next.clicked.connect(self._on_mark_next_done)
+        hero_btns.addWidget(self._btn_done_next)
+
+        self._btn_undo = QPushButton(tr("skill_btn_undo", self.lang))
+        self._btn_undo.clicked.connect(self._on_undo_last_step)
+        hero_btns.addWidget(self._btn_undo)
+
+        hero_btns.addStretch(1)
+
+        self._jump_lbl = QLabel(tr("skill_jump_lvl_lbl", self.lang))
+        self._jump_lbl.setStyleSheet("font-size: 11px; color: #a89e92;")
+        hero_btns.addWidget(self._jump_lbl)
+
+        self._jump_spin = QSpinBox()
+        self._jump_spin.setRange(2, 60)
+        self._jump_spin.setValue(2)
+        self._jump_spin.setFixedWidth(56)
+        hero_btns.addWidget(self._jump_spin)
+
+        self._btn_jump = QPushButton(tr("skill_btn_jump", self.lang))
+        self._btn_jump.clicked.connect(self._on_jump_to_level)
+        hero_btns.addWidget(self._btn_jump)
+        hl.addLayout(hero_btns)
+
+        steps_tab_layout.addWidget(self._hero_card)
+
+        self._order_source_lbl = QLabel("")
+        self._order_source_lbl.setWordWrap(True)
+        self._order_source_lbl.setStyleSheet("font-size: 10.5px; color: #8c8276; padding: 0 2px;")
+        steps_tab_layout.addWidget(self._order_source_lbl)
+
+        # Scrollable 1-point-per-row step list
+        self._steps_scroll = QScrollArea()
+        self._steps_scroll.setWidgetResizable(True)
+        self._steps_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._steps_scroll.setWidget(QWidget())
+        steps_tab_layout.addWidget(self._steps_scroll, 1)
+
+        # --- Tab 1: Total Summary (By Cluster) ---
+        self._summary_tab = QWidget()
+        summary_tab_layout = QVBoxLayout(self._summary_tab)
+        summary_tab_layout.setContentsMargins(6, 6, 6, 6)
+        summary_tab_layout.setSpacing(6)
+
+        self._summary_scroll = QScrollArea()
+        self._summary_scroll.setWidgetResizable(True)
+        self._summary_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._summary_scroll.setWidget(QWidget())
+        summary_tab_layout.addWidget(self._summary_scroll, 1)
+
+        self._tabs.addTab(self._steps_tab, _esc_qt(tr("skill_tab_steps", self.lang)))
+        self._tabs.addTab(self._summary_tab, _esc_qt(tr("skill_tab_summary", self.lang)))
+        root.addWidget(self._tabs, 1)
 
         self._footer_lbl = QLabel(tr("skill_footer", self.lang, hotkey="F4"))
         self._footer_lbl.setStyleSheet("font-size: 10.5px; color: #7c7267;")
         root.addWidget(self._footer_lbl)
 
-    def _clear_content(self) -> None:
-        self._checkboxes.clear()
-        while self._content_layout.count():
-            item = self._content_layout.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.deleteLater()
-
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
     def set_context(self, build: BuildProfile | None, dlc_config: DlcConfig, lang: str) -> None:
+        new_id = build.id if build is not None else None
+        if new_id != self._last_build_id:
+            self._active_phase_idx = 0
+            self._last_build_id = new_id
+
         self._build = build
         self.dlc_config = dlc_config
         self.lang = lang
+
         self.setWindowTitle(tr("skill_helper_title", self.lang))
         self._title_lbl.setText(tr("skill_helper_title", self.lang))
         self._op_lbl.setText(tr("opacity_label", self.lang))
         self._btn_reset.setText(tr("reset_btn", self.lang))
+        self._empty_lbl.setText(tr("no_skills_msg", self.lang))
+        self._tabs.setTabText(0, _esc_qt(tr("skill_tab_steps", self.lang)))
+        self._tabs.setTabText(1, _esc_qt(tr("skill_tab_summary", self.lang)))
+        self._btn_done_next.setText(tr("skill_btn_done_next", self.lang))
+        self._btn_undo.setText(tr("skill_btn_undo", self.lang))
+        self._jump_lbl.setText(tr("skill_jump_lvl_lbl", self.lang))
+        self._btn_jump.setText(tr("skill_btn_jump", self.lang))
         self._footer_lbl.setText(tr("skill_footer", self.lang, hotkey="F4"))
         self._rebuild()
 
+    @property
+    def active_phase(self) -> SkillPhase | None:
+        if not self._phases:
+            return None
+        idx = max(0, min(self._active_phase_idx, len(self._phases) - 1))
+        return self._phases[idx]
+
+    def _active_phase_key(self) -> str:
+        ph = self.active_phase
+        return ph.name if ph is not None else "default"
+
+    # ------------------------------------------------------------------
+    # Layout builders
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _clear_layout(layout: QVBoxLayout | QHBoxLayout) -> None:
+        while layout.count():
+            item = layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+
     def _rebuild(self) -> None:
-        self._clear_content()
+        self._clear_layout(self._top_layout)
+        self._clear_layout(self._phase_bar_layout)
+        self._phase_buttons.clear()
+        self._step_rows.clear()
+        self._checkboxes.clear()
+        self._phases = []
+        self._has_official_order = False
+        if self._steps_scroll is not None:
+            self._steps_scroll.setWidget(QWidget())
+        self._summary_scroll.setWidget(QWidget())
+
         if self._build is None:
             self._sub_lbl.setText("No build selected." if self.lang == "en" else "Aktif build seçilmedi.")
+            self._empty_card.hide()
+            self._tabs.hide()
             self._prog.setRange(0, 1)
             self._prog.setValue(0)
             return
@@ -184,37 +389,41 @@ class SkillTreeHelperWindow(QWidget):
             warn_card = QFrame()
             warn_card.setObjectName("warnCard")
             wl = QVBoxLayout(warn_card)
+            wl.setContentsMargins(10, 6, 10, 6)
             lbl = QLabel(
-                f"<b>{tr('no_dlc_alert', self.lang)}: {cls_adv.title}</b><br>{cls_adv.alternative}"
+                f"<b>{_esc_html(tr('no_dlc_alert', self.lang))}: {_esc_html(cls_adv.title)}</b>"
+                f"<br>{_esc_html(cls_adv.alternative)}"
             )
             lbl.setWordWrap(True)
-            lbl.setStyleSheet("color: #f5c26b; font-size: 11.5px;")
+            lbl.setStyleSheet("color: #f5c26b; font-size: 11px;")
             wl.addWidget(lbl)
-            self._content_layout.addWidget(warn_card)
+            self._top_layout.addWidget(warn_card)
 
         skills = self._build.skills
-        if skills is None or (not skills.skill_bar and not skills.allocations):
-            empty = QFrame()
-            empty.setObjectName("card")
-            el = QVBoxLayout(empty)
-            l = QLabel(tr("no_skills_msg", self.lang))
-            l.setWordWrap(True)
-            l.setStyleSheet("color: #c4b9aa; font-size: 12px;")
-            el.addWidget(l)
-            self._content_layout.addWidget(empty)
-            self._content_layout.addStretch(1)
+        if skills is None or (
+            not skills.skill_bar
+            and not skills.allocations
+            and not skills.leveling_order
+            and not skills.phases
+        ):
+            self._empty_card.show()
+            self._tabs.hide()
             self._prog.setRange(0, 1)
             self._prog.setValue(0)
             return
 
-        # 1. Action Bar card
+        self._empty_card.hide()
+        self._tabs.show()
+
+        # Compact Action Bar (6 Slots)
         if skills.skill_bar:
             bar_card = QFrame()
             bar_card.setObjectName("card")
             bl = QVBoxLayout(bar_card)
-            bl.setSpacing(6)
-            hdr = QLabel(f"<b>{tr('action_bar', self.lang)}</b>")
-            hdr.setStyleSheet("color: #cfa254; font-size: 12px;")
+            bl.setContentsMargins(8, 6, 8, 6)
+            bl.setSpacing(4)
+            hdr = QLabel(f"<b>{_esc_html(tr('action_bar', self.lang))}</b>")
+            hdr.setStyleSheet("color: #cfa254; font-size: 11px;")
             bl.addWidget(hdr)
 
             bar_keys = ["Sol", "Sağ", "1", "2", "3", "4"] if self.lang == "tr" else _BAR_KEYS
@@ -223,38 +432,317 @@ class SkillTreeHelperWindow(QWidget):
             for idx, sk_name in enumerate(skills.skill_bar[:6]):
                 key_lbl = bar_keys[idx] if idx < len(bar_keys) else str(idx + 1)
                 slot_box = QLabel(
-                    f"<div style='text-align:center;'><span style='color:#9e9283;font-size:9.5px;'>{key_lbl}</span>"
-                    f"<br><b style='color:#f5ecde;font-size:10.5px;'>{sk_name}</b></div>"
+                    f"<div style='text-align:center;'><span style='color:#9e9283;font-size:9px;'>{_esc_html(key_lbl)}</span>"
+                    f"<br><b style='color:#f5ecde;font-size:10px;'>{_esc_html(sk_name)}</b></div>"
                 )
                 slot_box.setWordWrap(True)
                 slot_box.setStyleSheet(
-                    "background-color: #211d19; border: 1px solid #3c342c; border-radius: 5px; padding: 4px;"
+                    "background-color: #211d19; border: 1px solid #3c342c; border-radius: 5px; padding: 3px 4px;"
                 )
                 row.addWidget(slot_box, 1)
             bl.addLayout(row)
-            self._content_layout.addWidget(bar_card)
+            self._top_layout.addWidget(bar_card)
 
-        # 2. Class Mechanic card
+        # Compact Class Mechanic strip
         if skills.class_mechanic:
             cm_card = QFrame()
             cm_card.setObjectName("card")
             cl = QVBoxLayout(cm_card)
-            lines = [f"<b style='color:#cfa254;'>{tr('class_mechanic', self.lang)}</b>"]
+            cl.setContentsMargins(9, 6, 9, 6)
+            details: list[str] = []
             if skills.class_mechanic.get("technique"):
-                lines.append(f"{tr('technique_slot', self.lang)}: <b>{skills.class_mechanic['technique']}</b>")
+                details.append(
+                    f"{_esc_html(tr('technique_slot', self.lang))}: <b>{_esc_html(str(skills.class_mechanic['technique']))}</b>"
+                )
             if isinstance(skills.class_mechanic.get("weapon_assignments"), dict):
-                assigns = ", ".join(f"{k} → {v}" for k, v in skills.class_mechanic["weapon_assignments"].items())
-                lines.append(f"{tr('weapon_assignments', self.lang)}: {assigns}")
+                assigns = ", ".join(
+                    f"{_esc_html(str(k))} → {_esc_html(str(v))}"
+                    for k, v in skills.class_mechanic["weapon_assignments"].items()
+                )
+                details.append(f"{_esc_html(tr('weapon_assignments', self.lang))}: {assigns}")
             for k, v in skills.class_mechanic.items():
                 if k not in ("technique", "weapon_assignments"):
-                    lines.append(f"{k.replace('_', ' ').title()}: <b>{v}</b>")
-            lbl = QLabel("<br>".join(lines))
+                    details.append(f"{_esc_html(k.replace('_', ' ').title())}: <b>{_esc_html(str(v))}</b>")
+            hdr_html = f"<b style='color:#cfa254;'>{_esc_html(tr('class_mechanic', self.lang))}:</b> "
+            lbl = QLabel(hdr_html + " &nbsp;•&nbsp; ".join(details))
             lbl.setWordWrap(True)
-            lbl.setStyleSheet("font-size: 11.5px; color: #e2d9cb;")
+            lbl.setStyleSheet("font-size: 11px; color: #e2d9cb;")
             cl.addWidget(lbl)
-            self._content_layout.addWidget(cm_card)
+            self._top_layout.addWidget(cm_card)
 
-        # 3. Cluster-grouped Skill Allocations checklist
+        # Resolve leveling phases (official Maxroll phases -> leveling_order -> smart 1-by-1 order)
+        self._has_official_order = bool(skills.phases or skills.leveling_order)
+        self._phases = skills.resolve_phases(lang=self.lang)
+        if self._active_phase_idx >= len(self._phases):
+            self._active_phase_idx = 0
+
+        # Build Phase selector pills if multiple phases exist
+        if len(self._phases) > 1:
+            for idx, ph in enumerate(self._phases):
+                btn = QPushButton(_esc_qt(f"{ph.name} ({len(ph.steps)})"))
+                btn.setCheckable(True)
+                btn.setChecked(idx == self._active_phase_idx)
+                btn.clicked.connect(lambda _chk, i=idx: self._select_phase(i))
+                self._phase_bar_layout.addWidget(btn, 1)
+                self._phase_buttons.append(btn)
+            self._style_phase_buttons()
+            self._phase_bar.show()
+        else:
+            self._phase_bar.hide()
+
+        # Build Tab 0 (Step-by-Step rows for active phase) & Tab 1 (Total Summary)
+        self._rebuild_active_phase_rows()
+        self._rebuild_summary_tab()
+        self._update_progress_bar()
+
+    def _style_phase_buttons(self) -> None:
+        for idx, btn in enumerate(self._phase_buttons):
+            active = idx == self._active_phase_idx
+            btn.setChecked(active)
+            if active:
+                btn.setStyleSheet(
+                    "background-color: #362815; border: 1px solid #cfa254; color: #ecc77d; "
+                    "border-radius: 6px; padding: 5px 8px; font-size: 11px; font-weight: 700;"
+                )
+            else:
+                btn.setStyleSheet(
+                    "background-color: #191613; border: 1px solid #332c25; color: #a89e92; "
+                    "border-radius: 6px; padding: 5px 8px; font-size: 11px; font-weight: 600;"
+                )
+
+    def _select_phase(self, idx: int) -> None:
+        if 0 <= idx < len(self._phases) and idx != self._active_phase_idx:
+            self._active_phase_idx = idx
+            self._style_phase_buttons()
+            self._rebuild_active_phase_rows()
+            self._update_progress_bar()
+
+    def _rebuild_active_phase_rows(self) -> None:
+        self._step_rows.clear()
+
+        container = QWidget()
+        list_layout = QVBoxLayout(container)
+        list_layout.setContentsMargins(0, 2, 4, 6)
+        list_layout.setSpacing(4)
+
+        phase = self.active_phase
+        if phase is None or self._build is None:
+            if self._steps_scroll is not None:
+                self._steps_scroll.setWidget(container)
+            self._respec_card.hide()
+            self._hero_card.hide()
+            self._order_source_lbl.setText("")
+            return
+
+        self._hero_card.show()
+
+        # Respec alert banner if switching phase refunds earlier skills
+        if phase.respec_removed:
+            removed_str = ", ".join(phase.respec_removed)
+            self._respec_lbl.setText(
+                f"<b>{_esc_html(tr('skill_phase_respec', self.lang))}</b> {_esc_html(removed_str)}"
+            )
+            self._respec_card.show()
+        else:
+            self._respec_card.hide()
+
+        # Source caption
+        if self._has_official_order:
+            self._order_source_lbl.setText(tr("skill_order_official_note", self.lang, phase=phase.name))
+        else:
+            self._order_source_lbl.setText(tr("skill_order_fallback_note", self.lang))
+
+        done_set = self.progress.get_skill_steps_done(self._build.id, phase=phase.name)
+
+        for st in phase.steps:
+            row_frame = QFrame()
+            row_frame.setObjectName("stepRow")
+            row_layout = QHBoxLayout(row_frame)
+            row_layout.setContentsMargins(8, 5, 8, 5)
+            row_layout.setSpacing(7)
+
+            cb = QCheckBox("")
+            cb.setChecked(st.step in done_set)
+            cb.setFixedWidth(22)
+            cb.toggled.connect(lambda checked, s_num=st.step: self._on_toggle_step(s_num, checked))
+            row_layout.addWidget(cb)
+
+            lvl_lbl = QLabel(st.level_label(self.lang))
+            lvl_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lvl_lbl.setFixedWidth(60)
+            row_layout.addWidget(lvl_lbl)
+
+            title_lbl = QLabel(st.action_title(self.lang))
+            title_lbl.setWordWrap(True)
+            row_layout.addWidget(title_lbl, 1)
+
+            cl_lbl = QLabel(cluster_label(st.cluster, self.lang))
+            cl_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            row_layout.addWidget(cl_lbl)
+
+            list_layout.addWidget(row_frame)
+            self._step_rows[st.step] = {
+                "step": st,
+                "frame": row_frame,
+                "cb": cb,
+                "lvl": lvl_lbl,
+                "title": title_lbl,
+                "cluster": cl_lbl,
+            }
+
+        list_layout.addStretch(1)
+        if self._steps_scroll is not None:
+            self._steps_scroll.setWidget(container)
+            self._steps_scroll.verticalScrollBar().setValue(0)
+        self._refresh_step_visuals(scroll_to_next=False)
+
+    def _find_next_step(self, phase: SkillPhase, done_set: set[int]) -> SkillStep | None:
+        for st in phase.steps:
+            if st.step not in done_set:
+                return st
+        return None
+
+    def _refresh_step_visuals(self, scroll_to_next: bool = False) -> None:
+        phase = self.active_phase
+        if phase is None or self._build is None:
+            return
+
+        done_set = self.progress.get_skill_steps_done(self._build.id, phase=phase.name)
+        nxt = self._find_next_step(phase, done_set)
+        nxt_num = nxt.step if nxt is not None else -1
+
+        # Update Hero Card
+        if nxt is None:
+            self._hero_card.setObjectName("okCard")
+            self._hero_kicker.setText(tr("skill_all_done_title", self.lang).upper())
+            self._hero_kicker.setStyleSheet(
+                "font-size: 10.5px; font-weight: 800; color: #5fe39d; letter-spacing: 0.6px;"
+            )
+            self._hero_pill.setObjectName("pillGreen")
+            self._hero_pill.setText(f"{len(phase.steps)}/{len(phase.steps)}")
+            self._hero_cluster.setText(phase.name)
+            self._hero_action_lbl.setText(tr("skill_all_done_title", self.lang))
+            self._hero_note_lbl.setText(tr("skill_all_done_body", self.lang, total=len(phase.steps)))
+            self._hero_note_lbl.show()
+            self._hero_dlc_lbl.hide()
+            self._btn_done_next.setEnabled(False)
+        else:
+            self._hero_card.setObjectName("accentCard")
+            self._hero_kicker.setText(tr("skill_next_point_hdr", self.lang))
+            self._hero_kicker.setStyleSheet(
+                "font-size: 10px; font-weight: 800; color: #cfa254; letter-spacing: 0.6px;"
+            )
+            self._hero_pill.setObjectName("pillGold")
+            self._hero_pill.setText(
+                f"{nxt.level_label(self.lang)} • {tr('skill_step_num', self.lang, n=nxt.step)}"
+            )
+            kind_key = f"skill_kind_{nxt.action}"
+            kind_lbl = tr(kind_key, self.lang)
+            self._hero_cluster.setText(f"{cluster_label(nxt.cluster, self.lang)} • {kind_lbl}")
+            self._hero_action_lbl.setText(nxt.action_title(self.lang))
+
+            note = lookup_skill_note(nxt.skill, None, lang=self.lang)
+            if note:
+                self._hero_note_lbl.setText(note)
+                self._hero_note_lbl.show()
+            else:
+                self._hero_note_lbl.hide()
+
+            sk_adv = lookup_dlc_skill(nxt.skill, self.dlc_config, lang=self.lang)
+            if sk_adv is not None and not sk_adv.is_owned:
+                self._hero_dlc_lbl.setText(
+                    f"<b>{_esc_html(tr('no_dlc_alert', self.lang))}:</b> {_esc_html(sk_adv.alternative)}"
+                )
+                self._hero_dlc_lbl.show()
+            else:
+                self._hero_dlc_lbl.hide()
+            self._btn_done_next.setEnabled(True)
+
+        # Re-polish dynamic objectName changes on Hero Card / Pill
+        for widget in (self._hero_card, self._hero_pill):
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+
+        self._btn_undo.setEnabled(bool(done_set))
+
+        # Update Jump-to-Level spinbox hint
+        if nxt is not None and nxt.step <= 59:
+            self._jump_spin.blockSignals(True)
+            self._jump_spin.setValue(min(60, nxt.step + 1))
+            self._jump_spin.blockSignals(False)
+
+        # Style each row cleanly in-place
+        for s_num, row in self._step_rows.items():
+            st: SkillStep = row["step"]
+            frame: QFrame = row["frame"]
+            cb: QCheckBox = row["cb"]
+            lvl: QLabel = row["lvl"]
+            title: QLabel = row["title"]
+            cl: QLabel = row["cluster"]
+
+            is_done = s_num in done_set
+            is_next = s_num == nxt_num
+
+            cb.blockSignals(True)
+            cb.setChecked(is_done)
+            cb.blockSignals(False)
+
+            if is_next:
+                frame.setStyleSheet(
+                    "QFrame#stepRow { background-color: #271f14; border: 1px solid #cfa254; border-radius: 6px; }"
+                )
+                lvl.setStyleSheet(
+                    "background-color: #5c3e14; color: #fff6e5; border: none; border-radius: 4px; "
+                    "padding: 2px 4px; font-size: 10.5px; font-weight: 700;"
+                )
+                title.setStyleSheet("border: none; color: #fff6e5; font-size: 12px; font-weight: 700;")
+                cl.setStyleSheet("border: none; color: #ecc77d; font-size: 10.5px; font-weight: 600;")
+            elif is_done:
+                frame.setStyleSheet(
+                    "QFrame#stepRow { background-color: #131c16; border: 1px solid #1f3d2b; border-radius: 6px; }"
+                )
+                lvl.setStyleSheet(
+                    "background-color: #162b1f; color: #5fe39d; border: none; border-radius: 4px; "
+                    "padding: 2px 4px; font-size: 10px; font-weight: 600;"
+                )
+                title.setStyleSheet(
+                    "border: none; color: #7c8c82; font-size: 11.5px; text-decoration: line-through;"
+                )
+                cl.setStyleSheet("border: none; color: #5f6e64; font-size: 10px;")
+            else:
+                frame.setStyleSheet(
+                    "QFrame#stepRow { background-color: #181512; border: 1px solid #28221d; border-radius: 6px; }"
+                )
+                lvl.setStyleSheet(
+                    "background-color: #221d18; color: #c9aa71; border: none; border-radius: 4px; "
+                    "padding: 2px 4px; font-size: 10px; font-weight: 600;"
+                )
+                if st.action == "upgrade":
+                    title_color = "#7cc4f5"
+                elif st.action == "key_passive":
+                    title_color = "#ecc77d"
+                elif st.action == "passive":
+                    title_color = "#cfc5b8"
+                else:
+                    title_color = "#f0eae1"
+                title.setStyleSheet(f"border: none; color: {title_color}; font-size: 11.5px; font-weight: 600;")
+                cl.setStyleSheet("border: none; color: #8c8276; font-size: 10px;")
+
+        if scroll_to_next and nxt_num in self._step_rows and self._steps_scroll is not None:
+            self._steps_scroll.ensureWidgetVisible(self._step_rows[nxt_num]["frame"], 0, 70)
+
+        self._update_progress_bar()
+
+    def _rebuild_summary_tab(self) -> None:
+        container = QWidget()
+        summary_layout = QVBoxLayout(container)
+        summary_layout.setContentsMargins(2, 2, 6, 8)
+        summary_layout.setSpacing(7)
+
+        if self._build is None or self._build.skills is None:
+            self._summary_scroll.setWidget(container)
+            return
+        skills = self._build.skills
         checked_set = self.progress.get_checked_skills(self._build.id)
         by_cluster: dict[str, list[Any]] = {}
         for alloc in skills.allocations:
@@ -273,7 +761,7 @@ class SkillTreeHelperWindow(QWidget):
         for cluster in sorted(by_cluster.keys(), key=_cluster_sort_key):
             cl_hdr = QLabel(f"  {cluster_label(cluster, self.lang).upper()}")
             cl_hdr.setStyleSheet("color: #cfa254; font-weight: 700; font-size: 11px; margin-top: 4px;")
-            self._content_layout.addWidget(cl_hdr)
+            summary_layout.addWidget(cl_hdr)
 
             for alloc in by_cluster[cluster]:
                 card = QFrame()
@@ -284,7 +772,7 @@ class SkillTreeHelperWindow(QWidget):
 
                 pts_str = f"{alloc.points}/{alloc.max_points}" if alloc.max_points else f"{alloc.points}"
                 kind_tag = f" [{kmap[alloc.kind]}]" if alloc.kind in kmap else ""
-                cb = QCheckBox(f"{alloc.name}  ({pts_str}){kind_tag}")
+                cb = QCheckBox(_esc_qt(f"{alloc.name}  ({pts_str}){kind_tag}"))
                 cb.setChecked(alloc.name in checked_set)
                 cb.toggled.connect(lambda state, n=alloc.name: self._on_toggle_skill(n, state))
                 vl.addWidget(cb)
@@ -303,11 +791,10 @@ class SkillTreeHelperWindow(QWidget):
                     nl.setStyleSheet("color: #b4a99b; font-size: 11px;")
                     vl.addWidget(nl)
 
-                # DLC Skill check -> No-DLC swap recommendation!
                 sk_adv = lookup_dlc_skill(alloc.name, self.dlc_config, lang=self.lang)
                 if sk_adv is not None and not sk_adv.is_owned:
                     swap_lbl = QLabel(
-                        f"  <b>[{tr('no_dlc_alert', self.lang)}]:</b> {sk_adv.alternative}"
+                        f"  <b>[{_esc_html(tr('no_dlc_alert', self.lang))}]:</b> {_esc_html(sk_adv.alternative)}"
                     )
                     swap_lbl.setWordWrap(True)
                     swap_lbl.setStyleSheet(
@@ -315,10 +802,53 @@ class SkillTreeHelperWindow(QWidget):
                     )
                     vl.addWidget(swap_lbl)
 
-                self._content_layout.addWidget(card)
+                summary_layout.addWidget(card)
 
-        self._content_layout.addStretch(1)
-        self._update_progress_bar()
+        summary_layout.addStretch(1)
+        self._summary_scroll.setWidget(container)
+
+    # ------------------------------------------------------------------
+    # Event handlers
+    # ------------------------------------------------------------------
+    def _on_toggle_step(self, step_num: int, checked: bool) -> None:
+        if self._build is None:
+            return
+        self.progress.set_skill_step_done(
+            self._build.id, step_num, checked, phase=self._active_phase_key()
+        )
+        self._refresh_step_visuals(scroll_to_next=False)
+
+    def _on_mark_next_done(self) -> None:
+        phase = self.active_phase
+        if self._build is None or phase is None:
+            return
+        done_set = self.progress.get_skill_steps_done(self._build.id, phase=phase.name)
+        nxt = self._find_next_step(phase, done_set)
+        if nxt is None:
+            return
+        self.progress.set_skill_step_done(self._build.id, nxt.step, True, phase=phase.name)
+        self._refresh_step_visuals(scroll_to_next=True)
+
+    def _on_undo_last_step(self) -> None:
+        phase = self.active_phase
+        if self._build is None or phase is None:
+            return
+        done_set = self.progress.get_skill_steps_done(self._build.id, phase=phase.name)
+        if not done_set:
+            return
+        last_done = max(done_set)
+        self.progress.set_skill_step_done(self._build.id, last_done, False, phase=phase.name)
+        self._refresh_step_visuals(scroll_to_next=True)
+
+    def _on_jump_to_level(self) -> None:
+        phase = self.active_phase
+        if self._build is None or phase is None:
+            return
+        target_lvl = int(self._jump_spin.value())
+        # Diablo IV grants 1st skill point at Lv 2 -> steps 1..(target_lvl - 2) done lands Hero on Sv {target_lvl}
+        upto = max(0, min(len(phase.steps), target_lvl - 2))
+        self.progress.set_skill_steps_upto(self._build.id, upto, phase=phase.name)
+        self._refresh_step_visuals(scroll_to_next=True)
 
     def _on_toggle_skill(self, skill_name: str, checked: bool) -> None:
         if self._build is not None:
@@ -328,14 +858,29 @@ class SkillTreeHelperWindow(QWidget):
     def _reset_progress(self) -> None:
         if self._build is None:
             return
-        self.progress.reset_skills(self._build.id)
-        for _name, cb in self._checkboxes:
-            cb.setChecked(False)
-        self._update_progress_bar()
+        if self._tabs.currentIndex() == 0 and self.active_phase is not None:
+            self.progress.reset_skill_steps(self._build.id, phase=self._active_phase_key())
+            self._refresh_step_visuals(scroll_to_next=True)
+        else:
+            self.progress.reset_skills(self._build.id)
+            for _name, cb in self._checkboxes:
+                cb.blockSignals(True)
+                cb.setChecked(False)
+                cb.blockSignals(False)
+            self._refresh_step_visuals(scroll_to_next=False)
+            self._update_progress_bar()
 
     def _update_progress_bar(self) -> None:
-        total = len(self._checkboxes)
-        done = sum(1 for _n, cb in self._checkboxes if cb.isChecked())
-        self._prog.setRange(0, max(1, total))
-        self._prog.setValue(done)
-        self._prog.setFormat(tr("skills_progress", self.lang, done=done, total=total))
+        if self._tabs.currentIndex() == 0 and self.active_phase is not None and self._build is not None:
+            phase = self.active_phase
+            total = len(phase.steps)
+            done = len(self.progress.get_skill_steps_done(self._build.id, phase=phase.name))
+            self._prog.setRange(0, max(1, total))
+            self._prog.setValue(min(done, total))
+            self._prog.setFormat(tr("skill_steps_progress", self.lang, done=done, total=total))
+        else:
+            total = len(self._checkboxes)
+            done = sum(1 for _n, cb in self._checkboxes if cb.isChecked())
+            self._prog.setRange(0, max(1, total))
+            self._prog.setValue(done)
+            self._prog.setFormat(tr("skills_progress", self.lang, done=done, total=total))

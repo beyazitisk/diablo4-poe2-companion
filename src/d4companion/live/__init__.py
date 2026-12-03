@@ -11,13 +11,11 @@ from .triage import HoverIdleWatcher, compute_crop_fingerprint, play_triage_chim
 from .win32_window import (
     WindowInfo,
     apply_clickthrough_overlay_flags,
-    detect_foreground_game,
     enable_dpi_awareness,
     get_cursor_pos,
     get_foreground_window,
     get_system_dpi_scale,
     is_diablo_foreground,
-    is_poe2_foreground,
 )
 from .world_events import WorldEventStatus, compute_helltide_status, fetch_world_event_status
 
@@ -34,7 +32,6 @@ __all__ = [
     "capture_screen",
     "compute_crop_fingerprint",
     "compute_helltide_status",
-    "detect_foreground_game",
     "enable_dpi_awareness",
     "fetch_world_event_status",
     "generate_bookmarklet_js",
@@ -44,7 +41,6 @@ __all__ = [
     "import_from_bridge_payload",
     "is_autostart_enabled",
     "is_diablo_foreground",
-    "is_poe2_foreground",
     "parse_hotkey",
     "play_triage_chime",
     "set_autostart_enabled",

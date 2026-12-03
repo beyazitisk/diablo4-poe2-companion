@@ -60,3 +60,27 @@ skills:
   earthen bulwark:
     en: "Druid rock Barrier granting Unstoppable and heavy defense."
     tr: "Druid için Unstoppable ve güçlü savunma veren taş bariyer."
+  dance of knives:
+    en: "Channeling Agility skill that spins and throws knives while moving — your main leveling engine."
+    tr: "Hareket ederken bıçak fırlatan kesintisiz ana hasar yeteneği — seviye atlamanın motorudur."
+  blade shift:
+    en: "Early Basic filler for Energy generation & Movement Speed (later refunded once Energy is solved)."
+    tr: "Erken seviyede Enerji ve hareket hızı sağlayan temel saldırı (Enerji sorunu çözülünce iade edilir)."
+  shadow step:
+    en: "Instant teleport behind an enemy granting Unstoppable and Critical Strike Chance."
+    tr: "Düşmanın arkasına ışınlanır, Unstoppable ve Kritik Vuruş şansı verir."
+  poison imbuement:
+    en: "Imbues your skills with high Poison DoT damage — melts bosses and Elites."
+    tr: "Yeteneklerine yüksek Zehir hasarı ekler — boss ve Elit düşmanları eritir."
+  shadow imbuement:
+    en: "Causes infected enemies to explode on death for huge pack-clearing speed."
+    tr: "İşaretlenen düşmanlar ölünce patlar — kalabalık grupları hızla temizler."
+  concealment:
+    en: "Stealth + Unstoppable + guaranteed Critical Strike & Vulnerable on your next burst."
+    tr: "Görünmezlik + Unstoppable + sıradaki saldırıda garantili Kritik Vuruş ve Vulnerable sağlar."
+  shadow clone:
+    en: "Ultimate that summons a Shadow Clone mimicking your attacks for massive extra damage."
+    tr: "Saldırılarını kopyalayan bir gölge ikizi çağırarak yüksek patlama hasarı verir."
+  momentum:
+    en: "Key Passive: Stacks Movement Speed, Energy Regeneration, Damage Reduction, and damage."
+    tr: "Ana Pasif: Hareket hızı, Enerji yenilenmesi, Hasar Azaltma ve ekstra hasar yükleri biriktirir."

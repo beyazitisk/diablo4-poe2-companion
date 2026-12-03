@@ -58,28 +58,6 @@ def is_diablo_foreground(title_match: str = "Diablo IV") -> bool:
     return title_match.lower() in info.title.lower()
 
 
-def is_poe2_foreground(title_match: str = "Path of Exile 2") -> bool:
-    """Return True if Path of Exile 2 is the active foreground window."""
-    info = get_foreground_window()
-    if info is None:
-        return False
-    return title_match.lower() in info.title.lower()
-
-
-def detect_foreground_game(window_title: str | None = None) -> str | None:
-    """Return 'd4' if Diablo IV is active, 'poe2' if Path of Exile 2 is active, else None."""
-    title = window_title
-    if title is None:
-        info = get_foreground_window()
-        title = info.title if info is not None else ""
-    low = (title or "").lower()
-    if "path of exile 2" in low:
-        return "poe2"
-    if "diablo iv" in low:
-        return "d4"
-    return None
-
-
 def get_cursor_pos() -> tuple[int, int] | None:
     """Return current desktop cursor coordinates (x, y) on Windows."""
     if sys.platform != "win32":

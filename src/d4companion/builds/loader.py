@@ -15,6 +15,8 @@ from .schema import (
     ParagonBuildSpec,
     SkillAllocation,
     SkillBuildSpec,
+    SkillPhase,
+    SkillStep,
     SlotRules,
     StageConfig,
     TalismanSpec,
@@ -135,6 +137,24 @@ def _int_list(val: Any) -> list[int]:
     return out
 
 
+def _parse_skill_step(entry: Any, default_idx: int) -> SkillStep | None:
+    if not isinstance(entry, dict) or not entry.get("skill"):
+        return None
+    act = str(entry.get("action", "active")).strip().lower()
+    if act not in ("active", "upgrade", "passive", "key_passive"):
+        act = "active"
+    return SkillStep(
+        step=int(entry.get("step", default_idx)),
+        skill=str(entry["skill"]).strip(),
+        cluster=str(entry.get("cluster", "Core")).strip(),
+        action=act,  # type: ignore[arg-type]
+        rank=int(entry["rank"]) if entry.get("rank") is not None else None,
+        max_rank=int(entry["max_rank"]) if entry.get("max_rank") is not None else None,
+        upgrade_name=str(entry["upgrade_name"]).strip() if entry.get("upgrade_name") else None,
+        phase=str(entry["phase"]).strip() if entry.get("phase") else None,
+    )
+
+
 def _parse_skills(raw: Any) -> SkillBuildSpec | None:
     if not isinstance(raw, dict):
         return None
@@ -156,13 +176,39 @@ def _parse_skills(raw: Any) -> SkillBuildSpec | None:
                 note=str(entry["note"]).strip() if entry.get("note") else None,
             )
         )
+    leveling_order: list[SkillStep] = []
+    for idx, st_raw in enumerate(raw.get("leveling_order") or [], start=1):
+        st = _parse_skill_step(st_raw, idx)
+        if st is not None:
+            leveling_order.append(st)
+
+    phases: list[SkillPhase] = []
+    for ph_raw in raw.get("phases") or []:
+        if not isinstance(ph_raw, dict) or not ph_raw.get("name"):
+            continue
+        ph_steps: list[SkillStep] = []
+        for idx, st_raw in enumerate(ph_raw.get("steps") or [], start=1):
+            st = _parse_skill_step(st_raw, idx)
+            if st is not None:
+                ph_steps.append(st)
+        if ph_steps:
+            phases.append(
+                SkillPhase(
+                    name=str(ph_raw["name"]).strip(),
+                    steps=ph_steps,
+                    respec_removed=_str_list(ph_raw.get("respec_removed")),
+                )
+            )
+
     skill_bar = _str_list(raw.get("skill_bar"))
     class_mech = dict(raw.get("class_mechanic") or {}) if isinstance(raw.get("class_mechanic"), dict) else {}
-    if not skill_bar and not allocs and not class_mech:
+    if not skill_bar and not allocs and not class_mech and not leveling_order and not phases:
         return None
     return SkillBuildSpec(
         skill_bar=skill_bar,
         allocations=allocs,
+        leveling_order=leveling_order,
+        phases=phases,
         class_mechanic=class_mech,
         notes=str(raw["notes"]).strip() if raw.get("notes") else None,
     )

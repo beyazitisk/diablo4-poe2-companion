@@ -24,10 +24,13 @@ from .schema import (
     ParagonBuildSpec,
     SkillAllocation,
     SkillBuildSpec,
+    SkillPhase,
+    SkillStep,
     SlotRules,
     StageConfig,
     TalismanSpec,
     UniqueTarget,
+    generate_smart_skill_order,
 )
 from .trade_advisor import TradeAlert, evaluate_trade_value
 
@@ -48,6 +51,8 @@ __all__ = [
     "ParagonBuildSpec",
     "SkillAllocation",
     "SkillBuildSpec",
+    "SkillPhase",
+    "SkillStep",
     "SlotAuditEntry",
     "SlotRecommendation",
     "SlotRules",
@@ -66,6 +71,7 @@ __all__ = [
     "evaluate_trade_value",
     "export_d4lf_yaml",
     "export_filter_checklist",
+    "generate_smart_skill_order",
     "import_build",
     "load_build_profile",
     "parse_build_text",

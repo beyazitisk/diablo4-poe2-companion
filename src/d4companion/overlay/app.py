@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QGuiApplication, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from d4companion.builds import BuildProfile, ImportResult, load_build_profile
@@ -20,7 +20,6 @@ from d4companion.live import (
     Win32HotkeyListener,
     capture_screen,
     compute_crop_fingerprint,
-    detect_foreground_game,
     enable_dpi_awareness,
     fetch_world_event_status,
     is_diablo_foreground,
@@ -29,51 +28,30 @@ from d4companion.live import (
 from d4companion.overlay.control_center import ControlCenterDialog
 from d4companion.overlay.overlay_window import OverlayCard
 from d4companion.overlay.paragon_helper import ParagonHelperWindow
-from d4companion.overlay.poe2_helpers import (
-    Poe2GemSpiritHelperWindow,
-    Poe2PassiveAtlasHelperWindow,
-)
 from d4companion.overlay.skill_tree_helper import SkillTreeHelperWindow
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.parsing import CharacterStatsSnapshot, scan_character_stats_image
-from d4companion.paths import get_builds_dir, get_poe2_builds_dir, get_runtime_root
+from d4companion.paths import get_builds_dir, get_runtime_root
 from d4companion.pipeline import ScanResult, TooltipScanner
-from d4companion.poe2 import (
-    Poe2BuildProfile,
-    Poe2ImportResult,
-    discover_poe2_builds,
-    evaluate_poe2_item,
-    is_poe2_clipboard_text,
-    parse_poe2_clipboard,
-)
-from d4companion.poe2.clipboard_watcher import Poe2ClipboardWatcher
 from d4companion.state import CodexTracker, GearLedger, ProgressStore, TownChecklist, UserSettings
 
 _DEFAULT_BUILDS_DIR = get_builds_dir()
-_DEFAULT_POE2_BUILDS_DIR = get_poe2_builds_dir()
 _DEFAULT_DEBUG_DIR = get_runtime_root() / "debug-captures"
 
 
-def _create_tray_icon(game: str = "d4") -> QIcon:
-    """Draw a crisp SanctumForge adaptive tray icon: crimson-gold 'D4' or emerald-amber 'P2'."""
+def _create_tray_icon() -> QIcon:
+    """Programmatically draw a crisp dark crimson/gold Diablo-themed D4 tray icon."""
     pix = QPixmap(64, 64)
     pix.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pix)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setBrush(QColor("#161311"))
-    if game == "poe2":
-        painter.setPen(QPen(QColor("#d49b38"), 4))
-        painter.drawRoundedRect(4, 4, 56, 56, 12, 12)
-        painter.setPen(QColor("#3fb984"))
-        label = "P2"
-    else:
-        painter.setPen(QPen(QColor("#cfa254"), 4))
-        painter.drawRoundedRect(4, 4, 56, 56, 12, 12)
-        painter.setPen(QColor("#d93829"))
-        label = "D4"
+    painter.setPen(QPen(QColor("#cfa254"), 4))
+    painter.drawRoundedRect(4, 4, 56, 56, 12, 12)
+    painter.setPen(QColor("#d93829"))
     font = QFont("Segoe UI", 24, QFont.Weight.Bold)
     painter.setFont(font)
-    painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, label)
+    painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, "D4")
     painter.end()
     return QIcon(pix)
 
@@ -100,23 +78,20 @@ class _ScanSignals(QObject):
     skill_hotkey_pressed = Signal()
     paragon_hotkey_pressed = Signal()
     triage_triggered = Signal()
-    bridge_build_imported = Signal(object)  # ImportResult from localhost bookmarklet bridge (D4)
-    bridge_poe2_imported = Signal(object)  # Poe2ImportResult from localhost bookmarklet bridge (PoE 2)
+    bridge_build_imported = Signal(object)  # ImportResult from localhost bookmarklet bridge
     scan_completed = Signal(object, object, object, bool)  # (ScanResult, anchor_rect, monitor_origin, is_triage)
     notice_ready = Signal(str, str)
 
 
 class CompanionController:
-    """SanctumForge Dual-Mode Coordinator (Diablo IV + Path of Exile 2): hotkeys, OCR/Clipboard, Panels & Tray."""
+    """Coordinates hotkeys (F2/F3/F4/F5), scanner, GearLedger, CodexTracker, Bridge, Control Center, Panels & Tray."""
 
     def __init__(
         self,
         app: QApplication,
         builds_dir: Path = _DEFAULT_BUILDS_DIR,
-        poe2_builds_dir: Path = _DEFAULT_POE2_BUILDS_DIR,
         initial_build_path: Path | None = None,
         initial_stage: str | None = None,
-        initial_game_mode: str | None = None,
         engine: str = "winrt",
         hotkey: str = "F2",
         triage_hotkey: str = "F3",
@@ -133,7 +108,6 @@ class CompanionController:
     ) -> None:
         self.app = app
         self.builds_dir = builds_dir
-        self.poe2_builds_dir = poe2_builds_dir
         self.engine_name = engine
         self.hotkey_spec = hotkey
         self.triage_hotkey_spec = triage_hotkey
@@ -155,16 +129,6 @@ class CompanionController:
         if lang in ("en", "tr"):
             self.settings.language = lang
             self.settings.save()
-        if initial_game_mode in ("auto", "d4", "poe2"):
-            self.settings.game_mode = initial_game_mode
-            if initial_game_mode in ("d4", "poe2"):
-                self.settings.last_active_game = initial_game_mode
-            self.settings.save()
-
-        self.game_mode = self.settings.game_mode
-        self.effective_game = self.game_mode if self.game_mode in ("d4", "poe2") else self.settings.last_active_game
-        self.poe2_clipboard_watch = bool(self.settings.poe2_clipboard_watch)
-        self.poe2_league = self.settings.poe2_league or "Standard"
 
         self.dlc_config = self.settings.dlc_config
         self.owns_dlc = self.dlc_config.any_dlc
@@ -197,31 +161,25 @@ class CompanionController:
             self._base_build = self.builds[0][1]
         self._resolve_active_build()
 
-        self.poe2_builds = discover_poe2_builds(poe2_builds_dir)
-        self.active_poe2_build: Poe2BuildProfile | None = self.poe2_builds[0][1] if self.poe2_builds else None
-
         self.signals = _ScanSignals()
         self.overlay = OverlayCard(hotkey_label=hotkey, lang=self.lang)
         self.skill_helper = SkillTreeHelperWindow(
             progress=self.progress, dlc_config=self.dlc_config, lang=self.lang
         )
         self.paragon_helper = ParagonHelperWindow(progress=self.progress, lang=self.lang)
-        self.poe2_gem_helper = Poe2GemSpiritHelperWindow(progress=self.progress, lang=self.lang)
-        self.poe2_passive_helper = Poe2PassiveAtlasHelperWindow(progress=self.progress, lang=self.lang)
 
         self.signals.hotkey_pressed.connect(lambda: self.trigger_scan(is_triage=False))
         self.signals.triage_hotkey_pressed.connect(self._on_triage_hotkey)
-        self.signals.skill_hotkey_pressed.connect(self._on_f4_hotkey)
-        self.signals.paragon_hotkey_pressed.connect(self._on_f5_hotkey)
+        self.signals.skill_hotkey_pressed.connect(self.toggle_skill_helper)
+        self.signals.paragon_hotkey_pressed.connect(self.toggle_paragon_helper)
         self.signals.triage_triggered.connect(lambda: self.trigger_scan(is_triage=True))
         self.signals.bridge_build_imported.connect(self._on_bridge_imported)
-        self.signals.bridge_poe2_imported.connect(self._on_bridge_poe2_imported)
         self.signals.scan_completed.connect(self._on_scan_completed)
         self.signals.notice_ready.connect(self._on_notice)
 
         self._tray_menu = QMenu()
         self._tray_menu.setStyleSheet(DESKTOP_THEME_QSS)
-        self.tray = QSystemTrayIcon(_create_tray_icon(self.effective_game), self.app)
+        self.tray = QSystemTrayIcon(_create_tray_icon(), self.app)
         self.tray.setContextMenu(self._tray_menu)
         self.tray.activated.connect(self._on_tray_activated)
         self._rebuild_tray_menu()
@@ -252,24 +210,14 @@ class CompanionController:
             idle_ms=420,
             diablo_only=diablo_only,
         )
-        self.poe2_clipboard_watcher = Poe2ClipboardWatcher(
-            on_poe2_clipboard=self._on_poe2_clipboard_item,
-            poe2_only=diablo_only,
-            enabled=self.poe2_clipboard_watch,
-        )
         self.local_bridge = LocalImportBridge(
             builds_dir=self.builds_dir,
             on_imported=self.signals.bridge_build_imported.emit,
             port=self.bridge_port,
-            poe2_builds_dir=self.poe2_builds_dir,
-            on_poe2_imported=self.signals.bridge_poe2_imported.emit,
         )
         self._event_timer = QTimer()
         self._event_timer.timeout.connect(self._refresh_event_tooltip)
         self._event_timer.start(60_000)
-        self._game_detect_timer = QTimer()
-        self._game_detect_timer.timeout.connect(self._poll_foreground_game)
-        self._game_detect_timer.start(1500)
         self._refresh_event_tooltip()
 
     def _resolve_active_build(self) -> None:
@@ -298,36 +246,22 @@ class CompanionController:
             self.open_control_center(initial_page=0)
 
     def _rebuild_tray_menu(self) -> None:
-        """Build SanctumForge's clean, disciplined 6-group hierarchical tray menu localized in TR or EN."""
+        """Build a clean, disciplined 6-group hierarchical tray menu localized in TR or EN."""
         m = self._tray_menu
         m.clear()
         lang = self.lang
-        is_p2 = self.effective_game == "poe2"
 
         # 0. Informative status header (disabled)
-        if is_p2:
-            b_name = self.active_poe2_build.name if self.active_poe2_build else ("Build yok" if lang == "tr" else "No build")
-            hdr1 = QAction(f"SanctumForge [PoE 2]  •  {b_name}", m)
-            hdr1.setEnabled(False)
-            m.addAction(hdr1)
-            hdr2 = QAction(
-                "Ctrl+C / Ctrl+Alt+C Pano İzleyici Aktif" if (self.poe2_clipboard_watch and lang == "tr")
-                else ("Ctrl+C / Ctrl+Alt+C Watcher ON" if self.poe2_clipboard_watch else "Manual F2 Mode"),
-                m,
-            )
-            hdr2.setEnabled(False)
-            m.addAction(hdr2)
-        else:
-            b_name = self.active_build.name if self.active_build else ("Build yok" if lang == "tr" else "No build")
-            st_tag = f" [{self.active_build.stage_label}]" if (self.active_build and self.active_build.stage_label) else ""
-            hdr1 = QAction(f"SanctumForge [D4]  •  {b_name}{st_tag}", m)
-            hdr1.setEnabled(False)
-            m.addAction(hdr1)
+        b_name = self.active_build.name if self.active_build else ("Build yok" if lang == "tr" else "No build")
+        st_tag = f" [{self.active_build.stage_label}]" if (self.active_build and self.active_build.stage_label) else ""
+        hdr1 = QAction(f"D4 Companion  •  {b_name}{st_tag}", m)
+        hdr1.setEnabled(False)
+        m.addAction(hdr1)
 
-            ev_short = fetch_world_event_status(allow_network=False).format_short(lang=lang)
-            hdr2 = QAction(f"{self.dlc_config.label(lang)}  •  {ev_short.split('•')[0].strip()}", m)
-            hdr2.setEnabled(False)
-            m.addAction(hdr2)
+        ev_short = fetch_world_event_status(allow_network=False).format_short(lang=lang)
+        hdr2 = QAction(f"{self.dlc_config.label(lang)}  •  {ev_short.split('•')[0].strip()}", m)
+        hdr2.setEnabled(False)
+        m.addAction(hdr2)
         m.addSeparator()
 
         # 1. Unified Control Center (Primary action)
@@ -343,127 +277,73 @@ class CompanionController:
         act_scan.triggered.connect(lambda: self.trigger_scan(ignore_fg_gate=True, is_triage=False))
         m.addAction(act_scan)
 
-        # 3. In-Game Panels submenu (adapts cleanly to Diablo IV vs Path of Exile 2)
+        # 3. In-Game Panels submenu
         panels_menu = m.addMenu(tr("tray_overlays", lang))
         panels_menu.setStyleSheet(DESKTOP_THEME_QSS)
-        if is_p2:
-            act_sk = QAction(
-                f"Yetenek Taşları & Spirit ({self.skill_hotkey_spec})"
-                if lang == "tr"
-                else f"Skill Gems & Spirit ({self.skill_hotkey_spec})",
-                panels_menu,
-            )
-            act_sk.triggered.connect(self.toggle_poe2_gem_helper)
-            panels_menu.addAction(act_sk)
+        act_sk = QAction(tr("tray_skill_helper", lang, hotkey=self.skill_hotkey_spec), panels_menu)
+        act_sk.triggered.connect(self.toggle_skill_helper)
+        panels_menu.addAction(act_sk)
 
-            act_pg = QAction(
-                f"Pasifler, Ascendancy & Atlas ({self.paragon_hotkey_spec})"
-                if lang == "tr"
-                else f"Passives, Ascendancy & Atlas ({self.paragon_hotkey_spec})",
-                panels_menu,
-            )
-            act_pg.triggered.connect(self.toggle_poe2_passive_helper)
-            panels_menu.addAction(act_pg)
-        else:
-            act_sk = QAction(tr("tray_skill_helper", lang, hotkey=self.skill_hotkey_spec), panels_menu)
-            act_sk.triggered.connect(self.toggle_skill_helper)
-            panels_menu.addAction(act_sk)
-
-            act_pg = QAction(tr("tray_paragon_helper", lang, hotkey=self.paragon_hotkey_spec), panels_menu)
-            act_pg.triggered.connect(self.toggle_paragon_helper)
-            panels_menu.addAction(act_pg)
+        act_pg = QAction(tr("tray_paragon_helper", lang, hotkey=self.paragon_hotkey_spec), panels_menu)
+        act_pg.triggered.connect(self.toggle_paragon_helper)
+        panels_menu.addAction(act_pg)
 
         panels_menu.addSeparator()
         act_hide = QAction(tr("tray_hide_overlay", lang), panels_menu)
         act_hide.triggered.connect(self.overlay.hide)
         panels_menu.addAction(act_hide)
 
-        # 4. Quick Switch submenu (Game Mode, Active Build, Stage, Auto-Scan / Watcher)
+        # 4. Quick Switch submenu (Build, Stage, Auto-Scan, World Events)
         quick_menu = m.addMenu(tr("tray_quick_switch", lang))
         quick_menu.setStyleSheet(DESKTOP_THEME_QSS)
 
-        gm_sub = quick_menu.addMenu("Oyun Modu" if lang == "tr" else "Game Mode")
-        gm_sub.setStyleSheet(DESKTOP_THEME_QSS)
-        gm_grp = QActionGroup(gm_sub)
-        gm_grp.setExclusive(True)
-        for gm_key, gm_lbl in (
-            ("auto", "Otomatik (Aktif Oyun)" if lang == "tr" else "Auto-Detect Game"),
-            ("d4", "Diablo IV"),
-            ("poe2", "Path of Exile 2"),
-        ):
-            ag = QAction(gm_lbl, gm_sub, checkable=True)
-            ag.setChecked(self.game_mode == gm_key)
-            ag.triggered.connect(lambda _=False, g=gm_key: self._set_game_mode(g))
-            gm_grp.addAction(ag)
-            gm_sub.addAction(ag)
-
         build_sub = quick_menu.addMenu(tr("tray_active_build", lang))
         build_sub.setStyleSheet(DESKTOP_THEME_QSS)
+        self.builds = discover_builds(self.builds_dir)
         b_group = QActionGroup(build_sub)
         b_group.setExclusive(True)
-        if is_p2:
-            self.poe2_builds = discover_poe2_builds(self.poe2_builds_dir)
-            for _path, p2prof in self.poe2_builds:
-                act = QAction(f"{p2prof.name} ({p2prof.ascendancy or p2prof.class_name})", build_sub, checkable=True)
-                act.setChecked(self.active_poe2_build is not None and self.active_poe2_build.id == p2prof.id)
-                act.triggered.connect(lambda _=False, p=p2prof: self._set_active_poe2_build(p))
-                b_group.addAction(act)
-                build_sub.addAction(act)
-        else:
-            self.builds = discover_builds(self.builds_dir)
-            for _path, prof in self.builds:
-                act = QAction(f"{prof.name} ({prof.class_name})", build_sub, checkable=True)
-                act.setChecked(self._base_build is not None and self._base_build.id == prof.id)
-                act.triggered.connect(lambda _=False, p=prof: self._set_active_build(p))
-                b_group.addAction(act)
-                build_sub.addAction(act)
+        for _path, prof in self.builds:
+            act = QAction(f"{prof.name} ({prof.class_name})", build_sub, checkable=True)
+            act.setChecked(self._base_build is not None and self._base_build.id == prof.id)
+            act.triggered.connect(lambda _=False, p=prof: self._set_active_build(p))
+            b_group.addAction(act)
+            build_sub.addAction(act)
         build_sub.addSeparator()
         act_reload = QAction(tr("tray_reload_builds", lang), build_sub)
         act_reload.triggered.connect(self._rebuild_tray_menu)
         build_sub.addAction(act_reload)
 
-        if not is_p2:
-            stage_sub = quick_menu.addMenu(tr("tray_build_stage", lang))
-            stage_sub.setStyleSheet(DESKTOP_THEME_QSS)
-            s_group = QActionGroup(stage_sub)
-            s_group.setExclusive(True)
-            act_def = QAction(tr("tray_stage_default", lang), stage_sub, checkable=True)
-            act_def.setChecked(self.active_stage is None)
-            act_def.triggered.connect(lambda _=False: self._set_stage(None))
-            s_group.addAction(act_def)
-            stage_sub.addAction(act_def)
-            if self._base_build is not None and self._base_build.stages:
-                stage_sub.addSeparator()
-                for sid, st in self._base_build.stages.items():
-                    act = QAction(st.label, stage_sub, checkable=True)
-                    act.setChecked(self.active_stage == sid)
-                    act.triggered.connect(lambda _=False, s=sid: self._set_stage(s))
-                    s_group.addAction(act)
-                    stage_sub.addAction(act)
+        stage_sub = quick_menu.addMenu(tr("tray_build_stage", lang))
+        stage_sub.setStyleSheet(DESKTOP_THEME_QSS)
+        s_group = QActionGroup(stage_sub)
+        s_group.setExclusive(True)
+        act_def = QAction(tr("tray_stage_default", lang), stage_sub, checkable=True)
+        act_def.setChecked(self.active_stage is None)
+        act_def.triggered.connect(lambda _=False: self._set_stage(None))
+        s_group.addAction(act_def)
+        stage_sub.addAction(act_def)
+        if self._base_build is not None and self._base_build.stages:
+            stage_sub.addSeparator()
+            for sid, st in self._base_build.stages.items():
+                act = QAction(st.label, stage_sub, checkable=True)
+                act.setChecked(self.active_stage == sid)
+                act.triggered.connect(lambda _=False, s=sid: self._set_stage(s))
+                s_group.addAction(act)
+                stage_sub.addAction(act)
 
-            quick_menu.addSeparator()
-            act_triage = QAction(
-                tr("tray_triage_mode_hk", lang, hotkey=self.triage_hotkey_spec),
-                quick_menu,
-                checkable=True,
-            )
-            act_triage.setChecked(self.triage_enabled)
-            act_triage.toggled.connect(self._toggle_triage_mode)
-            quick_menu.addAction(act_triage)
+        quick_menu.addSeparator()
+        act_triage = QAction(
+            tr("tray_triage_mode_hk", lang, hotkey=self.triage_hotkey_spec),
+            quick_menu,
+            checkable=True,
+        )
+        act_triage.setChecked(self.triage_enabled)
+        act_triage.toggled.connect(self._toggle_triage_mode)
+        quick_menu.addAction(act_triage)
 
-            act_ev = QAction(tr("tray_world_events", lang), quick_menu)
-            act_ev.triggered.connect(self._show_world_events_notice)
-            quick_menu.addAction(act_ev)
-        else:
-            quick_menu.addSeparator()
-            act_cw = QAction(
-                "PoE 2 Ctrl+C Pano İzleyici" if lang == "tr" else "PoE 2 Ctrl+C Clipboard Watcher",
-                quick_menu,
-                checkable=True,
-            )
-            act_cw.setChecked(self.poe2_clipboard_watch)
-            act_cw.toggled.connect(self._toggle_poe2_watch)
-            quick_menu.addAction(act_cw)
+        act_ev = QAction(tr("tray_world_events", lang), quick_menu)
+        act_ev.triggered.connect(self._show_world_events_notice)
+        quick_menu.addAction(act_ev)
 
         # 5. Settings submenu (ALL preferences tucked cleanly in one place)
         set_menu = m.addMenu(tr("tray_settings", lang))
@@ -539,10 +419,6 @@ class CompanionController:
             self.skill_helper.set_context(self.active_build, self.dlc_config, self.lang)
         if self.paragon_helper.isVisible():
             self.paragon_helper.set_context(self.active_build, self.lang)
-        if self.poe2_gem_helper.isVisible():
-            self.poe2_gem_helper.set_context(self.active_poe2_build, self.lang)
-        if self.poe2_passive_helper.isVisible():
-            self.poe2_passive_helper.set_context(self.active_poe2_build, self.lang)
 
     def open_control_center(self, initial_page: int = 0) -> None:
         dlg = ControlCenterDialog(
@@ -566,20 +442,8 @@ class CompanionController:
             bridge_port=self.bridge_port,
             bridge_running=self.local_bridge.is_running,
             triage_hotkey=self.triage_hotkey_spec,
-            game_mode=self.game_mode,
-            effective_game=self.effective_game,
-            poe2_builds_dir=self.poe2_builds_dir,
-            active_poe2_build=self.active_poe2_build,
-            poe2_clipboard_watch=self.poe2_clipboard_watch,
-            poe2_league=self.poe2_league,
             initial_page=initial_page,
             on_activate_build=self._set_active_build,
-            on_activate_poe2_build=self._set_active_poe2_build,
-            on_set_game_mode=self._set_game_mode,
-            on_toggle_poe2_watch=self._toggle_poe2_watch,
-            on_set_poe2_league=self._set_poe2_league,
-            on_open_poe2_gems=self.toggle_poe2_gem_helper,
-            on_open_poe2_passives=self.toggle_poe2_passive_helper,
             on_set_character=self._set_character,
             on_toggle_voh=self._toggle_voh,
             on_toggle_loh=self._toggle_loh,
@@ -602,117 +466,6 @@ class CompanionController:
         dlg.exec()
         self._control_center = None
         self._rebuild_tray_menu()
-
-    def _on_f4_hotkey(self) -> None:
-        if self.effective_game == "poe2":
-            self.toggle_poe2_gem_helper()
-        else:
-            self.toggle_skill_helper()
-
-    def _on_f5_hotkey(self) -> None:
-        if self.effective_game == "poe2":
-            self.toggle_poe2_passive_helper()
-        else:
-            self.toggle_paragon_helper()
-
-    def toggle_poe2_gem_helper(self) -> None:
-        if self.poe2_gem_helper.isVisible():
-            self.poe2_gem_helper.hide()
-        else:
-            self.poe2_gem_helper.set_context(self.active_poe2_build, self.lang)
-            self.poe2_gem_helper.show()
-            self.poe2_gem_helper.raise_()
-
-    def toggle_poe2_passive_helper(self) -> None:
-        if self.poe2_passive_helper.isVisible():
-            self.poe2_passive_helper.hide()
-        else:
-            self.poe2_passive_helper.set_context(self.active_poe2_build, self.lang)
-            self.poe2_passive_helper.show()
-            self.poe2_passive_helper.raise_()
-
-    def _poll_foreground_game(self) -> None:
-        if self.game_mode != "auto":
-            return
-        detected = detect_foreground_game()
-        if detected in ("d4", "poe2") and detected != self.effective_game:
-            self._apply_effective_game(detected, announce=True)
-
-    def _apply_effective_game(self, game: str, announce: bool = False) -> None:
-        self.effective_game = game
-        self.settings.last_active_game = game
-        self.settings.save()
-        self.tray.setIcon(_create_tray_icon(game))
-        self._rebuild_tray_menu()
-        if announce:
-            g_lbl = "Path of Exile 2" if game == "poe2" else "Diablo IV"
-            detail = (
-                "Ctrl+C / Ctrl+Alt+C anlık değerlendirme aktif • [F4] Gem & Spirit • [F5] Pasif & Atlas"
-                if (game == "poe2" and self.lang == "tr")
-                else (
-                    "Ctrl+C / Ctrl+Alt+C instant eval ready • [F4] Gems & Spirit • [F5] Passives & Atlas"
-                    if game == "poe2"
-                    else f"[{self.hotkey_spec}] Scan • [{self.triage_hotkey_spec}] Auto-Scan • [{self.skill_hotkey_spec}] Skills"
-                )
-            )
-            self.overlay.show_notice(f"SanctumForge → {g_lbl}", detail, duration_ms=2600)
-
-    def _set_game_mode(self, mode: str) -> None:
-        if mode not in ("auto", "d4", "poe2"):
-            return
-        self.game_mode = mode
-        self.settings.game_mode = mode
-        self.settings.save()
-        if mode in ("d4", "poe2") and mode != self.effective_game:
-            self._apply_effective_game(mode, announce=True)
-        else:
-            self._rebuild_tray_menu()
-
-    def _set_active_poe2_build(self, profile: Poe2BuildProfile) -> None:
-        self.active_poe2_build = profile
-        self._rebuild_tray_menu()
-        self._refresh_helpers()
-        self.overlay.show_notice(
-            "Aktif PoE 2 Build Değiştirildi" if self.lang == "tr" else "Active PoE 2 Build Switched",
-            f"{profile.name} ({profile.ascendancy or profile.class_name})",
-            duration_ms=2200,
-        )
-
-    def _toggle_poe2_watch(self, enabled: bool) -> None:
-        self.poe2_clipboard_watch = enabled
-        self.poe2_clipboard_watcher.enabled = enabled
-        self.settings.poe2_clipboard_watch = enabled
-        self.settings.save()
-        self._rebuild_tray_menu()
-
-    def _set_poe2_league(self, league: str) -> None:
-        self.poe2_league = (league or "Standard").strip() or "Standard"
-        self.settings.poe2_league = self.poe2_league
-        self.settings.save()
-
-    def _on_poe2_clipboard_item(self, raw_text: str) -> None:
-        t0 = time.perf_counter()
-        item = parse_poe2_clipboard(raw_text)
-        ev = evaluate_poe2_item(
-            item,
-            build=self.active_poe2_build,
-            lang=self.lang,
-            league=self.poe2_league,
-        )
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        if self.triage_sound and ev.verdict in ("KEEP", "CRAFT", "TRADE", "WAYSTONE_DANGER"):
-            play_triage_chime("KEEP" if ev.verdict != "WAYSTONE_DANGER" else "ENCHANT")
-        self.overlay.show_poe2_evaluation(ev, elapsed_ms=elapsed_ms, duration_ms=max(self.hide_ms, 7500))
-
-    def _on_bridge_poe2_imported(self, res: Poe2ImportResult) -> None:
-        if not res.success or res.profile is None:
-            return
-        self._set_active_poe2_build(res.profile)
-        self.overlay.show_notice(
-            "Tarayıcıdan PoE 2 Build Aktarıldı!" if self.lang == "tr" else "PoE 2 Build Imported from Browser!",
-            f"{res.profile.name} ({len(res.profile.slots)} slot)",
-            duration_ms=3400,
-        )
 
     def toggle_skill_helper(self) -> None:
         if self.skill_helper.isVisible():
@@ -765,7 +518,6 @@ class CompanionController:
     def _toggle_diablo_only(self, checked: bool) -> None:
         self.diablo_only = checked
         self.hover_watcher.diablo_only = checked
-        self.poe2_clipboard_watcher.poe2_only = checked
         self._rebuild_tray_menu()
 
     def _toggle_triage_mode(self, enabled: bool) -> None:
@@ -945,40 +697,29 @@ class CompanionController:
         self.triage_hotkey_listener.start()
         self.skill_hotkey_listener.start()
         self.paragon_hotkey_listener.start()
-        self.poe2_clipboard_watcher.start()
         if self.bridge_enabled:
             self.local_bridge.start()
         if ok:
-            if self.effective_game == "poe2":
-                b_lbl = self.active_poe2_build.name if self.active_poe2_build else "—"
-                self.overlay.show_notice(
-                    "SanctumForge Hazır (Path of Exile 2)" if self.lang == "tr" else "SanctumForge Ready (Path of Exile 2)",
-                    f"[Ctrl+C / Ctrl+Alt+C] Eşya/Waystone • [{self.skill_hotkey_spec}] Gem & Spirit • [{self.paragon_hotkey_spec}] Pasif & Atlas • {b_lbl}"
-                    if self.lang == "tr"
-                    else f"[Ctrl+C / Ctrl+Alt+C] Eval • [{self.skill_hotkey_spec}] Gems & Spirit • [{self.paragon_hotkey_spec}] Passives & Atlas • {b_lbl}",
-                    duration_ms=3800,
-                )
-            else:
-                build_label = self.active_build.name if self.active_build else "—"
-                stage_txt = (
-                    f" [{self.active_build.stage_label}]"
-                    if (self.active_build and self.active_build.stage_label)
-                    else ""
-                )
-                self.overlay.show_notice(
-                    "SanctumForge Hazır (Diablo IV)" if self.lang == "tr" else "SanctumForge Ready (Diablo IV)",
-                    tr(
-                        "notice_ready_body",
-                        self.lang,
-                        f2=self.hotkey_spec,
-                        f3=self.triage_hotkey_spec,
-                        f4=self.skill_hotkey_spec,
-                        f5=self.paragon_hotkey_spec,
-                        build=f"{build_label}{stage_txt}",
-                        dlc=self.dlc_config.label(self.lang),
-                    ),
-                    duration_ms=3600,
-                )
+            build_label = self.active_build.name if self.active_build else "—"
+            stage_txt = (
+                f" [{self.active_build.stage_label}]"
+                if (self.active_build and self.active_build.stage_label)
+                else ""
+            )
+            self.overlay.show_notice(
+                tr("notice_ready_title", self.lang),
+                tr(
+                    "notice_ready_body",
+                    self.lang,
+                    f2=self.hotkey_spec,
+                    f3=self.triage_hotkey_spec,
+                    f4=self.skill_hotkey_spec,
+                    f5=self.paragon_hotkey_spec,
+                    build=f"{build_label}{stage_txt}",
+                    dlc=self.dlc_config.label(self.lang),
+                ),
+                duration_ms=3600,
+            )
         else:
             self.overlay.show_notice(
                 tr("notice_hotkey_err", self.lang),
@@ -987,22 +728,6 @@ class CompanionController:
             )
 
     def trigger_scan(self, ignore_fg_gate: bool = False, is_triage: bool = False) -> None:
-        # In Path of Exile 2 mode, F2 evaluates the copied PoE 2 clipboard item instantly (<5 ms)
-        if self.effective_game == "poe2" and not is_triage:
-            cb = QGuiApplication.clipboard()
-            txt = (cb.text() or "").strip() if cb else ""
-            if is_poe2_clipboard_text(txt):
-                self._on_poe2_clipboard_item(txt)
-                return
-            self.overlay.show_notice(
-                "PoE 2 Eşya Metni Bekleniyor" if self.lang == "tr" else "Copy a PoE 2 Item First",
-                "PoE 2'de eşyanın üzerine gelip Ctrl+C (veya tam tier için Ctrl+Alt+C) bas!"
-                if self.lang == "tr"
-                else "Hover an item or Waystone in Path of Exile 2 and press Ctrl+C (or Ctrl+Alt+C for exact tiers)!",
-                duration_ms=2600,
-            )
-            return
-
         if self.diablo_only and not ignore_fg_gate and not is_diablo_foreground():
             return
         if not self._scan_lock.acquire(blocking=False):
@@ -1150,8 +875,6 @@ class CompanionController:
 
     def shutdown(self) -> None:
         self._event_timer.stop()
-        self._game_detect_timer.stop()
-        self.poe2_clipboard_watcher.stop()
         self.local_bridge.stop()
         self.hover_watcher.stop()
         self.hotkey_listener.stop()
@@ -1160,8 +883,6 @@ class CompanionController:
         self.paragon_hotkey_listener.stop()
         self.skill_helper.hide()
         self.paragon_helper.hide()
-        self.poe2_gem_helper.hide()
-        self.poe2_passive_helper.hide()
         self.overlay.hide()
         self.tray.hide()
         self.app.quit()
@@ -1170,10 +891,9 @@ class CompanionController:
 def main(argv: list[str] | None = None) -> int:
     enable_dpi_awareness()
     parser = argparse.ArgumentParser(
-        prog="sanctumforge",
-        description="SanctumForge — Dual-Mode Read-Only Build Companion for Diablo IV & Path of Exile 2.",
+        prog="d4companion-overlay",
+        description="Diablo IV Build Companion live capture & click-through in-game overlay.",
     )
-    parser.add_argument("--game", choices=("auto", "d4", "poe2"), default=None, help="Game mode (auto, d4, or poe2).")
     parser.add_argument("--build", type=Path, default=None, help="Path to active YAML/JSON build profile.")
     parser.add_argument("--stage", default=None, help="Optional build stage (e.g. starter, ancestral, endgame).")
     parser.add_argument("--builds-dir", type=Path, default=_DEFAULT_BUILDS_DIR, help="Directory of build profiles.")
@@ -1256,7 +976,6 @@ def main(argv: list[str] | None = None) -> int:
         builds_dir=args.builds_dir,
         initial_build_path=args.build,
         initial_stage=args.stage,
-        initial_game_mode=args.game,
         engine=args.engine,
         hotkey=args.hotkey,
         triage_hotkey=args.triage_hotkey,

@@ -1,26 +1,15 @@
-# SanctumForge — Diablo IV & Path of Exile 2 Build Companion
+# Diablo IV Build Companion
 
-A **lightweight, dual-mode, beginner-friendly, 100% ToS-safe** in-game build companion for **Diablo IV** and **Path of Exile 2** on Windows — sharing one sleek **Sanctuary Obsidian** Control Center, adaptive System Tray icon (`D4` / `P2`), automatic foreground game detection (`Auto / Diablo IV / Path of Exile 2`), 1-Click Browser Bookmarklet bridge, and full **English / Türkçe** coaching!
+A **lightweight, beginner-friendly, Blizzard ToS-safe** in-game build companion for **Diablo IV** on Windows.  
+Hover any item in Diablo IV and press **`F2`** for an instant click-through overlay verdict (**KEEP / ENCHANT / ASPECT / SALVAGE**), press **`F3`** to toggle passive **Hover Auto-Scan (Town Triage)**, press **`F4`** for your interactive **Skill Tree Helper**, or press **`F5`** for your **Paragon Board 21×21 Mini-Map & Pit Glyph Tracker** — with **1-Click Browser Bookmarklet import**, **Character Stats (`C`) Live OCR Cap Reader**, **High Trade Value & Codex Upgrade alerts**, full **No-DLC Base-Game Alternatives**, and **English / Türkçe** coaching!
 
 > **User Manuals:** **[Türkçe Kullanma Kılavuzu (`USER_GUIDE_TR.md`)](USER_GUIDE_TR.md)** • **[English User Guide (`USER_GUIDE_EN.md`)](USER_GUIDE_EN.md)**
 
-> **100% Read-Only & Safe (Blizzard & GGG ToS Compliant):** Works strictly via screen capture + OCR (Diablo IV) or passive read-only `Ctrl+C`/`Ctrl+Alt+C` clipboard reading (Path of Exile 2) + non-activating click-through overlays. Zero memory reading, zero DLL/DirectX injection, zero game file edits, and zero automated clicks or keypresses.
+> **100% Read-Only & Safe:** Works strictly via screen capture + OCR + non-activating click-through overlays. No memory reading, no DLL/DirectX injection, no game file modification, and no automated clicking.
 
 ---
 
-## Path of Exile 2 Mode Highlights (`PoE 2`)
-
-- **Instant `Ctrl+C` / `Ctrl+Alt+C` Passive Clipboard Evaluation (< 5 ms, 100% Exact):** Hover any item or Waystone in Path of Exile 2 and press PoE 2's built-in **`Ctrl+C`** (or **`Ctrl+Alt+C`** for exact **Prefix `X/3` / Suffix `Y/3`** counts & **Tier `T1–T10`** badges!) for an instant click-through verdict card (`KEEP` / `CRAFT` / `TRADE` / `SALVAGE BENCH` / `DISENCHANT` / `VENDOR`).
-- **No-Scouring Permanent Crafting Coach:** Because PoE 2 has **no Orb of Scouring**, warns before slamming Exalted Orbs when Prefixes or Suffixes are already 3/3 full, recommends safe **Transmutation/Augmentation (Greater/Perfect) → Essence → Regal → Exalt → Artificer's Orb + Runes/Soul Cores → Distilled Emotion Amulet Anoint → Omen steering**, and separates **Salvage Bench** (Quality/Sockets) from **Disenchant** (junk Rares).
-- **Waystone Danger & Juice Analyzer:** Press `Ctrl+C` on any Waystone to instantly catch build-killing mods (*Elemental Penetration, -Max Resistances, Less Recovery, Extra Chaos, Burning Ground*) before losing portals or XP.
-- **Cross-Build PoE 2 Trade Alerts (`HIGH TRADE VALUE`):** Flags jackpot drops (*+Skill Levels, 30–35% Move Speed Boots, High Spirit, 450+ DPS Weapons, 90%+ Tri-Res / Chaos Res, Multi-T1*) even when off-build, plus 1-click official PoE 2 Trade lookup.
-- **4-Source PoE 2 Build Importer & Official `.build` Sync:** Import from **Path of Building 2 (`PoB2`) export codes / `pobb.in` / XML**, official GGG **`.build`** JSON files (`Documents\My Games\Path of Exile 2\BuildPlanner\`), or **Maxroll PoE 2 / Mobalytics PoE 2** via the 1-Click Bookmarklet — plus 3 bundled starter builds (*Lightning Arrow Deadeye*, *Spark Archmage Stormweaver*, *Earthshatter Titan*).
-- **PoE 2 In-Game Panels (`F4` & `F5`):** **`F4`** opens the **Skill Gems, Support Links & Spirit Budget Calculator**; **`F5`** opens **Passives, Ascendancy Trial Order (2→4→6→8), Amulet Anoint & Atlas Priorities** with 1-click `.build` export!
-- **Campaign Permanent Bonuses & 75% + Chaos Survival Checker:** Track all mandatory Act 1–3 & Cruel permanent `+Spirit` (+100), `+10% Resistance`, and `+2 Weapon Set Passive` bosses, check **75% Elemental + Chaos Res / Spirit / STR-DEX-INT** gaps, and browse the bilingual **Pinnacle Boss Ladder & PoE 2 Glossary**.
-
----
-
-## Diablo IV Mode Highlights (`D4`)
+## Key Features
 
 ### Loot Evaluation & In-Town Crafting Coach
 - **Instant Tooltip Scanning (~75 ms, ~50 MB RAM):** Uses Windows Native **WinRT OCR** by default, with an optional **RapidOCR + Custom Diablo IV ONNX** backend (`100%` accuracy fallback).
@@ -162,19 +151,7 @@ Verify everything passes:
 # OCR a Diablo IV Character Stats ('C') screenshot & check Torment 4 caps
 .\.venv\Scripts\d4companion.exe scan-stats "path\to\stats_panel.png" --tier 4 --lang tr
 
-# Launch SanctumForge in Turkish (auto-detects Diablo IV or Path of Exile 2!)
-.\start-sanctumforge.bat -Lang tr
-
-# Force Path of Exile 2 mode explicitly
-.\start-sanctumforge.bat -Game poe2 -Lang tr
-
-# Evaluate a Path of Exile 2 Ctrl+C item text file from CLI
-.\.venv\Scripts\d4companion.exe poe2-eval item.txt --lang tr
-
-# Import a Path of Building 2 (PoB2) code, pobb.in URL, or GGG .build file
-.\.venv\Scripts\d4companion.exe poe2-import "https://pobb.in/..."
-
-# Print the 1-Click Browser Bookmarklet JavaScript URL (works for both D4 & PoE 2!)
+# Print the 1-Click Browser Bookmarklet JavaScript URL
 .\.venv\Scripts\d4companion.exe bookmarklet
 ```
 

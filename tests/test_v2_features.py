@@ -408,8 +408,6 @@ def test_v2_overlay_widgets_render_cleanly(tmp_path: Path):
     assert len(ctrl._tray_menu.actions()) <= 11
     assert any("Kontrol Merkezini Aç" in a.text() for a in ctrl._tray_menu.actions())
     ctrl._event_timer.stop()
-    ctrl._game_detect_timer.stop()
-    ctrl.poe2_clipboard_watcher.stop()
     ctrl.tray.hide()
 
 
