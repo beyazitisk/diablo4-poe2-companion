@@ -106,7 +106,8 @@ def _detect_fullscreen_candidates(
     # Expected tooltip border-to-border width at 1080p is tightly ~374..404 px
     min_tw = int(round(366 * scale))
     max_tw = int(round(408 * scale))
-    min_th = int(round(280 * scale))
+    # Support short Rare/Magic/Gem tooltips (~240px+ at 1080p) as well as tall Legendary/Unique tooltips
+    min_th = int(round(240 * scale))
 
     # Adaptive downscale keeps effective working resolution ~540p across 1080p, 1440p, 4K, and Ultrawide (<10 ms)
     if h >= 1900:
@@ -138,7 +139,7 @@ def _detect_fullscreen_candidates(
     x_search_end = sw - s_min_tw - 2
     if cursor_pos is not None:
         cx_s = cursor_pos[0] // ds
-        margin_s = int(round(950 * scale / ds))
+        margin_s = int(round(1050 * scale / ds))
         x_search_start = max(2, cx_s - margin_s)
         x_search_end = min(sw - s_min_tw - 2, cx_s + margin_s - s_min_tw)
 
@@ -152,8 +153,13 @@ def _detect_fullscreen_candidates(
     # Allow small 2px horizontal jitter via 3-col max pool
     vx_dil = cv2.dilate(vx_mask.astype(np.uint8), np.ones((1, 3), np.uint8)) > 0
 
+    # Precompute vertical prefix sum of dilated vertical edges for O(1) continuity & interior wall checks
+    vx_u8 = vx_dil.astype(np.int32)
+    vx_csum = np.zeros((sh + 1, sw), dtype=np.int32)
+    np.cumsum(vx_u8, axis=0, out=vx_csum[1:])
+
     # Compute longest (or dense) vertical edge span per column
-    col_edge_counts = vx_dil.sum(axis=0)
+    col_edge_counts = vx_csum[sh]
     cand_cols = np.where(col_edge_counts >= int(s_min_th * 0.65))[0]
     cand_cols = cand_cols[(cand_cols >= x_search_start) & (cand_cols <= sw - 3)]
 
@@ -170,9 +176,14 @@ def _detect_fullscreen_candidates(
         else:
             peaks.append(int(c))
 
+    gap_k = max(5, int(round(22 * scale / ds)))
+    min_both_rows = int(s_min_th * 0.55)
+    pad_ix = max(4, int(round(8 * scale / ds)))
+
     for i, x1 in enumerate(peaks):
         if x1 > x_search_end:
             break
+        col1 = vx_dil[:, x1]
         for x2 in peaks[i + 1 :]:
             tw = x2 - x1
             if tw < s_min_tw:
@@ -180,59 +191,52 @@ def _detect_fullscreen_candidates(
             if tw > s_max_tw:
                 break
 
-            # Mathematical early-exit: if left_cont >= 0.78 and right_cont >= 0.78 on a block >= s_min_th,
-            # both edges MUST overlap on at least 0.56 * s_min_th rows. Skips 90%+ non-tooltip pairs in <1 us.
-            both_edges = vx_dil[:, x1] & vx_dil[:, x2]
-            if int(both_edges.sum()) < int(s_min_th * 0.55):
+            # Segment vertical blocks strictly from bilateral tooltip borders (left + right vertical edges),
+            # NOT from dark rows: dark game backgrounds (dungeons/night/forest) above/below a shorter
+            # Rare/Magic tooltip would otherwise merge the entire screen height and dilute edge continuity.
+            ys = np.flatnonzero(col1 & vx_dil[:, x2])
+            if len(ys) < min_both_rows:
                 continue
 
-            # Inner span (exclude 6px border margin on each side)
-            ix1 = x1 + max(4, int(round(8 * scale / ds)))
-            ix2 = x2 - max(4, int(round(8 * scale / ds)))
+            # Closing gaps <= gap_k in 1D is equivalent to splitting only where consecutive edges are > gap_k apart
+            split_idx = np.flatnonzero(np.diff(ys) > gap_k) + 1
+            starts = np.concatenate(([0], split_idx))
+            ends = np.concatenate((split_idx - 1, [len(ys) - 1]))
+
+            ix1 = x1 + pad_ix
+            ix2 = x2 - pad_ix
             iw = ix2 - ix1
             if iw <= 20:
                 continue
+            mx1 = x1 + int(tw * 0.18)
+            mx2 = x2 - int(tw * 0.18)
 
-            # For each row, fraction of dark pixels inside [ix1..ix2]
-            row_dark = (dark_csum[:, ix2] - dark_csum[:, ix1]) / float(iw)
-            # Tooltip body rows are mostly dark (>= 55% dark pixels, allowing text lines)
-            is_dark_row = row_dark >= 0.55
-
-            # Find longest contiguous vertical band where rows are dark OR have both vertical borders
-            # (allows the EQUIPPED silver banner or divider lines inside the tooltip)
-            valid_row = is_dark_row | both_edges
-            # Close small vertical gaps (up to 18px at 1080p -> 9px at half-res)
-            gap_k = max(3, int(round(18 * scale / ds)))
-            valid_closed = cv2.morphologyEx(
-                valid_row.astype(np.uint8).reshape(-1, 1),
-                cv2.MORPH_CLOSE,
-                np.ones((gap_k, 1), np.uint8),
-            ).ravel() > 0
-
-            ys = np.where(valid_closed)[0]
-            if len(ys) < s_min_th:
-                continue
-            splits = np.where(np.diff(ys) > 1)[0] + 1
-            blocks = np.split(ys, splits)
-
-            for blk in blocks:
-                if len(blk) < s_min_th:
-                    continue
-                by1, by2 = int(blk[0]), int(blk[-1])
+            for s_i, e_i in zip(starts, ends):
+                by1 = int(ys[s_i])
+                by2 = int(ys[e_i])
                 bh = by2 - by1 + 1
-
-                # Require strong continuous vertical edge on BOTH left and right sides within [by1..by2]
-                left_cont = float(vx_dil[by1 : by2 + 1, x1].mean())
-                right_cont = float(vx_dil[by1 : by2 + 1, x2].mean())
-                if left_cont < 0.78 or right_cont < 0.78:
+                if bh < s_min_th:
                     continue
 
-                # Require dark interior overall and across middle third
-                interior_dark = float(row_dark[by1 : by2 + 1].mean())
+                # O(1) continuous vertical edge check on BOTH left and right sides within [by1..by2]
+                left_cont = float(vx_csum[by2 + 1, x1] - vx_csum[by1, x1]) / float(bh)
+                right_cont = float(vx_csum[by2 + 1, x2] - vx_csum[by1, x2]) / float(bh)
+                if left_cont < 0.80 or right_cont < 0.80:
+                    continue
+
+                # O(1) interior vertical wall rejection: rejects multi-column UI panels (Character Sheet + Equipment)
+                if mx2 > mx1:
+                    max_mid_wall = float((vx_csum[by2 + 1, mx1:mx2] - vx_csum[by1, mx1:mx2]).max()) / float(bh)
+                    if max_mid_wall >= 0.70:
+                        continue
+
+                # Require dark interior overall and across middle third (sliced strictly over [by1..by2])
+                row_dark = (dark_csum[by1 : by2 + 1, ix2] - dark_csum[by1 : by2 + 1, ix1]) / float(iw)
+                interior_dark = float(row_dark.mean())
                 if interior_dark < 0.65:
                     continue
-                t1 = by1 + max(1, bh // 3)
-                t2 = by1 + max(2, (2 * bh) // 3)
+                t1 = max(1, bh // 3)
+                t2 = max(2, (2 * bh) // 3)
                 mid_dark = float(row_dark[t1:t2].mean())
                 if mid_dark < 0.68:
                     continue
@@ -248,21 +252,6 @@ def _detect_fullscreen_candidates(
                 text_frac = float((interior_patch > 110).mean())
                 if text_frac < 0.025 or text_frac > 0.45:
                     continue
-
-                # Tighten top/bottom around the actual dark tooltip body (drops scenery/headers above tooltip)
-                dark_rows_in_blk = np.where(row_dark[by1 : by2 + 1] >= 0.60)[0]
-                if len(dark_rows_in_blk) >= int(s_min_th * 0.6):
-                    # Largest contiguous dark band (allowing up to 28px gap for EQUIPPED/divider/Scroll Down)
-                    d_splits = np.where(np.diff(dark_rows_in_blk) > max(4, int(round(28 * scale / ds))))[0] + 1
-                    d_blocks = np.split(dark_rows_in_blk, d_splits)
-                    d_main = max(d_blocks, key=len)
-                    if len(d_main) >= int(s_min_th * 0.6):
-                        # Include small padding above (for EQUIPPED banner) and below (for bottom frame)
-                        pad_top = int(round(44 * scale / ds))
-                        pad_bot = int(round(12 * scale / ds))
-                        orig_by1 = by1
-                        by1 = max(orig_by1, orig_by1 + int(d_main[0]) - pad_top)
-                        by2 = min(by2, orig_by1 + int(d_main[-1]) + pad_bot)
 
                 # Score combines bilateral border continuity, horizontal frame evidence, and interior darkness
                 score = (

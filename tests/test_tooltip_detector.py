@@ -114,3 +114,44 @@ def test_cropped_tooltips_use_cropped_fallback(item: dict):
     assert res.mode_used == "cropped"
     assert res.primary is not None
     assert res.primary.crop.shape == img.shape
+
+
+def test_short_rare_tooltip_over_pitch_dark_background():
+    """Regression: shorter Rare/Magic tooltips over dark scenery must not merge screen height and dilute edges."""
+    canvas = np.full((1080, 1920, 3), 12, dtype=np.uint8)
+    # Draw a realistic 390x440 Rare tooltip box in the middle-right over pitch-dark scenery
+    x1, y1, x2, y2 = 1050, 180, 1440, 620
+    canvas[y1:y2, x1:x2] = (14, 14, 14)
+    cv2.rectangle(canvas, (x1, y1), (x2, y2), (110, 108, 102), 2)
+    # Rare yellow title band + divider lines + white text lines
+    cv2.line(canvas, (x1 + 10, y1 + 36), (x2 - 10, y1 + 36), (130, 130, 125), 2)
+    cv2.line(canvas, (x1 + 10, y1 + 140), (x2 - 10, y1 + 140), (95, 90, 80), 2)
+    cv2.line(canvas, (x1 + 10, y1 + 340), (x2 - 10, y1 + 340), (95, 90, 80), 2)
+    cv2.putText(canvas, "TITAN'S REVENGE", (x1 + 20, y1 + 75), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (40, 225, 245), 2)
+    cv2.putText(canvas, "Rare Chest Armor", (x1 + 20, y1 + 105), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (40, 210, 235), 2)
+    for row_i, txt in enumerate(["333 Armor", "+1 Life on Kill", "+2 Energy Regeneration", "1.5% Resource Cost Reduction"]):
+        cv2.putText(canvas, txt, (x1 + 24, y1 + 180 + row_i * 34), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (220, 220, 215), 2)
+
+    res = detect_tooltips(canvas, mode="auto")
+    assert res.found, f"Failed on short dark-bg Rare tooltip: {res.failure_reason}"
+    assert res.mode_used == "fullscreen"
+    assert res.primary is not None
+    assert abs(res.primary.box.x1 - x1) <= 12
+    assert abs(res.primary.box.y1 - y1) <= 15
+    assert 375 <= res.primary.box.width <= 415
+    assert 410 <= res.primary.box.height <= 470
+
+
+@pytest.mark.skipif(not (ROOT / "ocrfail" / "ocrfail.png").exists(), reason="Local ocrfail/ screenshot not present")
+def test_real_ocrfail_short_rare_equipped_tooltip_detects_cleanly():
+    img = cv2.imread(str(ROOT / "ocrfail" / "ocrfail.png"))
+    assert img is not None
+    res = detect_tooltips(img, mode="auto")
+    assert res.found, f"Failed on ocrfail.png: {res.failure_reason}"
+    assert res.mode_used == "fullscreen"
+    assert len(res.tooltips) == 1
+    tt = res.primary
+    assert tt is not None
+    assert 375 <= tt.box.width <= 420
+    assert 500 <= tt.box.height <= 640
+    assert tt.rarity_hint == "rare"
