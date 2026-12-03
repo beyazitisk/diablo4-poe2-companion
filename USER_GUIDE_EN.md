@@ -1,6 +1,29 @@
-# Diablo IV Build Companion — Complete User Guide (V3)
+# SanctumForge (Diablo IV & Path of Exile 2) — Complete User Guide
 
-> **100% Read-Only & Blizzard ToS-Safe:** This companion operates strictly via screen capture, OCR, and non-activating click-through overlay cards. **Zero memory reading, zero DLL/DirectX injection, zero game file edits, and zero automated mouse/keyboard input.**
+> **100% Read-Only — Blizzard & Grinding Gear Games (GGG) ToS-Safe:** SanctumForge unifies **Diablo IV** and **Path of Exile 2** into one lightweight companion. **Zero memory reading, zero DLL/DirectX injection, zero game file edits, and zero automated mouse/keyboard input.**
+
+---
+
+## Dual-Game Mode (`Diablo IV` & `Path of Exile 2`)
+
+- **Launch:** Double-click **`start-sanctumforge.bat`** (or `start-overlay.bat`).
+- **Auto-Detect (`Auto`):** Automatically switches to **Diablo IV** (`D4` crimson-gold tray icon) or **Path of Exile 2** (`P2` emerald-amber tray icon) based on your focused game window.
+- **Manual Switch:** Click **`[ Diablo IV ]` | `[ PoE 2 ]`** at the top of the Control Center sidebar, or right-click the tray icon → *Quick Switch → Game Mode*.
+
+---
+
+## Path of Exile 2 Mode Quick Guide
+
+1. **Instant `Ctrl+C` / `Ctrl+Alt+C` Item & Waystone Eval (< 5 ms):** Hover any PoE 2 item or Waystone and press PoE 2's built-in **`Ctrl+C`** (or **`Ctrl+Alt+C`** for exact **Tier `T1–T10`** & **Prefix `X/3` / Suffix `Y/3`** counts!). SanctumForge passively reads the clipboard and pops a click-through evaluation card (`KEEP` / `CRAFT` / `TRADE` / `SALVAGE BENCH` / `DISENCHANT` / `VENDOR`).
+2. **No-Scouring Permanent Crafting Coach:** Warns before slamming Exalted Orbs when Prefixes/Suffixes are already full (`3/3`), guides **Transmute/Augment (Greater/Perfect) → Essence → Regal → Exalt → Artificer + Runes/Soul Cores → Distilled Emotion Anoint → Omen steering**, and distinguishes **Salvage Bench** vs **Disenchant**.
+3. **Waystone Danger Checker:** Flags *Elemental Penetration, -Max Res, Less Recovery, Extra Chaos, Burning Ground* immediately before you waste a map or XP.
+4. **4-Source PoE 2 Importer:** Supports **Path of Building 2 (`PoB2`) codes**, **`pobb.in` links**, official GGG **`.build`** JSON files (`Documents\My Games\Path of Exile 2\BuildPlanner\`), and **Maxroll PoE 2 / Mobalytics PoE 2** via the shared **1-Click Browser Bookmarklet** (`127.0.0.1:18444`).
+5. **PoE 2 Panels (`F4` & `F5`):** **`F4`** opens **Skill Gems, Supports & Spirit Reservation Budget**; **`F5`** opens **Passives, Ascendancy Order (2→4→6→8), Amulet Anoint & Atlas Priorities** with 1-click `.build` export.
+6. **Campaign Bonuses & 75% + Chaos Survival Caps:** Checkable Act 1–3 & Cruel permanent `+100 Spirit` & `+10% Resistance` bosses, **75% Elemental + Chaos Res / Spirit / STR-DEX-INT** checker, Pinnacle Boss Ladder, and searchable EN/TR PoE 2 Glossary.
+
+---
+
+## Diablo IV Mode Guide
 
 ---
 

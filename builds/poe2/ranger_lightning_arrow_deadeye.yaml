@@ -1,0 +1,142 @@
+schema_version: poe2-1.0
+id: poe2_deadeye_lightning_arrow
+name: Lightning Arrow Deadeye
+class_name: Ranger
+ascendancy: Deadeye
+defense_layer: evasion
+description: High-speed map clearing & bossing Bow Ranger using Lightning Arrow + Lightning Rod + Herald of Thunder/Ice with Tailwind and Evasion/ES hybrid defense.
+min_item_level: 75
+target_spirit: 100
+target_str: 55
+target_dex: 212
+target_int: 90
+ascendancy_order:
+  - "1. Gathering Winds (Tailwind — massive Move/Attack Speed & Evasion)"
+  - "2. Endless Munitions (+1 Additional Projectile for all skills)"
+  - "3. Point Blank / Wind Ward (Boss burst OR 30% Less Damage Taken)"
+  - "4. Avidity / Wind Ward (Frenzy Charge sustain or final defensive layer)"
+keystones:
+  - Acrobatics (late-game once Evasion > 75%+)
+notables:
+  - Wild Storm (+15% More Maximum Lightning Damage)
+  - Lightning Rod (Critical hits roll damage twice with Lightning)
+  - Master Fletching (+30% Bonus from Equipped Quiver)
+  - Subterfuge Mask (+2 Evasion per 1 Energy Shield on Helmet)
+  - Patient Barrier (+60% Energy Shield)
+anoint_notable: Wild Storm
+anoint_emotions:
+  - Distilled Isolation
+  - Distilled Suffering
+  - Distilled Ire
+atlas_priorities:
+  - "1. Waystone Sustain & Pack Size (Local Knowledge + High Road)"
+  - "2. Breach Tree (Xesht splinters + Breach Rings)"
+  - "3. Delirium Tree (Distilled Emotions for Anoints & Juice)"
+  - "4. Map Boss Tree (Citadel fragments -> Arbiter of Ash)"
+avoid_waystone_mods:
+  - penetrates
+  - maximum player resistances
+  - less recovery rate
+skill_groups:
+  - skill_name: Lightning Arrow
+    supports: [Martial Tempo, Primal Armament, Lightning Infusion, Heft, Inspiration]
+    spirit_cost: 0
+    weapon_set: "I"
+    role_en: "Primary screen-wide clearing attack — chains lightning into Lightning Rods."
+    role_tr: "Ana harita temizleme saldırısı — yıldırımları Lightning Rod'lara zincirler."
+  - skill_name: Lightning Rod
+    supports: [Scattershot, Magnified Effect, Concentrated Effect, Rising Tempest]
+    spirit_cost: 0
+    weapon_set: "I"
+    role_en: "Bossing burst — plant rods under bosses before firing Lightning Arrow / Orb of Storms."
+    role_tr: "Boss eritme yeteneği — boss altına çubukları dikip Lightning Arrow ile patlat."
+  - skill_name: Herald of Thunder
+    supports: [Innervate, Longshot, Conduction]
+    spirit_cost: 30
+    weapon_set: "I + II"
+    role_en: "Persistent Spirit aura — calls lightning strikes on Shock kills for chain clear."
+    role_tr: "Kalıcı Spirit aurası — Shock'lu düşman öldükçe etrafa otomatik yıldırım düşürür."
+  - skill_name: Herald of Ice
+    supports: [Magnified Effect, Ice Bite, Cold Infusion]
+    spirit_cost: 30
+    weapon_set: "I + II"
+    role_en: "Shatters chilled/frozen packs — combines with Herald of Thunder for instant screen pops."
+    role_tr: "Donmuş paketleri patlatır — Herald of Thunder ile tüm ekranı anında temizler."
+  - skill_name: Wind Dancer
+    supports: [Blind, Pin, Clarity]
+    spirit_cost: 30
+    weapon_set: "I + II"
+    role_en: "Core defensive Spirit buff — huge More Evasion multiplier + knockback on hit."
+    role_tr: "Ana savunma Spirit buff'ı — yüksek More Evasion çarpanı ve vuruşta geri itme."
+slots:
+  weapon:
+    target_base_types: [Dualstring Bow, Gemini Bow, Expert Dualstring Bow]
+    recommended_runes: [2x Iron Rune (+20% Phys) or Storm Rune]
+    mods:
+      - {key: physical_damage, display_name: "Physical Damage", priority: core, affix_kind: prefix}
+      - {key: lightning_damage, display_name: "Flat Lightning Damage", priority: core, affix_kind: prefix}
+      - {key: level_all_projectile_skills, display_name: "+Level to Projectile Skills", priority: core, affix_kind: suffix}
+      - {key: attack_speed, display_name: "Attack Speed", priority: high, affix_kind: suffix}
+      - {key: critical_hit_chance, display_name: "Critical Hit Chance", priority: high, affix_kind: suffix}
+  quiver:
+    target_base_types: [Primed Quiver, Penetrating Quiver]
+    mods:
+      - {key: level_all_projectile_skills, display_name: "+2 Level to Projectile Skills", priority: core, affix_kind: suffix}
+      - {key: bow_damage, display_name: "Damage with Bow Skills", priority: core, affix_kind: prefix}
+      - {key: lightning_damage, display_name: "Adds Lightning Damage", priority: high, affix_kind: prefix}
+      - {key: attack_speed, display_name: "Attack Speed", priority: high, affix_kind: suffix}
+      - {key: dexterity, display_name: "Dexterity", priority: useful, affix_kind: suffix}
+  helmet:
+    recommended_runes: [Desert / Glacial / Storm Rune or Soul Core of Tacati]
+    mods:
+      - {key: maximum_energy_shield, display_name: "Energy Shield (Subterfuge Mask)", priority: core, affix_kind: prefix}
+      - {key: maximum_life, display_name: "Maximum Life", priority: high, affix_kind: prefix}
+      - {key: all_elemental_resistances, display_name: "Elemental Resistances", priority: high, affix_kind: suffix}
+      - {key: chaos_resistance, display_name: "Chaos Resistance", priority: high, affix_kind: suffix}
+      - {key: rarity_of_items, display_name: "Item Rarity", priority: useful, affix_kind: suffix}
+  body_armour:
+    recommended_runes: [2x Iron Rune or Resistance Runes]
+    mods:
+      - {key: evasion, display_name: "High Evasion Rating", priority: core, affix_kind: prefix}
+      - {key: maximum_life, display_name: "Maximum Life", priority: core, affix_kind: prefix}
+      - {key: spirit, display_name: "+Spirit", priority: high, affix_kind: prefix}
+      - {key: all_elemental_resistances, display_name: "Elemental Resistances", priority: high, affix_kind: suffix}
+      - {key: chaos_resistance, display_name: "Chaos Resistance", priority: high, affix_kind: suffix}
+  gloves:
+    preferred_uniques: [Hand of Wisdom and Action]
+    recommended_runes: [Resistance Rune or Soul Core]
+    mods:
+      - {key: lightning_damage, display_name: "Adds Lightning Damage", priority: core, affix_kind: prefix}
+      - {key: attack_speed, display_name: "Attack Speed", priority: core, affix_kind: suffix}
+      - {key: maximum_life, display_name: "Maximum Life", priority: high, affix_kind: prefix}
+      - {key: all_elemental_resistances, display_name: "Elemental Resistances", priority: high, affix_kind: suffix}
+  boots:
+    recommended_runes: [Resistance Rune]
+    mods:
+      - {key: movement_speed, display_name: "30-35% Movement Speed", priority: core, affix_kind: prefix}
+      - {key: maximum_life, display_name: "Maximum Life", priority: core, affix_kind: prefix}
+      - {key: evasion, display_name: "Evasion / ES", priority: high, affix_kind: prefix}
+      - {key: all_elemental_resistances, display_name: "Elemental Resistances", priority: high, affix_kind: suffix}
+      - {key: chaos_resistance, display_name: "Chaos Resistance", priority: useful, affix_kind: suffix}
+  amulet:
+    mods:
+      - {key: level_all_projectile_skills, display_name: "+2-3 Projectile Skills", priority: core, affix_kind: suffix}
+      - {key: spirit, display_name: "+Spirit", priority: core, affix_kind: prefix}
+      - {key: maximum_life, display_name: "Maximum Life", priority: high, affix_kind: prefix}
+      - {key: all_elemental_resistances, display_name: "Elemental Resistances", priority: high, affix_kind: suffix}
+      - {key: all_attributes, display_name: "All Attributes", priority: useful, affix_kind: suffix}
+  ring:
+    preferred_uniques: [Thief's Torment]
+    mods:
+      - {key: lightning_damage, display_name: "Adds Lightning Damage", priority: core, affix_kind: prefix}
+      - {key: maximum_life, display_name: "Maximum Life", priority: core, affix_kind: prefix}
+      - {key: all_elemental_resistances, display_name: "Elemental Resistances", priority: high, affix_kind: suffix}
+      - {key: chaos_resistance, display_name: "Chaos Resistance", priority: high, affix_kind: suffix}
+      - {key: rarity_of_items, display_name: "Item Rarity", priority: useful, affix_kind: suffix}
+  belt:
+    preferred_uniques: [Ingenuity]
+    mods:
+      - {key: maximum_life, display_name: "Maximum Life", priority: core, affix_kind: prefix}
+      - {key: all_elemental_resistances, display_name: "Elemental Resistances", priority: core, affix_kind: suffix}
+      - {key: chaos_resistance, display_name: "Chaos Resistance", priority: high, affix_kind: suffix}
+      - {key: charm_slots, display_name: "+Charm Slots", priority: useful, affix_kind: suffix}

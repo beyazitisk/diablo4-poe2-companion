@@ -4,6 +4,9 @@ import sys
 from pathlib import Path
 
 
+APP_NAME = "SanctumForge"
+
+
 def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
@@ -27,6 +30,22 @@ def get_builds_dir() -> Path:
     if rt.exists():
         return rt
     return get_bundle_root() / "builds"
+
+
+def get_poe2_builds_dir() -> Path:
+    rt = get_runtime_root() / "builds" / "poe2"
+    if rt.exists():
+        return rt
+    bd = get_bundle_root() / "builds" / "poe2"
+    if bd.exists():
+        return bd
+    rt.mkdir(parents=True, exist_ok=True)
+    return rt
+
+
+def get_poe2_game_planner_dir() -> Path:
+    """Official Path of Exile 2 in-game Build Planner directory."""
+    return Path.home() / "Documents" / "My Games" / "Path of Exile 2" / "BuildPlanner"
 
 
 def get_models_dir() -> Path:

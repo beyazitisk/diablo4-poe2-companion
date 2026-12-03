@@ -152,7 +152,26 @@ All 10 high-leverage V3 upgrades shipped:
 
 ---
 
-## 5. Non-Negotiable Safety Rules (Never Violate)
-- **100% Read-Only:** No memory reading, no DLL/DirectX injection, no automated mouse clicks or keypresses.
-- **Zero CAPTCHA / Anti-Bot Bypassing:** Always respect site protections (use public data endpoints, user-triggered browser copy/bookmarklet, or local saved HTML).
+## 5. Phase V4 — SanctumForge Dual-Mode Expansion: Path of Exile 2 (`Shipped!`)
+
+Unified **SanctumForge** Dual-Mode release supporting both **Diablo IV** and **Path of Exile 2** in one 100% ToS-safe companion:
+
+| ID | Module | What It Delivers | Status |
+|---|---|---|---|
+| **PoE2-1** | **SanctumForge Dual-Mode & Auto-Detect** | Adaptive `D4` / `P2` tray icon, sidebar switcher, foreground auto-detection (`Diablo IV` ↔ `Path of Exile 2`), and isolated `builds/poe2/` profiles. | **Shipped** |
+| **PoE2-2** | **Passive `Ctrl+C` / `Ctrl+Alt+C` Parser (< 5 ms)** | Zero-automation passive clipboard watcher parsing Item Class, Rarity, iLvl, Quality, Sockets, Weapon pDPS/eDPS, Defences, exact Prefix (`X/3`) & Suffix (`Y/3`), and Tiers (`T1–T10`). | **Shipped** |
+| **PoE2-3** | **PoE 2 Build Evaluator + Salvage Bench vs Disenchant** | Scores drops (`KEEP` / `CRAFT` / `TRADE` / `SALVAGE_BENCH` / `DISENCHANT` / `VENDOR`) and teaches Salvage Bench vs Disenchant rules. | **Shipped** |
+| **PoE2-4** | **No-Scouring Permanent Crafting Coach** | Open Prefix/Suffix-aware currency advisor (*Transmute/Augment/Greater/Perfect → Essence → Regal → Exalt → Artificer + Runes/Soul Cores → Distilled Emotion Anoint → Omens*). | **Shipped** |
+| **PoE2-5** | **Waystone Danger & Juice Analyzer** | Instant `Ctrl+C` danger scan flagging *Elemental Penetration, -Max Res, Less Recovery, Extra Chaos, Burning Ground*, and build-specific avoid mods. | **Shipped** |
+| **PoE2-6** | **Cross-Build PoE 2 Trade Value Alert** | Purple jackpot banner on *+Skill Levels, 30–35% MS Boots, +45+ Spirit, 450+ DPS Weapons, 90%+ Tri-Res / Chaos Res, Multi-T1* + PoE 2 Trade URL. | **Shipped** |
+| **PoE2-7** | **4-Source PoE 2 Importer & GGG `.build` Sync** | Imports **PoB2 codes / `pobb.in` / XML**, official GGG **`.build`** files, and **Maxroll/Mobalytics PoE 2** via 1-Click Bookmarklet (`127.0.0.1:18444`) + 3 starter builds. | **Shipped** |
+| **PoE2-8** | **`F4` Skill Gems/Spirit & `F5` Passives/Atlas** | Dockable always-on-top PoE 2 helpers with live Spirit reservation bar, Support links, Ascendancy order (2→4→6→8), Anoint recipe, and `.build` export. | **Shipped** |
+| **PoE2-9** | **Campaign Permanent Bonuses & 75%+Chaos Caps** | Checkable Act 1–3 & Cruel permanent `+100 Spirit` / `+10% Res` / `+2 Weapon Set Passive` tracker + 75% Ele / Chaos / Spirit / STR-DEX-INT Cap Checker. | **Shipped** |
+| **PoE2-10** | **Bilingual PoE 2 Currency Guide, Boss Ladder & Glossary** | Full EN/TR Crafting & Currency reference, Pinnacle Boss Ladder (*Arbiter of Ash, Xesht, Simulacrum, King in the Mists, Olroth, Trialmaster*), Glossary, and updated User Manuals. | **Shipped** |
+
+---
+
+## 6. Non-Negotiable Safety Rules (Never Violate)
+- **100% Read-Only (Blizzard & GGG Compliant):** No memory reading, no DLL/DirectX injection, no automated mouse clicks or keypresses.
+- **Zero CAPTCHA / Anti-Bot Bypassing:** Always respect site protections (use public data endpoints, official `.build`/PoB2 exports, user-triggered browser bookmarklet, or local saved HTML).
 - **Lightweight First:** Keep background idle CPU near `0%` and RAM under `~80–100 MB`.

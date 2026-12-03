@@ -1,6 +1,42 @@
-# Diablo IV Build Companion — Türkçe Kullanma Kılavuzu (V3)
+# SanctumForge (Diablo IV & Path of Exile 2) — Türkçe Kullanma Kılavuzu
 
-> **%100 Salt Okunur (Read-Only) ve Blizzard ToS Güvenli:** Bu uygulama yalnızca ekran görüntüsü alır, metin okur (OCR) ve oyunun üzerine tıklama geçirgen (click-through) bilgi kartı çizer. **Oyun belleğini (RAM) okumaz, DLL enjekte etmez, oyun dosyalarına dokunmaz ve senin yerine asla fare hareketi / tıklama / tuş basımı yapmaz.**
+> **%100 Salt Okunur (Read-Only) — Blizzard & Grinding Gear Games (GGG) ToS Güvenli:** SanctumForge tek bir uygulamada hem **Diablo IV** hem de **Path of Exile 2** modlarını destekler. **Oyun belleğini (RAM) okumaz, DLL enjekte etmez, oyun dosyalarına dokunmaz ve senin yerine asla fare hareketi / tıklama / tuş basımı yapmaz.**
+
+---
+
+## Hızlı Başlangıç: Çift Oyun Modu (`Diablo IV` & `Path of Exile 2`)
+
+- **Başlatma:** Klasördeki **`start-sanctumforge.bat`** (veya `start-overlay.bat`) dosyasına çift tıkla (`.\start-sanctumforge.bat -Lang tr`).
+- **Otomatik Oyun Algılama (`Auto`):** Varsayılan olarak hangi oyun penceresi açıksa ona otomatik geçer — **Diablo IV** açtığında kırmızı/altın **`D4`** simgesi, **Path of Exile 2** açtığında zümrüt/kehribar **`P2`** simgesi aktif olur!
+- **Elle Geçiş:** Kontrol Merkezi sol menüsünün üstündeki **`[ Diablo IV ]` | `[ PoE 2 ]`** anahtarıyla veya sistem tepsisi sağ tık → *Hızlı Değiştir → Oyun Modu* menüsünden anında geçiş yapabilirsin.
+
+---
+
+## Path of Exile 2 (PoE 2) Modu Kullanımı
+
+### 1. Anlık `Ctrl+C` / `Ctrl+Alt+C` Eşya ve Waystone Değerlendirme (< 5 ms)
+Path of Exile 2'de OCR gerekmez! Oyun içinde herhangi bir eşyanın veya **Waystone** harita taşının üzerine gelip PoE 2'nin yerleşik tuşuna bas:
+- **`Ctrl + C`:** Anında karar kartı açılır (**SAKLA / CRAFT YAP / TİCARET / SALVAGE BENCH / DISENCHANT / SAT**).
+- **`Ctrl + Alt + C` (Önerilen!):** Her modun **Tier kademesini (`[T1]` en iyi)** ve **açık Prefix (`X/3`) / Suffix (`Y/3`)** yuvalarını birebir okur!
+- **`F2`:** Panodaki son PoE 2 eşyasını tekrar gösterir.
+
+### 2. Scouring Olmayan Kalıcı Craft Koçu & Salvage Bench Kuralı
+- PoE 2'de **Orb of Scouring yoktur** — her Orb kalıcıdır. Kart sana boş Prefix/Suffix yuvalarına göre güvenli adımı söyler (*Transmutation/Augmentation → Essence → Regal → Exalted Orb [Prefix 3/3 doluysa uyarır!] → Artificer's Orb + Rune/Soul Core → Distilled Emotion Amulet Anoint → Omen yönlendirme*).
+- **Şehir Kuralı:** Kaliteli (`+%`) veya soketli eşyaları otomatik **`SALVAGE BENCH`** olarak işaretler; düz çöp Sarı (Rare) eşyaları **`DISENCHANT`** (Regal Shard) olarak ayırır.
+
+### 3. Waystone Tehlike Kontrolcüsü & Ticaret Uyarısı
+- Bir **Waystone** üzerinde `Ctrl+C` yaptığında *Elemental Penetration, -Max Resistances, Less Life/ES Recovery, Extra Chaos, Burning Ground* gibi build kıran modları kırmızı kartla anında uyarır.
+- Build'ine uymasa bile **`+2/+4/+5 Yetenek Seviyesi`**, **`%30–35 Hareket Hızlı Bot`**, **`+45+ Spirit`**, **`450+ DPS Silah`** veya **`%90+ Çoklu Direnç`** düşerse mor **`YÜKSEK TİCARET DEĞERİ`** uyarısı çıkar!
+
+### 4. PoE 2 Build Aktarma & Oyun İçi Paneller (`F4` / `F5`)
+- **4 Kaynaktan Aktarım:** **Path of Building 2 (`PoB2`) kodu**, **`pobb.in` linki**, resmi GGG **`.build`** dosyası (`Documents\My Games\Path of Exile 2\BuildPlanner\`) ve **Maxroll PoE 2 / Mobalytics PoE 2** (aynı **1-Tık Yer İmi** her iki oyunu da otomatik tanır!).
+- **`F4` (Yetenek Taşları & Spirit):** Aktif Skill Gem + Support bağlantıları, Silah Seti ve canlı **Spirit Bütçesi (`Kullanılan / Hedef`)**.
+- **`F5` (Pasifler, Ascendancy & Atlas):** 2→4→6→8 Ascendancy puan sırası, **Kolye Anoint (3 Distilled Emotion)**, Keystone/Notable listesi, Atlas öncelikleri ve **`.build` dışa aktarma**.
+- **Kontrol Merkezi:** Kalıcı Kampanya Bonusları (+100 Spirit / +10% Direnç bossları), **%75 Element + Chaos Direnci & STR/DEX/INT Kontrolcüsü**, Pinnacle Boss Zinciri ve aranabilir PoE 2 Sözlüğü.
+
+---
+
+## Diablo IV Modu Kullanma Kılavuzu
 
 ---
 

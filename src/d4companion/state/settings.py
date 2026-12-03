@@ -13,11 +13,16 @@ _DEFAULT_SETTINGS_PATH = get_runtime_root() / "user_settings.json"
 @dataclass
 class UserSettings:
     language: str = "en"  # "en" | "tr"
+    game_mode: str = "auto"  # "auto" | "d4" | "poe2"
+    last_active_game: str = "d4"  # "d4" | "poe2"
     vessel_of_hatred: bool = False
     lord_of_hatred: bool = False
     torment_tier: int = 1
     onboarding_seen: bool = False
     active_character: str = "Default"
+    poe2_character: str = "Default"
+    poe2_clipboard_watch: bool = True
+    poe2_league: str = "Standard"
     triage_full_card: bool = False
     event_alerts: bool = True
     bridge_enabled: bool = True
@@ -47,13 +52,24 @@ class UserSettings:
             lang = str(raw.get("language", "en")).strip().lower()
             if lang not in ("en", "tr"):
                 lang = "en"
+            gmode = str(raw.get("game_mode", "auto")).strip().lower()
+            if gmode not in ("auto", "d4", "poe2"):
+                gmode = "auto"
+            last_g = str(raw.get("last_active_game", "d4")).strip().lower()
+            if last_g not in ("d4", "poe2"):
+                last_g = "d4"
             return cls(
                 language=lang,
+                game_mode=gmode,
+                last_active_game=last_g,
                 vessel_of_hatred=bool(raw.get("vessel_of_hatred", False)),
                 lord_of_hatred=bool(raw.get("lord_of_hatred", False)),
                 torment_tier=max(0, min(4, int(raw.get("torment_tier", 1)))),
                 onboarding_seen=bool(raw.get("onboarding_seen", False)),
                 active_character=str(raw.get("active_character", "Default")).strip() or "Default",
+                poe2_character=str(raw.get("poe2_character", "Default")).strip() or "Default",
+                poe2_clipboard_watch=bool(raw.get("poe2_clipboard_watch", True)),
+                poe2_league=str(raw.get("poe2_league", "Standard")).strip() or "Standard",
                 triage_full_card=bool(raw.get("triage_full_card", False)),
                 event_alerts=bool(raw.get("event_alerts", True)),
                 bridge_enabled=bool(raw.get("bridge_enabled", True)),

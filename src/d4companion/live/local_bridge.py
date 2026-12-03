@@ -10,6 +10,8 @@ from d4companion.builds import ImportResult, import_build
 from d4companion.builds.d4builds_importer import parse_d4builds_dom
 from d4companion.builds.loader import load_build_profile
 from d4companion.builds.maxroll_importer import is_maxroll_url
+from d4companion.paths import get_poe2_builds_dir
+from d4companion.poe2.importers import Poe2ImportResult, import_poe2_build, is_poe2_url
 
 DEFAULT_BRIDGE_PORT = 18444
 _MAX_BODY_BYTES = 8 * 1024 * 1024  # 8 MB cap
@@ -34,11 +36,11 @@ def generate_bookmarklet_js(port: int = DEFAULT_BRIDGE_PORT) -> str:
         "const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},"
         "body:JSON.stringify({url:location.href,title:t,text:txt,html:h})});"
         "const j=await r.json();"
-        "if(j.ok){toast('D4 Companion: Imported '+j.name+' ('+j.slots+' slots)!');}"
-        "else{toast('D4 Companion Error: '+(j.error||'Failed'));}"
+        "if(j.ok){toast('SanctumForge: Imported '+j.name+' ('+j.slots+' slots)!');}"
+        "else{toast('SanctumForge Error: '+(j.error||'Failed'));}"
         "}catch(e){"
-        "try{await navigator.clipboard.writeText(txt);toast('D4 Companion offline - copied page text! Paste in app.');}"
-        "catch(_){alert('Start D4 Companion first, or press Ctrl+A then Ctrl+C.');}"
+        "try{await navigator.clipboard.writeText(txt);toast('SanctumForge offline - copied page text! Paste in app.');}"
+        "catch(_){alert('Start SanctumForge first, or press Ctrl+A then Ctrl+C.');}"
         "}"
         "})();"
     )
@@ -96,16 +98,20 @@ def import_from_bridge_payload(
 
 
 class LocalImportBridge:
-    """Strictly localhost-only (127.0.0.1) HTTP bridge receiving 1-click bookmarklet imports."""
+    """Strictly localhost-only (127.0.0.1) HTTP bridge receiving 1-click bookmarklet imports for D4 & PoE 2."""
 
     def __init__(
         self,
         builds_dir: Path,
         on_imported: Callable[[ImportResult], None] | None = None,
         port: int = DEFAULT_BRIDGE_PORT,
+        poe2_builds_dir: Path | None = None,
+        on_poe2_imported: Callable[[Poe2ImportResult], None] | None = None,
     ) -> None:
         self.builds_dir = builds_dir
+        self.poe2_builds_dir = poe2_builds_dir or get_poe2_builds_dir()
         self.on_imported = on_imported
+        self.on_poe2_imported = on_poe2_imported
         self.port = port
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -154,7 +160,16 @@ class LocalImportBridge:
 
             def do_GET(self) -> None:  # noqa: N802
                 if self.path.rstrip("/") == "/health":
-                    self._send_json(200, {"ok": True, "app": "d4companion", "port": bridge_ref.port})
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "app": "d4companion",
+                            "brand": "SanctumForge",
+                            "games": ["d4", "poe2"],
+                            "port": bridge_ref.port,
+                        },
+                    )
                 else:
                     self._send_json(404, {"ok": False, "error": "Not found"})
 
@@ -172,6 +187,40 @@ class LocalImportBridge:
                     if not isinstance(payload, dict):
                         self._send_json(400, {"ok": False, "error": "JSON object required."})
                         return
+                    url = str(payload.get("url") or "").strip()
+                    game_hint = str(payload.get("game") or "").strip().lower()
+                    if game_hint == "poe2" or is_poe2_url(url):
+                        title = str(payload.get("title") or "").strip()
+                        for sep in (" - ", " | ", " · ", " – "):
+                            if sep in title:
+                                title = title.split(sep, 1)[0].strip()
+                        raw_src = str(payload.get("text") or "").strip() or url
+                        res2 = import_poe2_build(
+                            raw_src,
+                            builds_dir=bridge_ref.poe2_builds_dir,
+                            override_name=title or None,
+                            source_url=url,
+                        )
+                        if res2.success and res2.profile is not None:
+                            if bridge_ref.on_poe2_imported is not None:
+                                try:
+                                    bridge_ref.on_poe2_imported(res2)
+                                except Exception:
+                                    pass
+                            self._send_json(
+                                200,
+                                {
+                                    "ok": True,
+                                    "game": "poe2",
+                                    "id": res2.profile.id,
+                                    "name": res2.profile.name,
+                                    "slots": len(res2.profile.slots),
+                                },
+                            )
+                        else:
+                            self._send_json(422, {"ok": False, "error": res2.error or "Could not parse PoE 2 build."})
+                        return
+
                     res = import_from_bridge_payload(payload, bridge_ref.builds_dir)
                     if res.success and res.profile is not None:
                         if bridge_ref.on_imported is not None:

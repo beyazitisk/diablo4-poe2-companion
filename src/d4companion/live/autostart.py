@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 
 RUN_SUBKEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-APP_VALUE_NAME = "DiabloIVBuildCompanion"
+APP_VALUE_NAME = "SanctumForge"
+LEGACY_VALUE_NAME = "DiabloIVBuildCompanion"
 
 
 def build_autostart_command() -> str:
