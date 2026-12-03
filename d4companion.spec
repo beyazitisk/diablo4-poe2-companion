@@ -1,12 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller single-folder portable Windows build specification for Diablo IV Build Companion.
+r"""PyInstaller single-folder portable Windows build specification for SanctumForge (Diablo IV & Path of Exile 2).
 
 Build from PowerShell inside the project venv:
     .\.venv\Scripts\pip.exe install pyinstaller
     .\.venv\Scripts\pyinstaller.exe --noconfirm d4companion.spec
 
 Output folder:
-    dist\D4BuildCompanion\D4BuildCompanion.exe
+    dist\SanctumForge\SanctumForge.exe
 """
 
 from pathlib import Path
