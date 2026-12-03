@@ -21,8 +21,15 @@ from d4companion.live import (
 )
 from d4companion.ocr import create_ocr_backend
 from d4companion.parsing import scan_character_stats_image
-from d4companion.paths import get_builds_dir
+from d4companion.paths import get_builds_dir, get_poe2_builds_dir
 from d4companion.pipeline import TooltipScanner
+from d4companion.poe2 import (
+    discover_poe2_builds,
+    evaluate_poe2_item,
+    import_poe2_build,
+    load_poe2_build,
+    parse_poe2_clipboard,
+)
 from d4companion.state import CodexTracker, GearLedger
 
 _DEFAULT_BUILDS_DIR = get_builds_dir()
@@ -200,11 +207,79 @@ def _cmd_scan_stats(argv: list[str]) -> int:
 def _cmd_bookmarklet(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="d4companion bookmarklet",
-        description="Print the 1-Click Browser Bookmarklet JavaScript URL for local build import.",
+        description="Print the 1-Click Browser Bookmarklet JavaScript URL for local build import (D4 & PoE 2).",
     )
     parser.add_argument("--port", type=int, default=DEFAULT_BRIDGE_PORT)
     args = parser.parse_args(argv)
     print(generate_bookmarklet_js(args.port))
+    return 0
+
+
+def _cmd_poe2_eval(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion poe2-eval",
+        description="Evaluate a Path of Exile 2 Ctrl+C / Ctrl+Alt+C item text file (or '-' for stdin).",
+    )
+    parser.add_argument("source", help="Path to saved PoE 2 item text file, or '-' for stdin.")
+    parser.add_argument("--build", type=Path, default=None, help="Path to PoE 2 YAML build profile.")
+    parser.add_argument("--lang", choices=("en", "tr"), default="en")
+    parser.add_argument("--json", dest="as_json", action="store_true")
+    args = parser.parse_args(argv)
+
+    raw = sys.stdin.read() if args.source == "-" else Path(args.source).read_text(encoding="utf-8")
+    item = parse_poe2_clipboard(raw)
+    if args.build is not None:
+        build = load_poe2_build(args.build)
+    else:
+        found = discover_poe2_builds(get_poe2_builds_dir())
+        build = found[0][1] if found else None
+    ev = evaluate_poe2_item(item, build=build, lang=args.lang)
+    if args.as_json:
+        print(
+            json.dumps(
+                {
+                    "verdict": ev.verdict,
+                    "score": ev.score,
+                    "headline": ev.headline,
+                    "item": item.to_dict(),
+                    "trade_alert": ev.trade_alert.__dict__ if ev.trade_alert else None,
+                    "waystone_report": ev.waystone_report.__dict__ if ev.waystone_report else None,
+                    "craft_steps": [s.__dict__ for s in ev.craft_steps],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 0
+    print(f"[{ev.verdict}] {item.name} ({item.base_type or item.item_class}) — {ev.headline}")
+    if ev.trade_alert:
+        print(f"  * {ev.trade_alert.headline}: {ev.trade_alert.reason}")
+    if ev.next_craft_step:
+        print(f"  * Craft [{ev.next_craft_step.action}]: {ev.next_craft_step.instruction}")
+    if ev.waystone_report:
+        print(f"  * {ev.waystone_report.summary}")
+        for dm in ev.waystone_report.dangerous_mods:
+            print(f"    ! {dm}")
+    return 0
+
+
+def _cmd_poe2_import(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion poe2-import",
+        description="Import a PoE 2 build from PoB2 code, pobb.in URL, GGG .build JSON, or pasted guide text.",
+    )
+    parser.add_argument("source", help="PoB2 code, pobb.in URL, .build/.xml/.txt file path, or '-' for stdin.")
+    parser.add_argument("--builds-dir", type=Path, default=get_poe2_builds_dir())
+    parser.add_argument("--name", default=None)
+    args = parser.parse_args(argv)
+
+    src = sys.stdin.read() if args.source == "-" else args.source
+    res = import_poe2_build(src, builds_dir=args.builds_dir, override_name=args.name)
+    if not res.success or res.profile is None:
+        print(f"ERROR: {res.error}", file=sys.stderr)
+        return 1
+    print(f"Imported PoE 2 build '{res.profile.name}' ({res.profile.class_name}/{res.profile.ascendancy}, {len(res.profile.slots)} slots)")
+    print(f"Saved to: {res.output_path}")
     return 0
 
 
@@ -224,6 +299,10 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_scan_stats(raw_argv[1:])
     if raw_argv and raw_argv[0] == "bookmarklet":
         return _cmd_bookmarklet(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "poe2-eval":
+        return _cmd_poe2_eval(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "poe2-import":
+        return _cmd_poe2_import(raw_argv[1:])
 
     parser = argparse.ArgumentParser(
         prog="d4companion",

@@ -17,6 +17,20 @@ from d4companion.i18n import (
     verdict_label,
 )
 from d4companion.live.win32_window import apply_clickthrough_overlay_flags
+from d4companion.poe2.evaluator import Poe2EvaluationResult, poe2_slot_label
+
+_POE2_VERDICT_THEME: dict[str, tuple[str, str, str, str, str]] = {
+    # verdict: (border, bg, fg, en_label, tr_label)
+    "KEEP": ("#3fb984", "#1b5e40", "#eafff5", "KEEP", "SAKLA"),
+    "CRAFT": ("#e6a23c", "#7c520d", "#fff6e5", "CRAFT", "CRAFT YAP"),
+    "TRADE": ("#a663cc", "#4b1f66", "#f4e6ff", "TRADE", "TİCARET"),
+    "SALVAGE_BENCH": ("#38a3f1", "#164e78", "#e8f6ff", "SALVAGE BENCH", "SALVAGE BENCH"),
+    "DISENCHANT": ("#c94a4a", "#691c1c", "#ffecec", "DISENCHANT", "DISENCHANT"),
+    "VENDOR": ("#7f8c8d", "#3d4647", "#eef2f2", "VENDOR", "SAT / BIRAK"),
+    "WAYSTONE_OK": ("#3fb984", "#1b5e40", "#eafff5", "WAYSTONE SAFE", "GÜVENLİ WAYSTONE"),
+    "WAYSTONE_DANGER": ("#e04848", "#751717", "#ffecec", "WAYSTONE DANGER", "TEHLİKELİ WAYSTONE"),
+    "INFO": ("#cfa254", "#4a3816", "#fff8e6", "INFO", "BİLGİ"),
+}
 
 _VERDICT_THEME: dict[str, tuple[str, str, str]] = {
     # verdict: (border_hex, badge_bg_hex, badge_fg_hex)
@@ -475,3 +489,161 @@ class OverlayCard(QWidget):
             f"<div style='color:#a99d8d; font-size:12px; margin-top:3px;'>{esc(detail)}</div>"
         )
         self._present(anchor_rect=None, monitor_origin=(0, 0), duration_ms=duration_ms)
+
+    def render_poe2_evaluation_html(self, ev: Poe2EvaluationResult, elapsed_ms: float) -> str:
+        """Render a crisp bilingual Sanctuary Obsidian overlay card for Path of Exile 2 items & Waystones."""
+        esc = html.escape
+        lang = self.lang
+        _border, badge_bg, badge_fg, v_en, v_tr = _POE2_VERDICT_THEME.get(
+            ev.verdict, _POE2_VERDICT_THEME["INFO"]
+        )
+        v_text = v_tr if lang == "tr" else v_en
+        it = ev.item
+
+        parts: list[str] = []
+        # Header
+        parts.append(
+            f"<table width='100%' cellspacing='0' cellpadding='0'><tr>"
+            f"<td valign='middle'>"
+            f"<span style='background-color:{badge_bg}; color:{badge_fg}; font-weight:700; font-size:11.5px;'>"
+            f"&nbsp;&nbsp;{esc(v_text)}&nbsp;&nbsp;</span>"
+            f"&nbsp;&nbsp;<span style='color:#f5e6c8; font-weight:700; font-size:13.5px;'>{esc(it.name)}</span>"
+            f"</td>"
+            f"<td align='right' valign='middle' style='color:#8f8579; font-size:10.5px;'>{elapsed_ms:.1f} ms</td>"
+            f"</tr></table>"
+        )
+
+        # Sub-line: Rarity • Slot • iLvl • DPS/Defences • Prefix/Suffix count
+        meta_bits: list[str] = [it.rarity.title(), poe2_slot_label(it.slot, lang)]
+        if it.item_level:
+            meta_bits.append(f"iLvl {it.item_level}")
+        if it.quality > 0:
+            meta_bits.append(f"+{it.quality}% Q")
+        if it.sockets_total > 0:
+            meta_bits.append(f"{it.sockets_filled}/{it.sockets_total}S")
+        if it.total_dps:
+            meta_bits.append(f"{it.total_dps:.0f} DPS")
+        elif it.energy_shield or it.evasion or it.armour:
+            defs = []
+            if it.armour:
+                defs.append(f"AR {it.armour}")
+            if it.evasion:
+                defs.append(f"EV {it.evasion}")
+            if it.energy_shield:
+                defs.append(f"ES {it.energy_shield}")
+            meta_bits.append(" / ".join(defs))
+        if it.is_corrupted:
+            meta_bits.append("Corrupted")
+        meta_bits.append(ev.build_name)
+
+        parts.append(
+            f"<div style='color:#9c9286; font-size:11px; margin-top:2px;'>{esc(' • '.join(meta_bits))}</div>"
+        )
+        parts.append(
+            f"<div style='color:#efe8de; font-size:12.5px; margin-top:5px;'><b>{esc(ev.headline)}</b></div>"
+        )
+
+        # Waystone Report Panel
+        if ev.waystone_report is not None:
+            wr = ev.waystone_report
+            parts.append(
+                f"<div style='color:#c7bfb2; font-size:11.5px; margin-top:4px;'>{esc(wr.summary)}</div>"
+            )
+            if wr.dangerous_mods:
+                bg = "#3b1414" if wr.danger_level == "DEADLY" else "#2e220f"
+                bd = "#e04848" if wr.danger_level == "DEADLY" else "#e6a23c"
+                col = "#ffaaaa" if wr.danger_level == "DEADLY" else "#f5d08a"
+                items_html = "".join(f"<div>&#9888; {esc(dm)}</div>" for dm in wr.dangerous_mods[:6])
+                parts.append(
+                    f"<div style='background-color:{bg}; border:1px solid {bd}; padding:7px 9px; margin-top:7px; color:{col}; font-size:11.5px;'>"
+                    f"{items_html}</div>"
+                )
+            parts.append(
+                f"<div style='color:#b5ab9e; font-size:11.5px; margin-top:6px;'>{esc(wr.recommendation)}</div>"
+            )
+            footer = "PoE 2 • Ctrl+C / Ctrl+Alt+C • Tıklama geçirgen" if lang == "tr" else "PoE 2 • Ctrl+C / Ctrl+Alt+C • Click-through"
+            parts.append(f"<div style='color:#6e675e; font-size:10px; margin-top:7px;' align='right'>{esc(footer)}</div>")
+            return "".join(parts)
+
+        # Purple Cross-Build Trade Alert Banner
+        if ev.trade_alert is not None:
+            parts.append(
+                f"<div style='background-color:#2c153d; border:1px solid #a663cc; padding:6px 8px; margin-top:7px;'>"
+                f"<div style='color:#e3b3ff; font-size:11.5px; font-weight:700;'>&#9830; {esc(ev.trade_alert.headline)}</div>"
+                f"<div style='color:#ebd8f7; font-size:11px; margin-top:2px;'>{esc(ev.trade_alert.reason)}</div>"
+                f"</div>"
+            )
+
+        # Prefix / Suffix pill line (when available)
+        if it.prefixes_count is not None and it.suffixes_count is not None and it.max_affixes_per_side > 0:
+            p_tag = f"Prefix: {it.prefixes_count}/{it.max_affixes_per_side}"
+            s_tag = f"Suffix: {it.suffixes_count}/{it.max_affixes_per_side}"
+            exact_hint = "" if it.has_advanced_info else (" (Ctrl+Alt+C = tam tier)" if lang == "tr" else " (Ctrl+Alt+C = exact tiers)")
+            parts.append(
+                f"<div style='color:#7cc4f5; font-size:11px; margin-top:5px;'>"
+                f"<b>{esc(p_tag)}</b> &nbsp;&bull;&nbsp; <b>{esc(s_tag)}</b>"
+                f"<span style='color:#7f756a;'>{esc(exact_hint)}</span></div>"
+            )
+
+        # Matched / Unmatched Mods list
+        if ev.matched_mods:
+            rows = []
+            for mm in ev.matched_mods[:8]:
+                t_badge = f" <span style='color:#ecc77d;'>[T{mm.mod.tier}]</span>" if mm.mod.tier is not None else ""
+                if mm.matched:
+                    col = "#5fe39d" if mm.priority == "core" else "#a7e6be"
+                    rows.append(f"<div style='color:{col}; font-size:11.5px;'>&#10003; {esc(mm.mod.raw_text)}{t_badge}</div>")
+                else:
+                    rows.append(f"<div style='color:#9c9286; font-size:11px;'>&bull; {esc(mm.mod.raw_text)}{t_badge}</div>")
+            parts.append("<div style='margin-top:5px;'>" + "".join(rows) + "</div>")
+
+        # Next Safe Permanent Craft Step (No Scouring!)
+        if ev.next_craft_step is not None:
+            st = ev.next_craft_step
+            lbl = "Sıradaki Craft Adımı" if lang == "tr" else "Next Safe Craft Step"
+            parts.append(
+                f"<div style='background-color:#241e12; border:1px solid #6e5523; padding:7px 9px; margin-top:7px;'>"
+                f"<div style='color:#ecc77d; font-size:11.5px; font-weight:700;'>{esc(lbl)} [{esc(st.action)} • {esc(st.currency)}]</div>"
+                f"<div style='color:#efe8de; font-size:11.5px; margin-top:2px;'>{esc(st.instruction)}</div>"
+            )
+            if len(ev.craft_steps) > 1:
+                after = " → ".join(s.action for s in ev.craft_steps[1:])
+                after_lbl = "Sonrası:" if lang == "tr" else "Then:"
+                parts.append(f"<div style='color:#a89e92; font-size:10.5px; margin-top:3px;'>{after_lbl} {esc(after)}</div>")
+            parts.append("</div>")
+
+        # Salvage Bench vs Disenchant tip (for off-build drops)
+        if ev.verdict in ("SALVAGE_BENCH", "DISENCHANT", "VENDOR") and ev.salvage_tip:
+            parts.append(
+                f"<div style='background-color:#152533; border:1px solid #35678f; padding:6px 8px; margin-top:7px; color:#bce0ff; font-size:11.5px;'>"
+                f"{esc(ev.salvage_tip)}</div>"
+            )
+
+        # Build Slot Target footer box
+        if ev.slot_target_summary:
+            tgt_lbl = "Build Hedefi" if lang == "tr" else "Build Target"
+            parts.append(
+                f"<div style='background-color:#1c1917; border:1px solid #332c26; padding:6px 8px; margin-top:6px;'>"
+                f"<div style='color:#cfa254; font-size:11px; font-weight:700;'>{esc(tgt_lbl)}: {esc(poe2_slot_label(it.slot, lang))}</div>"
+                f"<div style='color:#bfb6a8; font-size:11px; margin-top:2px;'>{esc(ev.slot_target_summary)}</div>"
+                f"</div>"
+            )
+
+        footer = "PoE 2 • Ctrl+C / Ctrl+Alt+C • Tıklama geçirgen overlay" if lang == "tr" else "PoE 2 • Ctrl+C / Ctrl+Alt+C • Click-through overlay"
+        parts.append(f"<div style='color:#6e675e; font-size:10px; margin-top:7px;' align='right'>{esc(footer)}</div>")
+        return "".join(parts)
+
+    def show_poe2_evaluation(
+        self,
+        ev: Poe2EvaluationResult,
+        elapsed_ms: float = 3.0,
+        anchor_rect: tuple[int, int, int, int] | None = None,
+        monitor_origin: tuple[int, int] = (0, 0),
+        duration_ms: int = 7500,
+    ) -> None:
+        self._body.setMinimumWidth(330)
+        self._body.setMaximumWidth(430)
+        border_hex = _POE2_VERDICT_THEME.get(ev.verdict, _POE2_VERDICT_THEME["INFO"])[0]
+        self._apply_border(border_hex)
+        self._body.setText(self.render_poe2_evaluation_html(ev, elapsed_ms))
+        self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)

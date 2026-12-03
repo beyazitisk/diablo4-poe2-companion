@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 
 echo ============================================================
-echo   Diablo IV Build Companion - Portable .exe Builder
+echo   SanctumForge - Portable Windows .exe Builder (D4 + PoE 2)
 echo ============================================================
 
 if not exist ".venv\Scripts\python.exe" (
@@ -34,6 +34,6 @@ if errorlevel 1 (
 
 echo.
 echo [OK] Hazir! / Ready:
-echo   dist\D4BuildCompanion\D4BuildCompanion.exe
+echo   dist\SanctumForge\SanctumForge.exe
 echo.
 pause
