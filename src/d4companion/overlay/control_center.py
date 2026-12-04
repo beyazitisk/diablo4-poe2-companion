@@ -157,6 +157,15 @@ def _render_build_preview(
         extras.append(f"Mercenary: {profile.mercenary.primary}")
     if profile.talisman and (profile.talisman.seal or profile.talisman.charms):
         extras.append(f"Talisman ({len(profile.talisman.charms)})")
+    if profile.specialization and profile.specialization.choices:
+        spec_names = ", ".join(c.name for c in profile.specialization.choices[:2])
+        extras.append(spec_names)
+    if profile.activity_trees:
+        extras.append(
+            f"{len(profile.activity_trees)} aktivite ağacı"
+            if lang == "tr"
+            else f"{len(profile.activity_trees)} activity trees"
+        )
     extra_str = (" &bull; " + " &bull; ".join(extras)) if extras else ""
 
     slots_word = "slot" if lang == "tr" else "slots"
@@ -171,6 +180,55 @@ def _render_build_preview(
         parts.append(
             f"<div style='background:#2b1e10; border:1px solid #6e481a; padding:8px; color:#f5c26b; font-size:11px; margin-bottom:8px;'>"
             f"<b>{hdr}</b><ul style='margin:4px 0 0 16px;'>{w_items}</ul></div>"
+        )
+
+    # Character Specialization card in Build Preview
+    if profile.specialization and (profile.specialization.choices or profile.specialization.weapon_assignments):
+        spec = profile.specialization
+        spec_hdr = f"{tr('spec_header', lang)} — {spec.system_name}"
+        spec_rows: list[str] = []
+        bond_lbl = tr("spec_bond_tag", lang)
+        for ch in spec.choices:
+            btag = f" <span style='color:#ecc77d;'>★ ({esc(bond_lbl)})</span>" if ch.is_bonded else ""
+            det = f" <span style='color:#9e9488;'>— {esc(ch.detail)}</span>" if ch.detail else ""
+            spec_rows.append(
+                f"<li><span style='color:#a89e92;'>{esc(ch.slot)}:</span> <b style='color:#f5ecde;'>{esc(ch.name)}</b>{btag}{det}</li>"
+            )
+        if spec.weapon_assignments:
+            wa = ", ".join(f"{esc(k)} → {esc(v)}" for k, v in spec.weapon_assignments.items())
+            spec_rows.append(f"<li><span style='color:#a89e92;'>{esc(tr('weapon_assignments', lang))}:</span> {wa}</li>")
+        parts.append(
+            f"<div style='background:#1e1913; border:1px solid #57452b; padding:8px 10px; margin-bottom:8px; font-size:11.5px;'>"
+            f"<b style='color:#ecc77d;'>{esc(spec_hdr)}</b>"
+            f"<ul style='margin:4px 0 0 16px; padding:0;'>{''.join(spec_rows)}</ul></div>"
+        )
+
+    # Seasonal & Activity Trees summary card in Build Preview
+    if profile.activity_trees:
+        act_hdr = (
+            "Sezonluk & Aktivite Ağacı Sırası (F4 → Sezon & Aktivite)"
+            if lang == "tr"
+            else "Seasonal & Activity Tree Progression (F4 → Seasonal & Activity)"
+        )
+        pts_w = "puan" if lang == "tr" else "pts"
+        act_rows: list[str] = []
+        for at in profile.activity_trees:
+            icon = "★ " if at.category == "seasonal" else ("◆ " if at.category == "tactics" else "• ")
+            seq = " → ".join(
+                f"{esc(n.name)} ({n.points}/{n.max_points})" if n.max_points > 1 else esc(n.name)
+                for n in at.nodes[:8]
+            )
+            if len(at.nodes) > 8:
+                seq += f" (+{len(at.nodes) - 8})"
+            act_rows.append(
+                f"<tr><td valign='top' style='color:#ecc77d; font-weight:700; white-space:nowrap; padding:3px 8px 3px 0;'>"
+                f"{icon}{esc(at.name)} ({at.total_points} {pts_w})</td>"
+                f"<td valign='top' style='color:#d4cabd; padding:3px 0;'>{seq}</td></tr>"
+            )
+        parts.append(
+            f"<div style='background:#171412; border:1px solid #383029; padding:8px 10px; margin-bottom:8px; font-size:11px;'>"
+            f"<b style='color:#5fe39d;'>{esc(act_hdr)}</b>"
+            f"<table width='100%' cellspacing='0' cellpadding='0' style='margin-top:4px;'>{''.join(act_rows)}</table></div>"
         )
 
     th_slot = "Slot"

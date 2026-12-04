@@ -7,9 +7,12 @@ from typing import Any
 import yaml
 
 from .schema import (
+    ActivityNodeAlloc,
+    ActivityTreeSpec,
     AffixPriority,
     AspectTarget,
     BuildProfile,
+    ClassSpecializationSpec,
     MercenarySpec,
     ParagonBoardSpec,
     ParagonBuildSpec,
@@ -18,6 +21,7 @@ from .schema import (
     SkillPhase,
     SkillStep,
     SlotRules,
+    SpecializationChoice,
     StageConfig,
     TalismanSpec,
     UniqueTarget,
@@ -282,6 +286,102 @@ def _parse_talisman(raw: Any) -> TalismanSpec | None:
     )
 
 
+def _parse_specialization(
+    raw: Any,
+    class_name: str,
+    skills: SkillBuildSpec | None,
+) -> ClassSpecializationSpec | None:
+    if isinstance(raw, dict):
+        choices: list[SpecializationChoice] = []
+        for ch in raw.get("choices") or []:
+            if not isinstance(ch, dict) or not ch.get("name"):
+                continue
+            choices.append(
+                SpecializationChoice(
+                    slot=str(ch.get("slot") or "Specialization").strip(),
+                    name=str(ch["name"]).strip(),
+                    detail=str(ch.get("detail") or "").strip(),
+                    is_bonded=bool(ch.get("is_bonded", False)),
+                )
+            )
+        weps = (
+            {str(k).strip(): str(v).strip() for k, v in (raw.get("weapon_assignments") or {}).items()}
+            if isinstance(raw.get("weapon_assignments"), dict)
+            else {}
+        )
+        notes = str(raw.get("notes") or "").strip()
+        if choices or weps or notes:
+            return ClassSpecializationSpec(
+                system_name=str(raw.get("system_name") or f"{class_name} Specialization").strip(),
+                choices=choices,
+                weapon_assignments=weps,
+                notes=notes,
+            )
+
+    # Backwards-compatible synthesis from legacy skills.class_mechanic (e.g. Barbarian technique/arsenal)
+    if skills and skills.class_mechanic:
+        cm = skills.class_mechanic
+        choices = []
+        if cm.get("technique"):
+            choices.append(SpecializationChoice(slot="Technique Slot", name=str(cm["technique"]).strip()))
+        for k, v in cm.items():
+            if k in ("technique", "weapon_assignments"):
+                continue
+            if isinstance(v, list):
+                for idx, item in enumerate(v, 1):
+                    choices.append(SpecializationChoice(slot=f"{k.replace('_', ' ').title()} {idx}", name=str(item)))
+            elif v:
+                choices.append(SpecializationChoice(slot=k.replace("_", " ").title(), name=str(v)))
+        weps = (
+            {str(k).strip(): str(v).strip() for k, v in cm["weapon_assignments"].items()}
+            if isinstance(cm.get("weapon_assignments"), dict)
+            else {}
+        )
+        if choices or weps:
+            sys_name = "Barbarian Arsenal & Technique" if class_name.lower() == "barbarian" else f"{class_name} Specialization"
+            return ClassSpecializationSpec(system_name=sys_name, choices=choices, weapon_assignments=weps)
+    return None
+
+
+def _parse_activity_trees(raw: Any) -> list[ActivityTreeSpec]:
+    if not isinstance(raw, list):
+        return []
+    out: list[ActivityTreeSpec] = []
+    for item in raw:
+        if not isinstance(item, dict) or not item.get("name"):
+            continue
+        nodes: list[ActivityNodeAlloc] = []
+        for idx, nd in enumerate(item.get("nodes") or [], start=1):
+            if not isinstance(nd, dict) or not nd.get("name"):
+                continue
+            pts = max(1, int(nd.get("points", 1)))
+            mpts = max(pts, int(nd.get("max_points", pts)))
+            nodes.append(
+                ActivityNodeAlloc(
+                    order=int(nd.get("order", idx)),
+                    name=str(nd["name"]).strip(),
+                    points=pts,
+                    max_points=mpts,
+                    description=str(nd.get("description") or "").strip(),
+                )
+            )
+        steps = [dict(st) for st in (item.get("steps") or []) if isinstance(st, dict)]
+        if not nodes and not steps:
+            continue
+        total_pts = int(item.get("total_points", sum(n.points for n in nodes)))
+        out.append(
+            ActivityTreeSpec(
+                id=str(item.get("id") or item["name"]).strip(),
+                name=str(item["name"]).strip(),
+                category=str(item.get("category") or "activity").strip().lower(),
+                total_points=total_pts,
+                nodes=nodes,
+                steps=steps,
+            )
+        )
+    return out
+
+
 def load_build_profile(path: str | Path, stage: str | None = None) -> BuildProfile:
     """Load and validate a YAML or JSON build profile, optionally applying a stage."""
     file_path = Path(path)
@@ -311,19 +411,23 @@ def load_build_profile(path: str | Path, stage: str | None = None) -> BuildProfi
     }
     stages = _parse_stages(data.get("stages") or {})
 
+    skills_spec = _parse_skills(data.get("skills"))
+    cls_name = str(data["class"]).strip()
     profile = BuildProfile(
         id=str(data["id"]).strip(),
         name=str(data["name"]).strip(),
-        class_name=str(data["class"]).strip(),
+        class_name=cls_name,
         description=str(data.get("description", "")).strip(),
         schema_version=str(data.get("schema_version", "1.1")),
         min_item_power=int(data.get("min_item_power", 750)),
         slots=slots,
         stages=stages,
-        skills=_parse_skills(data.get("skills")),
+        skills=skills_spec,
         paragon=_parse_paragon(data.get("paragon")),
         mercenary=_parse_mercenary(data.get("mercenary")),
         talisman=_parse_talisman(data.get("talisman")),
+        specialization=_parse_specialization(data.get("specialization"), cls_name, skills_spec),
+        activity_trees=_parse_activity_trees(data.get("activity_trees")),
     )
     if stage is not None:
         return profile.with_stage(stage)

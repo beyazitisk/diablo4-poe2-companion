@@ -288,6 +288,41 @@ class TalismanSpec:
 
 
 @dataclass
+class SpecializationChoice:
+    slot: str
+    name: str
+    detail: str = ""
+    is_bonded: bool = False
+
+
+@dataclass
+class ClassSpecializationSpec:
+    system_name: str
+    choices: list[SpecializationChoice] = field(default_factory=list)
+    weapon_assignments: dict[str, str] = field(default_factory=dict)
+    notes: str = ""
+
+
+@dataclass
+class ActivityNodeAlloc:
+    order: int
+    name: str
+    points: int = 1
+    max_points: int = 1
+    description: str = ""
+
+
+@dataclass
+class ActivityTreeSpec:
+    id: str
+    name: str
+    category: str = "activity"  # "seasonal" | "tactics" | "activity"
+    total_points: int = 0
+    nodes: list[ActivityNodeAlloc] = field(default_factory=list)
+    steps: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
 class BuildProfile:
     id: str
     name: str
@@ -302,6 +337,8 @@ class BuildProfile:
     paragon: ParagonBuildSpec | None = None
     mercenary: MercenarySpec | None = None
     talisman: TalismanSpec | None = None
+    specialization: ClassSpecializationSpec | None = None
+    activity_trees: list[ActivityTreeSpec] = field(default_factory=list)
 
     def get_slot_rules(self, slot: str) -> SlotRules | None:
         return self.slots.get(slot.lower())

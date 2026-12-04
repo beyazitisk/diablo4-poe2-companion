@@ -103,6 +103,30 @@ class ProgressStore:
             sp[phase] = []
         self._save()
 
+    # --- Seasonal & Activity Tree Progression (War Plans / Tyrael's Boons) ---
+    def get_activity_nodes_done(self, build_id: str, tree_id: str) -> set[str]:
+        at = self._build_entry(build_id).get("activity_trees") or {}
+        return set(at.get(tree_id) or [])
+
+    def set_activity_node_done(self, build_id: str, tree_id: str, node_name: str, done: bool) -> None:
+        at = self._build_entry(build_id).setdefault("activity_trees", {})
+        cur = set(at.get(tree_id) or [])
+        if done:
+            cur.add(node_name)
+        else:
+            cur.discard(node_name)
+        at[tree_id] = sorted(cur)
+        self._save()
+
+    def reset_activity_tree(self, build_id: str, tree_id: str | None = None) -> None:
+        entry = self._build_entry(build_id)
+        if tree_id is None:
+            entry["activity_trees"] = {}
+        else:
+            at = entry.setdefault("activity_trees", {})
+            at[tree_id] = []
+        self._save()
+
     # --- Paragon board & Glyph levels ---
     def get_completed_boards(self, build_id: str) -> set[int]:
         return {int(x) for x in (self._build_entry(build_id).get("completed_boards") or [])}

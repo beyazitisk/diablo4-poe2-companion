@@ -12,6 +12,7 @@ from d4companion.paths import get_runtime_root
 
 _DATA_MIN_URL = "https://assets-ng.maxroll.gg/d4-tools/game/data.min.json"
 _DATA_EN_URL = "https://assets-ng.maxroll.gg/d4-tools/game/data.enus.json"
+_DATA_PTR_URL = "https://assets-ng.maxroll.gg/d4-tools/game/data.ptr.json"
 _PLANNER_API_URL = "https://planners.maxroll.gg/profiles/d4/{profile_id}"
 
 _HEADERS = {
@@ -94,13 +95,35 @@ def _phrases_from_desc(desc: str, aspect_name: str) -> list[str]:
     return fallback[:3] or [aspect_name]
 
 
+def _clean_d4_desc(text: str, max_len: int = 165) -> str:
+    """Strip Diablo IV color tags, conditional rank blocks, and raw math formulas from descriptions."""
+    if not text:
+        return ""
+    s = re.sub(
+        r"(?:\{if:[^}]*\}.*?\{/if\}\s*)+",
+        lambda m: (re.findall(r"\{if:[^}]*\}(.*?)\{/if\}", m.group(0), flags=re.S)[-1].strip() + " "),
+        text,
+        flags=re.S,
+    )
+    s = re.sub(r"\{/?(?:c(?:_[^}]*)?|u|if:[^}]*|icon:[^}]*)\}", "", s)
+    s = s.replace(r"\[+\]", "+").replace(r"\[x\]", "x")
+    # Clean raw formula tokens like [25*(1+Sorc_Enchantment_Potency)|%|] -> X%
+    s = re.sub(r"\[[^\]]*\|%x?\d*\|\]", "%", s)
+    s = re.sub(r"\[[^\]]*\]", "", s)
+    s = re.sub(r"\{value\d*\}", "", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    if len(s) > max_len:
+        s = s[: max_len - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return s
+
+
 def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) -> dict[str, Any]:
-    """Download & distill Maxroll's public data.min.json + data.enus.json into a compact local cache (v3)."""
+    """Download & distill Maxroll's public data.min.json + data.enus.json (+ data.ptr.json seasonal trees) (v5)."""
     cp = _cache_path()
     if not force_refresh and cp.exists():
         try:
             cached = json.loads(cp.read_text(encoding="utf-8"))
-            if isinstance(cached, dict) and cached.get("version") == 3 and cached.get("nids"):
+            if isinstance(cached, dict) and cached.get("version") == 5 and cached.get("nids"):
                 return cached
         except Exception:
             pass
@@ -112,6 +135,17 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
     with urllib.request.urlopen(req_en, timeout=timeout_s) as r2:
         data_en = json.loads(r2.read().decode("utf-8", errors="replace"))
 
+    # Optional Season/PTR data supplement (adds Season 16 War Plan Tactics + Tyrael's Boons trees)
+    data_ptr: dict[str, Any] = {}
+    try:
+        req_ptr = urllib.request.Request(_DATA_PTR_URL, headers=_HEADERS)
+        with urllib.request.urlopen(req_ptr, timeout=min(timeout_s, 15.0)) as r3:
+            raw_ptr = json.loads(r3.read().decode("utf-8", errors="replace"))
+            if isinstance(raw_ptr, dict):
+                data_ptr = raw_ptr
+    except Exception:
+        data_ptr = {}
+
     classes = {
         str(cid): str(cinfo.get("name", "")).strip()
         for cid, cinfo in (data_min.get("classes") or {}).items()
@@ -122,17 +156,28 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
     attr_descs = data_en.get("attributeDescriptions") or {}
     en_affixes = data_en.get("affixes") or {}
     en_items = data_en.get("items") or {}
-    en_skills = data_en.get("skills") or {}
+    en_skills = dict(data_en.get("skills") or {})
+    ptr_skills = data_ptr.get("skills") or {}
+    # Overlay any seasonal/new skills from data.ptr.json (already carries inline name + desc)
+    for pk, pv in ptr_skills.items():
+        if isinstance(pv, dict) and (pk not in en_skills or not (en_skills[pk] or {}).get("name")):
+            en_skills[pk] = pv
     skill_cats_en = data_en.get("skillCategories") or {}
 
     # Map numeric skill ID -> English skill name AND skill_key -> compact metadata
     skill_id_to_name: dict[int, str] = {}
     skills_lookup: dict[str, dict[str, Any]] = {}
-    for sk_key, sk_obj in (data_min.get("skills") or {}).items():
+    all_min_skills = dict(data_min.get("skills") or {})
+    for pk, pv in ptr_skills.items():
+        if pk not in all_min_skills and isinstance(pv, dict):
+            all_min_skills[pk] = pv
+
+    for sk_key, sk_obj in all_min_skills.items():
         if not isinstance(sk_obj, dict):
             continue
         en_sk = en_skills.get(sk_key) or {}
         sname = str(en_sk.get("name") or "").strip()
+        sdesc = _clean_d4_desc(str(en_sk.get("desc") or ""))
         if "id" in sk_obj and sname:
             skill_id_to_name[int(sk_obj["id"])] = sname
         # Map mod IDs -> English mod names (for Enhanced/Furious/Violent skill upgrades)
@@ -161,18 +206,44 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
             if isinstance(cat_idx, int) and 0 <= cat_idx < len(cat_list)
             else ("Key Passive" if sk_obj.get("type") == 2 else "Passive")
         )
-        if sname:
-            skills_lookup[sk_key] = {
+        is_spec_or_wp = any(
+            tok in sk_key.lower()
+            for tok in (
+                "warplans_",
+                "talent_mechanic",
+                "enchantment",
+                "spiritborn_",
+                "paladin_oath",
+                "warlock_classmechanic",
+                "weaponexpertise",
+                "druid_passive_",
+                "necromancer_skeleton",
+                "necromancer_golem",
+            )
+        )
+        if sname or (is_spec_or_wp and sdesc):
+            entry_sk: dict[str, Any] = {
                 "name": sname,
                 "cluster": cluster_name,
                 "type": sk_obj.get("type", 0),
                 "mods": mod_map,
             }
+            if is_spec_or_wp and sdesc:
+                entry_sk["desc"] = sdesc
+            skills_lookup[sk_key] = entry_sk
 
-    # Distill skill tree node_id -> reward info per tree (class trees + mercenary trees)
-    raw_rewards = data_min.get("skillTreeRewards") or {}
+    # Distill skill tree node_id -> reward info per tree (class trees + mercenary trees + War Plans trees)
+    raw_rewards = dict(data_min.get("skillTreeRewards") or {})
+    for rk, rv in (data_ptr.get("skillTreeRewards") or {}).items():
+        if isinstance(rv, dict) and rk not in raw_rewards:
+            raw_rewards[rk] = rv
+    raw_trees = dict(data_min.get("skillTrees") or {})
+    for tk, tv in (data_ptr.get("skillTrees") or {}).items():
+        if isinstance(tv, dict) and (tk not in raw_trees or tk.startswith("Warplans_")):
+            raw_trees[tk] = tv
+
     skill_trees_lookup: dict[str, dict[str, dict[str, Any]]] = {}
-    for tree_name, tree_obj in (data_min.get("skillTrees") or {}).items():
+    for tree_name, tree_obj in raw_trees.items():
         if not isinstance(tree_obj, dict):
             continue
         node_map: dict[str, dict[str, Any]] = {}
@@ -326,8 +397,23 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
         if isinstance(v, dict)
     }
 
+    war_plans_base: list[dict[str, str]] = []
+    for wm, we in zip(data_min.get("warPlans") or [], data_en.get("warPlans") or []):
+        if isinstance(wm, dict) and wm.get("tree"):
+            wname = str((we or {}).get("name") or wm["tree"]).strip()
+            war_plans_base.append({"tree": str(wm["tree"]), "name": wname})
+
+    war_plans_seasonal: list[dict[str, str]] = []
+    for wp in data_ptr.get("warPlans") or []:
+        if isinstance(wp, dict) and wp.get("tree"):
+            war_plans_seasonal.append(
+                {"tree": str(wp["tree"]), "name": str(wp.get("name") or wp["tree"]).strip()}
+            )
+    if not war_plans_seasonal:
+        war_plans_seasonal = list(war_plans_base)
+
     distilled = {
-        "version": 3,
+        "version": 5,
         "classes": classes,
         "nids": nids,
         "items": items_lookup,
@@ -337,6 +423,8 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
         "paragon_boards": paragon_boards_lookup,
         "paragon_glyphs": paragon_glyphs_lookup,
         "mercenaries": mercenaries_lookup,
+        "war_plans_base": war_plans_base,
+        "war_plans_seasonal": war_plans_seasonal,
     }
     try:
         cp.parent.mkdir(parents=True, exist_ok=True)
@@ -788,6 +876,278 @@ def _extract_maxroll_talisman(
     return out
 
 
+def _split_camel(token: str) -> str:
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", token.replace("_", " ")).strip()
+
+
+_PALADIN_OATH_NAMES = {
+    "paladin_oath_angel": "Disciple",
+    "paladin_oath_zealot": "Zealot",
+    "paladin_oath_juggernaut": "Juggernaut",
+    "paladin_oath_judgement": "Judicator",
+}
+
+_ROGUE_SPEC_NAMES = {
+    "rogue_talent_mechanic_t1_n1": "Inner Sight",
+    "rogue_talent_mechanic_t1_n2": "Preparation",
+    "rogue_talent_mechanic_t1_n3": "Combo Points",
+}
+
+
+def _extract_maxroll_specialization(
+    chosen: dict[str, Any],
+    class_name: str,
+    lu: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Extract Character Specialization / Class Mechanic for ALL 8 Diablo IV classes."""
+    skills_lu = lu.get("skills") or {}
+    cls_low = class_name.strip().lower()
+    choices: list[dict[str, Any]] = []
+    weapon_assignments: dict[str, str] = {}
+    system_name = f"{class_name} Specialization"
+
+    def _meta(key: str) -> tuple[str, str]:
+        m = skills_lu.get(str(key)) or {}
+        return str(m.get("name") or "").strip(), str(m.get("desc") or "").strip()
+
+    # 1. Rogue: Specialization (Combo Points / Inner Sight / Preparation)
+    if chosen.get("specialization"):
+        system_name = "Rogue Specialization"
+        skey = str(chosen["specialization"])
+        nm, desc = _meta(skey)
+        nm = nm or _ROGUE_SPEC_NAMES.get(skey.lower(), _split_camel(skey))
+        choices.append({"slot": "Specialization", "name": nm, "detail": desc})
+
+    # 2. Sorcerer: Enchantments (2 slots)
+    if isinstance(chosen.get("enchants"), list) and any(chosen["enchants"]):
+        system_name = "Sorcerer Enchantments"
+        for idx, ekey in enumerate(chosen["enchants"], start=1):
+            if not ekey:
+                continue
+            ek = str(ekey)
+            nm, desc = _meta(ek)
+            if not nm:
+                cleaned = re.sub(r"^(?:X\d+_)?Sorcerer_(?:Enchantment_)?", "", ek, flags=re.I)
+                cleaned = re.sub(r"_Enchantment$", "", cleaned, flags=re.I)
+                nm = _split_camel(cleaned)
+            else:
+                nm = re.sub(r"\s+Enchantment$", "", nm, flags=re.I).strip() or nm
+            choices.append({"slot": f"Enchantment {idx}", "name": nm, "detail": desc})
+
+    # 3. Druid: Spirit Boons (4 animals + 1 Spirit Bond animal with 2 boons)
+    if isinstance(chosen.get("spiritBoons"), list) and any(chosen["spiritBoons"]):
+        system_name = "Druid Spirit Boons"
+        animal_counts: dict[str, int] = {}
+        parsed_boons: list[tuple[str, str, str]] = []
+        for bkey in chosen["spiritBoons"]:
+            if not bkey:
+                continue
+            bk = str(bkey)
+            m_an = re.search(r"Druid_Passive_(Deer|Eagle|Wolf|Snake)_", bk, re.I)
+            animal = m_an.group(1).title() if m_an else "Spirit"
+            animal_counts[animal] = animal_counts.get(animal, 0) + 1
+            nm, desc = _meta(bk)
+            nm = nm or _split_camel(re.sub(r"^Druid_Passive_", "", bk))
+            parsed_boons.append((animal, nm, desc))
+        for animal, nm, desc in parsed_boons:
+            choices.append(
+                {
+                    "slot": animal,
+                    "name": nm,
+                    "detail": desc,
+                    "is_bonded": animal_counts.get(animal, 0) >= 2,
+                }
+            )
+
+    # 4. Necromancer: Book of the Dead (Skeletal Warriors, Skeletal Mages, Golem)
+    if isinstance(chosen.get("minionUpgrades"), list) and any(chosen["minionUpgrades"]):
+        system_name = "Book of the Dead"
+        slot_labels = {
+            "skeletonwarrior": "Skeletal Warriors",
+            "skeletonmage": "Skeletal Mages",
+            "golem": "Golem",
+        }
+        for ukey in chosen["minionUpgrades"]:
+            if not ukey:
+                continue
+            uk = str(ukey)
+            _nm, desc = _meta(uk)
+            m_u = re.match(
+                r"Necromancer_(SkeletonWarrior|SkeletonMage|Golem)_([A-Za-z]+)_(?:Passive_)?(UpgradeA|UpgradeB|Sacrifice)",
+                uk,
+                re.I,
+            )
+            if m_u:
+                grp_lbl = slot_labels.get(m_u.group(1).lower(), _split_camel(m_u.group(1)))
+                sub_type = _split_camel(m_u.group(2))
+                up_raw = m_u.group(3)
+                up_lbl = (
+                    "Sacrifice"
+                    if up_raw.lower() == "sacrifice"
+                    else f"Upgrade {up_raw[-1].upper()}"
+                )
+                name_str = f"{sub_type} ({up_lbl})"
+            else:
+                grp_lbl = "Minion"
+                name_str = _split_camel(re.sub(r"^Necromancer_", "", uk))
+            choices.append({"slot": grp_lbl, "name": name_str, "detail": desc})
+
+    # 5. Spiritborn: Spirit Hall (Primary + Secondary Spirit)
+    if isinstance(chosen.get("animalSpirits"), list) and any(chosen["animalSpirits"]):
+        system_name = "Spirit Hall"
+        for idx, sp_key in enumerate(chosen["animalSpirits"]):
+            if not sp_key:
+                continue
+            sk = str(sp_key)
+            nm, desc = _meta(sk)
+            m_sp = re.search(r"spiritborn_(jaguar|eagle|gorilla|centipede)_", sk, re.I)
+            animal = m_sp.group(1).title() if m_sp else _split_camel(sk)
+            slot_lbl = "Primary Spirit" if idx == 0 else "Secondary Spirit"
+            choices.append({"slot": slot_lbl, "name": nm or animal, "detail": desc})
+
+    # 6. Paladin: Oath
+    if chosen.get("oath"):
+        system_name = "Paladin Oath"
+        okey = str(chosen["oath"])
+        nm, desc = _meta(okey)
+        nm = nm or _PALADIN_OATH_NAMES.get(okey.lower(), _split_camel(re.sub(r"^Paladin_Oath_", "", okey)))
+        choices.append({"slot": "Oath", "name": nm, "detail": desc})
+
+    # 7. Warlock: Soul Shard + Fragment
+    if chosen.get("warlockShard") or chosen.get("warlockFragment"):
+        system_name = "Warlock Soul Shard"
+        if chosen.get("warlockShard"):
+            wkey = str(chosen["warlockShard"])
+            nm, desc = _meta(wkey)
+            nm = nm or _split_camel(re.sub(r"^Warlock_ClassMechanic_", "", wkey))
+            choices.append({"slot": "Soul Shard", "name": nm, "detail": desc})
+        if chosen.get("warlockFragment"):
+            fkey = str(chosen["warlockFragment"])
+            nm, desc = _meta(fkey)
+            nm = nm or _split_camel(re.sub(r"^Warlock_ClassMechanic_", "", fkey))
+            choices.append({"slot": "Fragment", "name": nm, "detail": desc})
+
+    # 8. Barbarian: Weapon Technique + Arsenal Assignments
+    if chosen.get("technique") or (isinstance(chosen.get("arsenal"), dict) and chosen["arsenal"]):
+        if cls_low == "barbarian" or not choices:
+            system_name = "Barbarian Arsenal & Technique"
+        if chosen.get("technique"):
+            tkey = str(chosen["technique"])
+            nm, desc = _meta(tkey)
+            nm = nm or _clean_technique_label(tkey)
+            choices.append({"slot": "Technique Slot", "name": nm, "detail": desc})
+        if isinstance(chosen.get("arsenal"), dict):
+            for sk_k, wep in chosen["arsenal"].items():
+                sname = (skills_lu.get(str(sk_k)) or {}).get("name") or re.sub(r"^[A-Za-z]+_", "", str(sk_k))
+                weapon_assignments[sname] = str(wep).title()
+
+    if not choices and not weapon_assignments:
+        return None
+    out: dict[str, Any] = {"system_name": system_name, "choices": choices}
+    if weapon_assignments:
+        out["weapon_assignments"] = weapon_assignments
+    return out
+
+
+def _extract_maxroll_activity_trees(
+    chosen: dict[str, Any],
+    lu: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Extract War Plans & Seasonal Activity Tree progression (e.g. Tyrael's Boons, War Plan Tactics, Helltide, Pit)."""
+    raw_wps = chosen.get("warPlans")
+    if not isinstance(raw_wps, list) or not raw_wps:
+        return []
+
+    wp_seasonal = lu.get("war_plans_seasonal") or []
+    wp_base = lu.get("war_plans_base") or []
+    if len(raw_wps) == len(wp_seasonal) and wp_seasonal:
+        wp_defs = wp_seasonal
+    elif len(raw_wps) == len(wp_base) and wp_base:
+        wp_defs = wp_base
+    elif len(raw_wps) > len(wp_base) and wp_seasonal:
+        wp_defs = wp_seasonal
+    else:
+        wp_defs = wp_base or wp_seasonal
+
+    trees_lu = lu.get("skill_trees") or {}
+    skills_lu = lu.get("skills") or {}
+    out: list[dict[str, Any]] = []
+
+    for wp_def, raw_nids in zip(wp_defs, raw_wps):
+        if not isinstance(raw_nids, list) or not raw_nids:
+            continue
+        tname = str(wp_def.get("tree") or "")
+        label = str(wp_def.get("name") or tname).strip()
+        nmap = trees_lu.get(tname) or {}
+        if not nmap:
+            continue
+
+        node_order: list[str] = []
+        node_info: dict[str, dict[str, Any]] = {}
+        steps_seq: list[dict[str, Any]] = []
+
+        for raw_nid in raw_nids:
+            ninfo = nmap.get(str(raw_nid))
+            if not ninfo:
+                continue
+            power = str(ninfo.get("power") or "")
+            rid = str(ninfo.get("reward") or "")
+            sk = skills_lu.get(power) or {}
+            nm = str(sk.get("name") or "").strip() or _split_camel(rid.replace("Warplans_", ""))
+            desc = str(sk.get("desc") or "").strip()
+            max_r = max(1, int(ninfo.get("max_ranks") or 1))
+            key = power or rid or nm
+
+            if key not in node_info:
+                node_order.append(key)
+                node_info[key] = {
+                    "order": len(node_order),
+                    "name": nm,
+                    "points": 1,
+                    "max_points": max_r,
+                    "description": desc,
+                }
+            else:
+                node_info[key]["points"] += 1
+                if node_info[key]["points"] > node_info[key]["max_points"]:
+                    node_info[key]["max_points"] = node_info[key]["points"]
+
+            steps_seq.append(
+                {
+                    "step": len(steps_seq) + 1,
+                    "name": nm,
+                    "rank": node_info[key]["points"],
+                    "max_rank": node_info[key]["max_points"],
+                }
+            )
+
+        if not node_order:
+            continue
+
+        tlow = tname.lower()
+        if "seasonal" in tlow:
+            cat = "seasonal"
+        elif tname == "Warplans_General":
+            cat = "tactics"
+        else:
+            cat = "activity"
+
+        out.append(
+            {
+                "id": tname,
+                "name": label,
+                "category": cat,
+                "total_points": len(steps_seq),
+                "nodes": [node_info[k] for k in node_order],
+                "steps": steps_seq,
+            }
+        )
+
+    cat_prio = {"seasonal": 0, "tactics": 1, "activity": 2}
+    out.sort(key=lambda item: cat_prio.get(item["category"], 9))
+    return out
+
+
 def import_maxroll_url(
     url: str,
     timeout_s: float = 15.0,
@@ -925,6 +1285,8 @@ def import_maxroll_url(
     paragon_dict = _extract_maxroll_paragon(chosen, lu)
     mercenary_dict = _extract_maxroll_mercenary(chosen, lu)
     talisman_dict = _extract_maxroll_talisman(chosen, all_items, lu)
+    specialization_dict = _extract_maxroll_specialization(chosen, class_name, lu)
+    activity_trees_list = _extract_maxroll_activity_trees(chosen, lu)
 
     variant_name = chosen.get("name", "Endgame")
     build_id = slugify_affix(f"{class_name}_{build_name}")[:48]
@@ -969,4 +1331,8 @@ def import_maxroll_url(
         result_dict["mercenary"] = mercenary_dict
     if talisman_dict:
         result_dict["talisman"] = talisman_dict
+    if specialization_dict:
+        result_dict["specialization"] = specialization_dict
+    if activity_trees_list:
+        result_dict["activity_trees"] = activity_trees_list
     return result_dict, warnings, None

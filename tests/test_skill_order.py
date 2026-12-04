@@ -7,15 +7,23 @@ import pytest
 import yaml
 
 from d4companion.builds import (
+    ActivityNodeAlloc,
+    ActivityTreeSpec,
     BuildProfile,
+    ClassSpecializationSpec,
     SkillAllocation,
     SkillBuildSpec,
     SkillPhase,
     SkillStep,
+    SpecializationChoice,
     generate_smart_skill_order,
     load_build_profile,
 )
-from d4companion.builds.maxroll_importer import _extract_maxroll_skills
+from d4companion.builds.maxroll_importer import (
+    _extract_maxroll_activity_trees,
+    _extract_maxroll_skills,
+    _extract_maxroll_specialization,
+)
 from d4companion.data import DlcConfig
 from d4companion.state import ProgressStore
 
@@ -382,3 +390,192 @@ def test_remember_latest_build_and_sync_delete_across_restarts(tmp_path: Path):
     c2._event_timer.stop()
     c2._game_detect_timer.stop()
     c2.tray.hide()
+
+
+def test_extract_all_8_class_specializations_and_activity_trees_roundtrip(tmp_path: Path):
+    lu = {
+        "skills": {
+            "Rogue_Talent_Mechanic_T1_N2": {"name": "Preparation", "desc": "Spend 75 Energy to reduce Ultimate CD."},
+            "Sorcerer_Enchantment_Meteor": {"name": "", "desc": "Lucky Hit drops a Meteor."},
+            "X1_Sorcerer_Familiar_Enchantment": {"name": "Familiar Enchantment", "desc": "Summons a Familiar."},
+            "Druid_Passive_Deer_01": {"name": "Prickleskin", "desc": "Thorns damage."},
+            "Druid_Passive_Deer_02": {"name": "Gift of the Stag", "desc": "+30 Maximum Spirit."},
+            "Druid_Passive_Wolf_02": {"name": "Energize", "desc": "Restore 15 Spirit."},
+            "Necromancer_SkeletonWarrior_Defender_Passive_UpgradeA": {"name": "Upgrade A", "desc": "Defenders gain Thorns."},
+            "Necromancer_Golem_Blood_Passive_Sacrifice": {"name": "Sacrifice", "desc": "Gain +10% Maximum Life."},
+            "spiritborn_eagle_sun_passive_alternate": {"name": "", "desc": "Shoots Storm Feathers."},
+            "spiritborn_jaguar_moon_passive": {"name": "", "desc": "Gain Ferocity."},
+            "Paladin_Oath_Angel": {"name": "", "desc": "Grants Arbiter."},
+            "Warlock_ClassMechanic_Legion": {"name": "Legion Shard", "desc": "Boosts Lesser Demons."},
+            "Warlock_ClassMechanic_Legion_A": {"name": "Spawn Fragment", "desc": "Spawns Vile Child."},
+            "Barbarian_WeaponExpertise_2HPolearm": {"name": "Polearm Expertise", "desc": "+10% Lucky Hit Chance."},
+            "Barbarian_Whirlwind": {"name": "Whirlwind"},
+            "Warplans_General_Jewel": {"name": "Jewelry Rewards", "desc": "Bonus Jewelry caches."},
+            "Warplans_Helltide_1": {"name": "Hellmouth", "desc": "Spawns extra Hellmouth events."},
+            "Warplans_S16_Curious": {"name": "Curious Addition", "desc": "Unlock Tyrael's Boons rewards."},
+            "Warplans_S16_Legendary": {"name": "Legendary Addition", "desc": "Higher Legendary drop chance."},
+        },
+        "war_plans_seasonal": [
+            {"tree": "Warplans_General", "name": "War Plan Tactics"},
+            {"tree": "Warplans_Helltide", "name": "Helltide"},
+            {"tree": "Warplans_Seasonal_General", "name": "Tyrael's Boons"},
+        ],
+        "skill_trees": {
+            "Warplans_General": {"10": {"power": "Warplans_General_Jewel", "max_ranks": 3}},
+            "Warplans_Helltide": {"20": {"power": "Warplans_Helltide_1", "max_ranks": 1}},
+            "Warplans_Seasonal_General": {
+                "30": {"power": "Warplans_S16_Curious", "max_ranks": 1},
+                "31": {"power": "Warplans_S16_Legendary", "max_ranks": 3},
+            },
+        },
+    }
+
+    # Verify all 8 classes' specializations decode cleanly
+    rogue_spec = _extract_maxroll_specialization({"specialization": "Rogue_Talent_Mechanic_T1_N2"}, "Rogue", lu)
+    assert rogue_spec and rogue_spec["choices"][0]["name"] == "Preparation"
+
+    sorc_spec = _extract_maxroll_specialization(
+        {"enchants": ["Sorcerer_Enchantment_Meteor", "X1_Sorcerer_Familiar_Enchantment"]}, "Sorcerer", lu
+    )
+    assert sorc_spec and [c["name"] for c in sorc_spec["choices"]] == ["Meteor", "Familiar"]
+
+    druid_spec = _extract_maxroll_specialization(
+        {"spiritBoons": ["Druid_Passive_Deer_01", "Druid_Passive_Deer_02", "Druid_Passive_Wolf_02"]}, "Druid", lu
+    )
+    assert druid_spec and any(c["slot"] == "Deer" and c["is_bonded"] for c in druid_spec["choices"])
+    assert any(c["slot"] == "Wolf" and not c["is_bonded"] for c in druid_spec["choices"])
+
+    necro_spec = _extract_maxroll_specialization(
+        {"minionUpgrades": ["Necromancer_SkeletonWarrior_Defender_Passive_UpgradeA", "Necromancer_Golem_Blood_Passive_Sacrifice"]},
+        "Necromancer",
+        lu,
+    )
+    assert necro_spec and necro_spec["choices"][0]["name"] == "Defender (Upgrade A)"
+    assert necro_spec["choices"][1]["name"] == "Blood (Sacrifice)"
+
+    sb_spec = _extract_maxroll_specialization(
+        {"animalSpirits": ["spiritborn_eagle_sun_passive_alternate", "spiritborn_jaguar_moon_passive"]}, "Spiritborn", lu
+    )
+    assert sb_spec and [c["name"] for c in sb_spec["choices"]] == ["Eagle", "Jaguar"]
+
+    pal_spec = _extract_maxroll_specialization({"oath": "Paladin_Oath_Angel"}, "Paladin", lu)
+    assert pal_spec and pal_spec["choices"][0]["name"] == "Disciple"
+
+    wl_spec = _extract_maxroll_specialization(
+        {"warlockShard": "Warlock_ClassMechanic_Legion", "warlockFragment": "Warlock_ClassMechanic_Legion_A"},
+        "Warlock",
+        lu,
+    )
+    assert wl_spec and [c["name"] for c in wl_spec["choices"]] == ["Legion Shard", "Spawn Fragment"]
+
+    barb_spec = _extract_maxroll_specialization(
+        {"technique": "Barbarian_WeaponExpertise_2HPolearm", "arsenal": {"Barbarian_Whirlwind": "slash"}},
+        "Barbarian",
+        lu,
+    )
+    assert barb_spec and barb_spec["choices"][0]["name"] == "Polearm Expertise"
+    assert barb_spec["weapon_assignments"]["Whirlwind"] == "Slash"
+
+    # Activity trees sorted: Seasonal FIRST, Tactics SECOND, Activity THIRD
+    act_trees = _extract_maxroll_activity_trees({"warPlans": [[10, 10], [20], [30, 31, 31, 31]]}, lu)
+    assert [t["category"] for t in act_trees] == ["seasonal", "tactics", "activity"]
+    assert act_trees[0]["name"] == "Tyrael's Boons" and act_trees[0]["total_points"] == 4
+    assert [(n["name"], n["points"], n["max_points"]) for n in act_trees[0]["nodes"]] == [
+        ("Curious Addition", 1, 1),
+        ("Legendary Addition", 3, 3),
+    ]
+
+    # YAML round-trip through load_build_profile
+    yml = tmp_path / "rogue_spec_act.yaml"
+    yml.write_text(
+        yaml.safe_dump(
+            {
+                "id": "rogue_spec_act",
+                "name": "Rogue Spec & Activity",
+                "class": "Rogue",
+                "specialization": rogue_spec,
+                "activity_trees": act_trees,
+                "slots": {},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_build_profile(yml)
+    assert loaded.specialization is not None and loaded.specialization.choices[0].name == "Preparation"
+    assert len(loaded.activity_trees) == 3 and loaded.activity_trees[0].name == "Tyrael's Boons"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PySide6 Windows widget test")
+def test_f4_specialization_and_seasonal_activity_tree_ui(tmp_path: Path):
+    from PySide6.QtWidgets import QApplication
+    from d4companion.overlay.skill_tree_helper import SkillTreeHelperWindow
+
+    app = QApplication.instance() or QApplication([])
+    prog = ProgressStore(tmp_path / "prog.json")
+
+    build = BuildProfile(
+        id="rogue_s16_ui",
+        name="Dance of Knives S16",
+        class_name="Rogue",
+        skills=SkillBuildSpec(
+            skill_bar=["Dance of Knives", "Shadow Step"],
+            allocations=[SkillAllocation(name="Dance of Knives", cluster="Combat", points=5, max_points=5)],
+        ),
+        specialization=ClassSpecializationSpec(
+            system_name="Rogue Specialization",
+            choices=[SpecializationChoice(slot="Specialization", name="Preparation", detail="Spend 75 Energy to reduce Ultimate CD.")],
+        ),
+        activity_trees=[
+            ActivityTreeSpec(
+                id="Warplans_Seasonal_General",
+                name="Tyrael's Boons",
+                category="seasonal",
+                total_points=4,
+                nodes=[
+                    ActivityNodeAlloc(order=1, name="Curious Addition", points=1, max_points=1, description="Unlock rewards."),
+                    ActivityNodeAlloc(order=2, name="Legendary Addition", points=3, max_points=3, description="More Legendaries."),
+                ],
+            ),
+            ActivityTreeSpec(
+                id="Warplans_Helltide",
+                name="Helltide",
+                category="activity",
+                total_points=1,
+                nodes=[ActivityNodeAlloc(order=1, name="Hellmouth", points=1, max_points=1, description="Extra Hellmouths.")],
+            ),
+        ],
+    )
+
+    win = SkillTreeHelperWindow(progress=prog, dlc_config=DlcConfig(), lang="tr")
+    win.set_context(build, DlcConfig(), "tr")
+    win.show()
+    app.processEvents()
+
+    # Switch to Tab 2 (Seasonal & Activity)
+    win._tabs.setCurrentIndex(2)
+    app.processEvents()
+    assert win._act_combo.count() == 2
+    assert "Curious Addition" in win._act_hero_title.text()
+
+    # Click Done -> advances to Legendary Addition & persists in ProgressStore
+    win._on_mark_next_activity_done()
+    app.processEvents()
+    assert "Legendary Addition" in win._act_hero_title.text()
+    assert prog.get_activity_nodes_done("rogue_s16_ui", "Warplans_Seasonal_General") == {"Curious Addition"}
+
+    # Undo steps back to Curious Addition
+    win._on_undo_last_activity()
+    app.processEvents()
+    assert "Curious Addition" in win._act_hero_title.text()
+    assert prog.get_activity_nodes_done("rogue_s16_ui", "Warplans_Seasonal_General") == set()
+
+    # Switch activity tree to Helltide
+    win._act_combo.setCurrentIndex(1)
+    app.processEvents()
+    assert "Hellmouth" in win._act_hero_title.text()
+
+    win.hide()
+    win.close()
+    win.deleteLater()
+    app.processEvents()

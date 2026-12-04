@@ -9,6 +9,7 @@ import yaml
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from d4companion.builds import BuildProfile, SkillPhase, SkillStep
+from d4companion.builds import ActivityNodeAlloc, ActivityTreeSpec, BuildProfile, SkillPhase, SkillStep
 from d4companion.data import DlcConfig, lookup_dlc_class, lookup_dlc_skill
 from d4companion.i18n import cluster_label, tr
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
@@ -118,8 +119,13 @@ class SkillTreeHelperWindow(QWidget):
         # Summary tab checkboxes (backwards-compatible attribute)
         self._checkboxes: list[tuple[str, QCheckBox]] = []
 
+        # Seasonal & Activity Trees tab state
+        self._activity_trees: list[ActivityTreeSpec] = []
+        self._active_tree_idx: int = 0
+        self._activity_rows: dict[str, dict[str, Any]] = {}
+
         self.setWindowTitle(tr("skill_helper_title", self.lang))
-        self.resize(476, 760)
+        self.resize(506, 780)
         self.setStyleSheet(DESKTOP_THEME_QSS)
 
         root = QVBoxLayout(self)
@@ -174,8 +180,9 @@ class SkillTreeHelperWindow(QWidget):
         self._empty_card.hide()
         root.addWidget(self._empty_card)
 
-        # Main 2-tab workspace: Step-by-Step Leveling Order (Default) + Total Summary
+        # Main 3-tab workspace: Step-by-Step Leveling Order (Default) + Total Summary + Seasonal & Activity
         self._tabs = QTabWidget()
+        self._tabs.setStyleSheet("QTabBar::tab { padding: 7px 11px; font-size: 11.5px; }")
         self._tabs.currentChanged.connect(lambda _idx: self._update_progress_bar())
 
         # --- Tab 0: Step-by-Step Order ---
@@ -300,8 +307,90 @@ class SkillTreeHelperWindow(QWidget):
         self._summary_scroll.setWidget(QWidget())
         summary_tab_layout.addWidget(self._summary_scroll, 1)
 
+        # --- Tab 2: Seasonal & Activity Trees (War Plans / Tyrael's Boons) ---
+        self._activity_tab = QWidget()
+        act_tab_layout = QVBoxLayout(self._activity_tab)
+        act_tab_layout.setContentsMargins(8, 8, 8, 8)
+        act_tab_layout.setSpacing(7)
+
+        # Tree selector bar
+        act_sel_row = QHBoxLayout()
+        act_sel_row.setSpacing(6)
+        self._act_sel_lbl = QLabel(tr("activity_select_lbl", self.lang))
+        self._act_sel_lbl.setStyleSheet("font-size: 11.5px; color: #cfa254; font-weight: 700;")
+        act_sel_row.addWidget(self._act_sel_lbl)
+        self._act_combo = QComboBox()
+        self._act_combo.currentIndexChanged.connect(self._on_select_activity_tree)
+        act_sel_row.addWidget(self._act_combo, 1)
+        act_tab_layout.addLayout(act_sel_row)
+
+        self._act_empty_card = QFrame()
+        self._act_empty_card.setObjectName("card")
+        ael = QVBoxLayout(self._act_empty_card)
+        self._act_empty_lbl = QLabel(tr("activity_empty_msg", self.lang))
+        self._act_empty_lbl.setWordWrap(True)
+        self._act_empty_lbl.setStyleSheet("color: #c4b9aa; font-size: 11.5px;")
+        ael.addWidget(self._act_empty_lbl)
+        self._act_empty_card.hide()
+        act_tab_layout.addWidget(self._act_empty_card)
+
+        # Hero "NEXT ACTIVITY NODE" card
+        self._act_hero_card = QFrame()
+        self._act_hero_card.setObjectName("accentCard")
+        ahl = QVBoxLayout(self._act_hero_card)
+        ahl.setContentsMargins(11, 9, 11, 9)
+        ahl.setSpacing(6)
+
+        act_meta = QHBoxLayout()
+        act_meta.setSpacing(6)
+        self._act_hero_kicker = QLabel(tr("activity_next_node_hdr", self.lang))
+        self._act_hero_kicker.setStyleSheet(
+            "font-size: 10px; font-weight: 800; color: #cfa254; letter-spacing: 0.6px;"
+        )
+        act_meta.addWidget(self._act_hero_kicker)
+        self._act_hero_pill = QLabel("")
+        self._act_hero_pill.setObjectName("pillGold")
+        act_meta.addWidget(self._act_hero_pill)
+        act_meta.addStretch(1)
+        self._act_hero_cat = QLabel("")
+        self._act_hero_cat.setStyleSheet("font-size: 10.5px; color: #b8ad9f; font-weight: 700;")
+        act_meta.addWidget(self._act_hero_cat)
+        ahl.addLayout(act_meta)
+
+        self._act_hero_title = QLabel("")
+        self._act_hero_title.setWordWrap(True)
+        self._act_hero_title.setStyleSheet("font-size: 15px; font-weight: 700; color: #fff6e5;")
+        ahl.addWidget(self._act_hero_title)
+
+        self._act_hero_desc = QLabel("")
+        self._act_hero_desc.setWordWrap(True)
+        self._act_hero_desc.setStyleSheet("font-size: 11.5px; color: #c7bdb0;")
+        ahl.addWidget(self._act_hero_desc)
+
+        act_btns = QHBoxLayout()
+        act_btns.setSpacing(6)
+        self._btn_act_done = QPushButton(tr("skill_btn_done_next", self.lang))
+        self._btn_act_done.setObjectName("primaryBtn")
+        self._btn_act_done.clicked.connect(self._on_mark_next_activity_done)
+        act_btns.addWidget(self._btn_act_done)
+
+        self._btn_act_undo = QPushButton(tr("skill_btn_undo", self.lang))
+        self._btn_act_undo.clicked.connect(self._on_undo_last_activity)
+        act_btns.addWidget(self._btn_act_undo)
+        act_btns.addStretch(1)
+        ahl.addLayout(act_btns)
+
+        act_tab_layout.addWidget(self._act_hero_card)
+
+        self._act_scroll = QScrollArea()
+        self._act_scroll.setWidgetResizable(True)
+        self._act_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._act_scroll.setWidget(QWidget())
+        act_tab_layout.addWidget(self._act_scroll, 1)
+
         self._tabs.addTab(self._steps_tab, _esc_qt(tr("skill_tab_steps", self.lang)))
         self._tabs.addTab(self._summary_tab, _esc_qt(tr("skill_tab_summary", self.lang)))
+        self._tabs.addTab(self._activity_tab, _esc_qt(tr("skill_tab_activity", self.lang)))
         root.addWidget(self._tabs, 1)
 
         self._footer_lbl = QLabel(tr("skill_footer", self.lang, hotkey="F4"))
@@ -315,6 +404,7 @@ class SkillTreeHelperWindow(QWidget):
         new_id = build.id if build is not None else None
         if new_id != self._last_build_id:
             self._active_phase_idx = 0
+            self._active_tree_idx = 0
             self._last_build_id = new_id
 
         self._build = build
@@ -328,12 +418,24 @@ class SkillTreeHelperWindow(QWidget):
         self._empty_lbl.setText(tr("no_skills_msg", self.lang))
         self._tabs.setTabText(0, _esc_qt(tr("skill_tab_steps", self.lang)))
         self._tabs.setTabText(1, _esc_qt(tr("skill_tab_summary", self.lang)))
+        self._tabs.setTabText(2, _esc_qt(tr("skill_tab_activity", self.lang)))
         self._btn_done_next.setText(tr("skill_btn_done_next", self.lang))
         self._btn_undo.setText(tr("skill_btn_undo", self.lang))
         self._jump_lbl.setText(tr("skill_jump_lvl_lbl", self.lang))
         self._btn_jump.setText(tr("skill_btn_jump", self.lang))
+        self._act_sel_lbl.setText(tr("activity_select_lbl", self.lang))
+        self._act_empty_lbl.setText(tr("activity_empty_msg", self.lang))
+        self._btn_act_done.setText(tr("skill_btn_done_next", self.lang))
+        self._btn_act_undo.setText(tr("skill_btn_undo", self.lang))
         self._footer_lbl.setText(tr("skill_footer", self.lang, hotkey="F4"))
         self._rebuild()
+
+    @property
+    def active_activity_tree(self) -> ActivityTreeSpec | None:
+        if not self._activity_trees:
+            return None
+        idx = max(0, min(self._active_tree_idx, len(self._activity_trees) - 1))
+        return self._activity_trees[idx]
 
     @property
     def active_phase(self) -> SkillPhase | None:
@@ -366,10 +468,13 @@ class SkillTreeHelperWindow(QWidget):
         self._step_rows.clear()
         self._checkboxes.clear()
         self._phases = []
+        self._activity_trees = []
+        self._activity_rows.clear()
         self._has_official_order = False
         if self._steps_scroll is not None:
             self._steps_scroll.setWidget(QWidget())
         self._summary_scroll.setWidget(QWidget())
+        self._act_scroll.setWidget(QWidget())
 
         if self._build is None:
             self._sub_lbl.setText("No build selected." if self.lang == "en" else "Aktif build seçilmedi.")
@@ -443,8 +548,45 @@ class SkillTreeHelperWindow(QWidget):
             bl.addLayout(row)
             self._top_layout.addWidget(bar_card)
 
-        # Compact Class Mechanic strip
-        if skills.class_mechanic:
+        # Compact Character Specialization Card (supports ALL 8 Diablo IV classes!)
+        spec = self._build.specialization
+        if spec is not None and (spec.choices or spec.weapon_assignments):
+            sp_card = QFrame()
+            sp_card.setObjectName("card")
+            spl = QVBoxLayout(sp_card)
+            spl.setContentsMargins(9, 6, 9, 6)
+            spl.setSpacing(3)
+            hdr_line = (
+                f"<b style='color:#cfa254;'>{_esc_html(tr('spec_header', self.lang))}</b>"
+                f" <span style='color:#8f8579; font-size:10.5px;'>• {_esc_html(spec.system_name)}</span>"
+            )
+            spl.addWidget(QLabel(hdr_line))
+
+            lines: list[str] = []
+            bond_lbl = tr("spec_bond_tag", self.lang)
+            for ch in spec.choices:
+                bond_badge = (
+                    f" <span style='color:#ecc77d;'>★ ({_esc_html(bond_lbl)})</span>" if ch.is_bonded else ""
+                )
+                line = f"<span style='color:#a89e92;'>{_esc_html(ch.slot)}:</span> <b style='color:#f5ecde;'>{_esc_html(ch.name)}</b>{bond_badge}"
+                if ch.detail and len(spec.choices) <= 2:
+                    line += f"<br><span style='color:#9c9286; font-size:10.5px;'>{_esc_html(ch.detail)}</span>"
+                lines.append(line)
+            if spec.weapon_assignments:
+                assigns = ", ".join(
+                    f"{_esc_html(str(k))} → {_esc_html(str(v))}"
+                    for k, v in spec.weapon_assignments.items()
+                )
+                lines.append(
+                    f"<span style='color:#a89e92;'>{_esc_html(tr('weapon_assignments', self.lang))}:</span> {assigns}"
+                )
+            sep = "<br>" if len(spec.choices) <= 3 else " &nbsp;•&nbsp; "
+            body_lbl = QLabel(sep.join(lines))
+            body_lbl.setWordWrap(True)
+            body_lbl.setStyleSheet("font-size: 11px; color: #e2d9cb;")
+            spl.addWidget(body_lbl)
+            self._top_layout.addWidget(sp_card)
+        elif skills.class_mechanic:
             cm_card = QFrame()
             cm_card.setObjectName("card")
             cl = QVBoxLayout(cm_card)
@@ -490,9 +632,10 @@ class SkillTreeHelperWindow(QWidget):
         else:
             self._phase_bar.hide()
 
-        # Build Tab 0 (Step-by-Step rows for active phase) & Tab 1 (Total Summary)
+        # Build Tab 0 (Step-by-Step), Tab 1 (Total Summary), and Tab 2 (Seasonal & Activity Trees)
         self._rebuild_active_phase_rows()
         self._rebuild_summary_tab()
+        self._rebuild_activity_tab()
         self._update_progress_bar()
 
     def _style_phase_buttons(self) -> None:
@@ -807,6 +950,249 @@ class SkillTreeHelperWindow(QWidget):
         summary_layout.addStretch(1)
         self._summary_scroll.setWidget(container)
 
+    def _rebuild_activity_tab(self) -> None:
+        self._activity_trees = list(self._build.activity_trees) if self._build is not None else []
+        if self._active_tree_idx >= len(self._activity_trees):
+            self._active_tree_idx = 0
+
+        self._act_combo.blockSignals(True)
+        self._act_combo.clear()
+        pts_word = "puan" if self.lang == "tr" else "pts"
+        for at in self._activity_trees:
+            prefix = "★ " if at.category == "seasonal" else ("◆ " if at.category == "tactics" else "• ")
+            tag = (
+                (" — Sezonluk" if self.lang == "tr" else " — Seasonal")
+                if at.category == "seasonal"
+                else ""
+            )
+            self._act_combo.addItem(f"{prefix}{at.name} ({at.total_points} {pts_word}{tag})")
+        if self._activity_trees:
+            self._act_combo.setCurrentIndex(self._active_tree_idx)
+        self._act_combo.blockSignals(False)
+
+        if not self._activity_trees:
+            self._act_combo.setEnabled(False)
+            self._act_empty_card.show()
+            self._act_hero_card.hide()
+            self._act_scroll.setWidget(QWidget())
+            self._activity_rows.clear()
+            return
+
+        self._act_combo.setEnabled(True)
+        self._act_empty_card.hide()
+        self._rebuild_active_activity_rows()
+
+    def _on_select_activity_tree(self, idx: int) -> None:
+        if 0 <= idx < len(self._activity_trees) and idx != self._active_tree_idx:
+            self._active_tree_idx = idx
+            self._rebuild_active_activity_rows()
+            self._update_progress_bar()
+
+    def _rebuild_active_activity_rows(self) -> None:
+        self._activity_rows.clear()
+        container = QWidget()
+        list_l = QVBoxLayout(container)
+        list_l.setContentsMargins(0, 2, 4, 6)
+        list_l.setSpacing(5)
+
+        tree = self.active_activity_tree
+        if tree is None or self._build is None:
+            self._act_hero_card.hide()
+            self._act_scroll.setWidget(container)
+            return
+
+        self._act_hero_card.show()
+        done_set = self.progress.get_activity_nodes_done(self._build.id, tree.id)
+
+        for nd in tree.nodes:
+            row_frame = QFrame()
+            row_frame.setObjectName("stepRow")
+            outer = QHBoxLayout(row_frame)
+            outer.setContentsMargins(8, 6, 8, 6)
+            outer.setSpacing(7)
+
+            cb = QCheckBox("")
+            cb.setChecked(nd.name in done_set)
+            cb.setFixedWidth(22)
+            cb.toggled.connect(lambda checked, n=nd.name: self._on_toggle_activity_node(n, checked))
+            outer.addWidget(cb, alignment=Qt.AlignmentFlag.AlignTop)
+
+            ord_lbl = QLabel(f"#{nd.order}")
+            ord_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            ord_lbl.setFixedWidth(36)
+            outer.addWidget(ord_lbl, alignment=Qt.AlignmentFlag.AlignTop)
+
+            text_col = QVBoxLayout()
+            text_col.setContentsMargins(0, 0, 0, 0)
+            text_col.setSpacing(2)
+            pts_tag = f"  ({nd.points}/{nd.max_points})" if nd.max_points > 1 else f"  ({nd.points})"
+            title_lbl = QLabel(f"{nd.name}{pts_tag}")
+            title_lbl.setWordWrap(True)
+            text_col.addWidget(title_lbl)
+
+            desc_lbl: QLabel | None = None
+            if nd.description:
+                desc_lbl = QLabel(nd.description)
+                desc_lbl.setWordWrap(True)
+                text_col.addWidget(desc_lbl)
+            outer.addLayout(text_col, 1)
+
+            list_l.addWidget(row_frame)
+            self._activity_rows[nd.name] = {
+                "node": nd,
+                "frame": row_frame,
+                "cb": cb,
+                "ord": ord_lbl,
+                "title": title_lbl,
+                "desc": desc_lbl,
+            }
+
+        list_l.addStretch(1)
+        self._act_scroll.setWidget(container)
+        self._act_scroll.verticalScrollBar().setValue(0)
+        self._refresh_activity_visuals(scroll_to_next=False)
+
+    def _find_next_activity_node(self, tree: ActivityTreeSpec, done_set: set[str]) -> ActivityNodeAlloc | None:
+        for nd in tree.nodes:
+            if nd.name not in done_set:
+                return nd
+        return None
+
+    def _refresh_activity_visuals(self, scroll_to_next: bool = False) -> None:
+        tree = self.active_activity_tree
+        if tree is None or self._build is None:
+            return
+
+        done_set = self.progress.get_activity_nodes_done(self._build.id, tree.id)
+        nxt = self._find_next_activity_node(tree, done_set)
+        nxt_name = nxt.name if nxt is not None else ""
+        cat_lbl = tr(f"activity_cat_{tree.category}", self.lang)
+        pts_word = "Puan" if self.lang == "tr" else "pts"
+
+        if nxt is None:
+            self._act_hero_card.setObjectName("okCard")
+            self._act_hero_kicker.setText(tr("activity_all_done_title", self.lang).upper())
+            self._act_hero_kicker.setStyleSheet(
+                "font-size: 10.5px; font-weight: 800; color: #5fe39d; letter-spacing: 0.6px;"
+            )
+            self._act_hero_pill.setObjectName("pillGreen")
+            self._act_hero_pill.setText(f"{len(tree.nodes)}/{len(tree.nodes)}")
+            self._act_hero_cat.setText(cat_lbl)
+            self._act_hero_title.setText(tr("activity_all_done_title", self.lang))
+            self._act_hero_desc.setText(
+                tr("activity_all_done_body", self.lang, total=len(tree.nodes), pts=tree.total_points, tree=tree.name)
+            )
+            self._act_hero_desc.show()
+            self._btn_act_done.setEnabled(False)
+        else:
+            self._act_hero_card.setObjectName("accentCard")
+            self._act_hero_kicker.setText(tr("activity_next_node_hdr", self.lang))
+            self._act_hero_kicker.setStyleSheet(
+                "font-size: 10px; font-weight: 800; color: #cfa254; letter-spacing: 0.6px;"
+            )
+            self._act_hero_pill.setObjectName("pillGold")
+            step_lbl = tr("skill_step_num", self.lang, n=nxt.order)
+            self._act_hero_pill.setText(f"{step_lbl} • {nxt.points}/{nxt.max_points} {pts_word}")
+            self._act_hero_cat.setText(cat_lbl)
+            pts_tag = f"  ({nxt.points}/{nxt.max_points})" if nxt.max_points > 1 else ""
+            self._act_hero_title.setText(f"{nxt.name}{pts_tag}")
+            if nxt.description:
+                self._act_hero_desc.setText(nxt.description)
+                self._act_hero_desc.show()
+            else:
+                self._act_hero_desc.hide()
+            self._btn_act_done.setEnabled(True)
+
+        for w in (self._act_hero_card, self._act_hero_pill):
+            w.style().unpolish(w)
+            w.style().polish(w)
+
+        self._btn_act_undo.setEnabled(bool(done_set))
+
+        for n_name, row in self._activity_rows.items():
+            frame: QFrame = row["frame"]
+            cb: QCheckBox = row["cb"]
+            ord_lbl: QLabel = row["ord"]
+            title: QLabel = row["title"]
+            desc: QLabel | None = row["desc"]
+
+            is_done = n_name in done_set
+            is_next = n_name == nxt_name
+
+            cb.blockSignals(True)
+            cb.setChecked(is_done)
+            cb.blockSignals(False)
+
+            if is_next:
+                frame.setStyleSheet(
+                    "QFrame#stepRow { background-color: #271f14; border: 1px solid #cfa254; border-radius: 6px; }"
+                )
+                ord_lbl.setStyleSheet(
+                    "background-color: #5c3e14; color: #fff6e5; border: none; border-radius: 4px; "
+                    "padding: 2px 4px; font-size: 10.5px; font-weight: 700;"
+                )
+                title.setStyleSheet("border: none; color: #fff6e5; font-size: 12px; font-weight: 700;")
+                if desc is not None:
+                    desc.setStyleSheet("border: none; color: #d4cabd; font-size: 10.5px;")
+            elif is_done:
+                frame.setStyleSheet(
+                    "QFrame#stepRow { background-color: #131c16; border: 1px solid #1f3d2b; border-radius: 6px; }"
+                )
+                ord_lbl.setStyleSheet(
+                    "background-color: #162b1f; color: #5fe39d; border: none; border-radius: 4px; "
+                    "padding: 2px 4px; font-size: 10px; font-weight: 600;"
+                )
+                title.setStyleSheet(
+                    "border: none; color: #7c8c82; font-size: 11.5px; text-decoration: line-through;"
+                )
+                if desc is not None:
+                    desc.setStyleSheet("border: none; color: #5f6e64; font-size: 10px;")
+            else:
+                frame.setStyleSheet(
+                    "QFrame#stepRow { background-color: #181512; border: 1px solid #28221d; border-radius: 6px; }"
+                )
+                ord_lbl.setStyleSheet(
+                    "background-color: #221d18; color: #c9aa71; border: none; border-radius: 4px; "
+                    "padding: 2px 4px; font-size: 10px; font-weight: 600;"
+                )
+                title.setStyleSheet("border: none; color: #f0eae1; font-size: 11.5px; font-weight: 600;")
+                if desc is not None:
+                    desc.setStyleSheet("border: none; color: #9c9286; font-size: 10.5px;")
+
+        if scroll_to_next and nxt_name in self._activity_rows:
+            self._act_scroll.ensureWidgetVisible(self._activity_rows[nxt_name]["frame"], 0, 70)
+
+        self._update_progress_bar()
+
+    def _on_toggle_activity_node(self, node_name: str, checked: bool) -> None:
+        tree = self.active_activity_tree
+        if self._build is None or tree is None:
+            return
+        self.progress.set_activity_node_done(self._build.id, tree.id, node_name, checked)
+        self._refresh_activity_visuals(scroll_to_next=False)
+
+    def _on_mark_next_activity_done(self) -> None:
+        tree = self.active_activity_tree
+        if self._build is None or tree is None:
+            return
+        done_set = self.progress.get_activity_nodes_done(self._build.id, tree.id)
+        nxt = self._find_next_activity_node(tree, done_set)
+        if nxt is None:
+            return
+        self.progress.set_activity_node_done(self._build.id, tree.id, nxt.name, True)
+        self._refresh_activity_visuals(scroll_to_next=True)
+
+    def _on_undo_last_activity(self) -> None:
+        tree = self.active_activity_tree
+        if self._build is None or tree is None:
+            return
+        done_set = self.progress.get_activity_nodes_done(self._build.id, tree.id)
+        for nd in reversed(tree.nodes):
+            if nd.name in done_set:
+                self.progress.set_activity_node_done(self._build.id, tree.id, nd.name, False)
+                self._refresh_activity_visuals(scroll_to_next=True)
+                return
+
     # ------------------------------------------------------------------
     # Event handlers
     # ------------------------------------------------------------------
@@ -858,9 +1244,13 @@ class SkillTreeHelperWindow(QWidget):
     def _reset_progress(self) -> None:
         if self._build is None:
             return
-        if self._tabs.currentIndex() == 0 and self.active_phase is not None:
+        tab = self._tabs.currentIndex()
+        if tab == 0 and self.active_phase is not None:
             self.progress.reset_skill_steps(self._build.id, phase=self._active_phase_key())
             self._refresh_step_visuals(scroll_to_next=True)
+        elif tab == 2 and self.active_activity_tree is not None:
+            self.progress.reset_activity_tree(self._build.id, tree_id=self.active_activity_tree.id)
+            self._refresh_activity_visuals(scroll_to_next=True)
         else:
             self.progress.reset_skills(self._build.id)
             for _name, cb in self._checkboxes:
@@ -871,13 +1261,25 @@ class SkillTreeHelperWindow(QWidget):
             self._update_progress_bar()
 
     def _update_progress_bar(self) -> None:
-        if self._tabs.currentIndex() == 0 and self.active_phase is not None and self._build is not None:
+        tab = self._tabs.currentIndex()
+        if tab == 0 and self.active_phase is not None and self._build is not None:
             phase = self.active_phase
             total = len(phase.steps)
             done = len(self.progress.get_skill_steps_done(self._build.id, phase=phase.name))
             self._prog.setRange(0, max(1, total))
             self._prog.setValue(min(done, total))
             self._prog.setFormat(tr("skill_steps_progress", self.lang, done=done, total=total))
+        elif tab == 2 and self.active_activity_tree is not None and self._build is not None:
+            tree = self.active_activity_tree
+            done_set = self.progress.get_activity_nodes_done(self._build.id, tree.id)
+            total = len(tree.nodes)
+            done = sum(1 for n in tree.nodes if n.name in done_set)
+            pts_done = sum(n.points for n in tree.nodes if n.name in done_set)
+            self._prog.setRange(0, max(1, total))
+            self._prog.setValue(min(done, total))
+            self._prog.setFormat(
+                tr("activity_progress", self.lang, done=done, total=total, pts_done=pts_done, pts_total=tree.total_points)
+            )
         else:
             total = len(self._checkboxes)
             done = sum(1 for _n, cb in self._checkboxes if cb.isChecked())
