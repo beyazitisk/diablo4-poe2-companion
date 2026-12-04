@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html as _html
 import json
 import re
 import urllib.request
@@ -439,7 +440,10 @@ def is_maxroll_url(url: str) -> bool:
     return "maxroll.gg/d4/" in low or "planners.maxroll.gg/profiles/d4/" in low
 
 
-def _extract_planner_profile_from_url(url: str, timeout_s: float = 15.0) -> tuple[dict[str, Any] | None, str | None]:
+def _fetch_planner_and_html(
+    url: str,
+    timeout_s: float = 15.0,
+) -> tuple[dict[str, Any] | None, str | None, str | None]:
     # Direct planner link: https://maxroll.gg/d4/planner/<id>#...
     m_plan = re.search(r"(?:maxroll\.gg/d4/planner|planners\.maxroll\.gg/profiles/d4)/([A-Za-z0-9_-]+)", url, re.I)
     if m_plan:
@@ -450,7 +454,7 @@ def _extract_planner_profile_from_url(url: str, timeout_s: float = 15.0) -> tupl
             obj = json.loads(resp.read().decode("utf-8", errors="replace"))
         if isinstance(obj.get("data"), str):
             obj["data"] = json.loads(obj["data"])
-        return obj, None
+        return obj, None, None
 
     # Build guide page: https://maxroll.gg/d4/build-guides/...
     req = urllib.request.Request(url, headers=_HEADERS)
@@ -459,7 +463,7 @@ def _extract_planner_profile_from_url(url: str, timeout_s: float = 15.0) -> tupl
 
     m_ctx = re.search(r"window\.__remixContext\s*=\s*(\{.*?\});\s*</script>", html_body, re.S)
     if not m_ctx:
-        return None, "Maxroll page did not contain embedded Remix planner data."
+        return None, html_body, "Maxroll page did not contain embedded Remix planner data."
     ctx = json.loads(m_ctx.group(1))
 
     # Walk loaderData to find any dict containing 'plannerProfile' with 'data.profiles'
@@ -484,8 +488,98 @@ def _extract_planner_profile_from_url(url: str, timeout_s: float = 15.0) -> tupl
 
     pp = _find_pp(ctx)
     if pp is None:
-        return None, "Could not locate embedded D4Planner profile inside Maxroll build guide."
-    return pp, None
+        return None, html_body, "Could not locate embedded D4Planner profile inside Maxroll build guide."
+    return pp, html_body, None
+
+
+def _extract_planner_profile_from_url(url: str, timeout_s: float = 15.0) -> tuple[dict[str, Any] | None, str | None]:
+    pp, _html_body, err = _fetch_planner_and_html(url, timeout_s=timeout_s)
+    return pp, err
+
+
+def _clean_html_sentence(raw: str, max_len: int = 210) -> str:
+    txt = _html.unescape(re.sub(r"<[^>]+>", " ", raw))
+    txt = re.sub(r"\s+", " ", txt).strip()
+    txt = re.sub(r"\s+([.,;:!?])", r"\1", txt)
+    txt = re.sub(r"\(\s+", "(", txt)
+    txt = re.sub(r"\s+\)", ")", txt)
+    txt = txt.replace("\ufffd", "")
+    if len(txt) > max_len:
+        # Prefer cutting on sentence boundary if one exists past half max_len
+        dot = txt.find(". ", max_len // 2, max_len)
+        if dot > 0:
+            txt = txt[: dot + 1]
+        else:
+            txt = txt[: max_len - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return txt
+
+
+def _extract_maxroll_rotation(
+    html_body: str | None,
+    skill_bar: list[str],
+    all_skill_names: set[str],
+) -> list[str]:
+    """Extract clean Gameplay Rotation / Skill Progression combo tips from a Maxroll build guide HTML."""
+    if not html_body:
+        return []
+    clean_html = re.sub(r"<script[^>]*>.*?</script>", "", html_body, flags=re.S | re.I)
+    m_start = re.search(r'<h2[^>]*id="(?:skills|skill-tree-progression)[^"]*"[^>]*>', clean_html, re.I)
+    if not m_start:
+        return []
+    tail = clean_html[m_start.start() :]
+    m_end = re.search(
+        r'<h2[^>]*id="(?:paragon|mercenar|how-to-level|war-plans|loot-filter|faq|summary)[^"]*"[^>]*>',
+        tail[12:],
+        re.I,
+    )
+    sec = tail[: (m_end.start() + 12) if m_end else 22000]
+
+    bar_low = [s.lower() for s in skill_bar if len(s) >= 3]
+    all_low = [s.lower() for s in all_skill_names if len(s) >= 4]
+
+    # 1. Prefer explicit <ul>/<ol> gameplay rotation lists matching the chosen variant's skill bar
+    best_list: list[str] = []
+    best_score = -1
+    for m_lst in re.finditer(r"<(?:ul|ol)[^>]*>(.*?)</(?:ul|ol)>", sec, re.S | re.I):
+        items = [
+            _clean_html_sentence(li)
+            for li in re.findall(r"<li[^>]*>(.*?)</li>", m_lst.group(1), re.S | re.I)
+        ]
+        items = [x for x in items if len(x) >= 18]
+        if not items:
+            continue
+        joined = " ".join(items).lower()
+        bar_hits = sum(1 for sk in bar_low if sk in joined)
+        any_hits = sum(1 for sk in all_low if sk in joined)
+        if bar_hits == 0 and any_hits == 0:
+            continue
+        score = bar_hits * 10 + any_hits * 2 + min(len(items), 6)
+        if score > best_score:
+            best_score = score
+            best_list = items[:5]
+    if best_list:
+        return list(dict.fromkeys(best_list))
+
+    # 2. Fallback for leveling guides: milestone subsections (Getting Started, Mobility, Imbuement, Ultimate, Specialization)
+    skip_titles = {"skill tree progression", "skills", "final journey to level 70", "summary"}
+    tips: list[str] = []
+    for m_sub in re.finditer(
+        r"<h[23][^>]*>(.*?)</h[23]>\s*(?:<div[^>]*>\s*)*<p[^>]*>(.*?)</p>",
+        sec,
+        re.S | re.I,
+    ):
+        ht = _clean_html_sentence(m_sub.group(1), max_len=60)
+        if not ht or ht.lower() in skip_titles:
+            continue
+        pt = _clean_html_sentence(m_sub.group(2), max_len=210)
+        if len(pt) < 25:
+            continue
+        pt_low = pt.lower()
+        if any(sk in pt_low for sk in bar_low) or any(sk in pt_low for sk in all_low):
+            tips.append(pt)
+        if len(tips) >= 4:
+            break
+    return list(dict.fromkeys(tips))
 
 
 def _pick_best_profile(profiles: list[dict[str, Any]], active_idx: Any = None) -> dict[str, Any]:
@@ -1156,7 +1250,7 @@ def import_maxroll_url(
     """Fetch & convert a Maxroll D4 build guide or planner URL into our YAML build dict."""
     warnings: list[str] = []
     try:
-        pp, err = _extract_planner_profile_from_url(url, timeout_s=timeout_s)
+        pp, html_body, err = _fetch_planner_and_html(url, timeout_s=timeout_s)
     except Exception as exc:
         return None, warnings, f"Failed fetching Maxroll URL: {exc}"
     if err or pp is None:
@@ -1282,6 +1376,13 @@ def import_maxroll_url(
         out_slots[slot] = slot_obj
 
     skills_dict = _extract_maxroll_skills(chosen, class_name, lu)
+    if skills_dict and html_body:
+        all_sk_names = set(skills_dict.get("skill_bar") or []) | {
+            str(a.get("name") or "") for a in (skills_dict.get("allocations") or []) if a.get("name")
+        }
+        rot = _extract_maxroll_rotation(html_body, list(skills_dict.get("skill_bar") or []), all_sk_names)
+        if rot:
+            skills_dict["rotation"] = rot
     paragon_dict = _extract_maxroll_paragon(chosen, lu)
     mercenary_dict = _extract_maxroll_mercenary(chosen, lu)
     talisman_dict = _extract_maxroll_talisman(chosen, all_items, lu)

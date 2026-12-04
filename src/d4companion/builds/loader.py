@@ -214,6 +214,7 @@ def _parse_skills(raw: Any) -> SkillBuildSpec | None:
         leveling_order=leveling_order,
         phases=phases,
         class_mechanic=class_mech,
+        rotation=_str_list(raw.get("rotation")),
         notes=str(raw["notes"]).strip() if raw.get("notes") else None,
     )
 

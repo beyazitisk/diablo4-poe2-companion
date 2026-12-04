@@ -51,15 +51,18 @@ from d4companion.builds import (
     export_filter_checklist,
     import_build,
     load_build_profile,
+    recommend_skill_combo,
 )
 from d4companion.builds.cap_checker import RESIST_ELEMENTS
 from d4companion.data import (
     DlcConfig,
     adapt_drop_source_for_dlc,
     analyze_build_dlc_gaps,
+    get_season_blessings_profiles,
     get_system_dlc_guides,
     lookup_aspect_source,
     lookup_unique_source,
+    resolve_blessing_profile_for_build,
     resolve_socket_recommendations,
 )
 from d4companion.data.beginner_guides import BOSS_LADDER, GLOSSARY_ENTRIES, SETUP_CHECKLIST
@@ -203,6 +206,48 @@ def _render_build_preview(
             f"<ul style='margin:4px 0 0 16px; padding:0;'>{''.join(spec_rows)}</ul></div>"
         )
 
+    # Best Skill Combo & Combat Rotation card in Build Preview
+    combo_rec = recommend_skill_combo(profile, lang=lang)
+    if combo_rec is not None and combo_rec.combo_steps:
+        chain_html = " <span style='color:#cfa254; font-weight:800;'>➜</span> ".join(
+            (
+                (f"<span style='color:#cfa254;'>[{esc(st.keybind)}]</span> " if st.keybind else "")
+                + f"<b style='color:#fff6e5;'>{esc(st.skill)}</b>"
+                + (f" <span style='color:#7bdcb5;'>({esc(st.tag)})</span>" if st.tag else "")
+            )
+            for st in combo_rec.combo_steps
+        )
+        c_lines = [f"<div style='margin-top:4px;'>{chain_html}</div>"]
+        if combo_rec.synergy_tip:
+            c_lines.append(
+                f"<div style='color:#c7d9ce; margin-top:3px;'>{esc(combo_rec.synergy_tip)}</div>"
+            )
+        extra_bits: list[str] = []
+        if combo_rec.boss_burst:
+            bs = ", ".join(
+                f"[{esc(s.keybind)}] {esc(s.skill)}" if s.keybind else esc(s.skill)
+                for s in combo_rec.boss_burst
+            )
+            extra_bits.append(f"<b style='color:#ecc77d;'>{esc(tr('combo_boss_lbl', lang))}</b> {bs}")
+        if combo_rec.reactive_skills:
+            rs = ", ".join(
+                f"[{esc(s.keybind)}] {esc(s.skill)}" if s.keybind else esc(s.skill)
+                for s in combo_rec.reactive_skills
+            )
+            extra_bits.append(f"<b style='color:#8ec5e8;'>{esc(tr('combo_reactive_lbl', lang))}</b> {rs}")
+        if extra_bits:
+            c_lines.append(
+                f"<div style='color:#9db2a5; font-size:10.5px; margin-top:3px;'>{' &nbsp;&bull;&nbsp; '.join(extra_bits)}</div>"
+            )
+        if combo_rec.guide_tips:
+            g_lis = "".join(f"<li>{esc(gt)}</li>" for gt in combo_rec.guide_tips[:3])
+            c_lines.append(f"<ul style='margin:4px 0 0 16px; color:#b8c7be; font-size:10.5px;'>{g_lis}</ul>")
+        parts.append(
+            f"<div style='background:#131c18; border:1px solid #2b5944; padding:8px 10px; margin-bottom:8px; font-size:11.5px;'>"
+            f"<b style='color:#5fe39d;'>{esc(tr('combo_preview_hdr', lang))}</b>"
+            f"{''.join(c_lines)}</div>"
+        )
+
     # Seasonal & Activity Trees summary card in Build Preview
     if profile.activity_trees:
         act_hdr = (
@@ -229,6 +274,20 @@ def _render_build_preview(
             f"<div style='background:#171412; border:1px solid #383029; padding:8px 10px; margin-bottom:8px; font-size:11px;'>"
             f"<b style='color:#5fe39d;'>{esc(act_hdr)}</b>"
             f"<table width='100%' cellspacing='0' cellpadding='0' style='margin-top:4px;'>{''.join(act_rows)}</table></div>"
+        )
+
+    # Season Blessings Priority (Smoldering Ashes) matched to Leveling vs Endgame build
+    bl_prof = resolve_blessing_profile_for_build(profile, lang=lang)
+    if bl_prof.entries:
+        bl_seq = " <span style='color:#cfa254; font-weight:700;'>➜</span> ".join(
+            f"<b style='color:#f5ecde;'>#{e.order} {esc(e.name)}</b> <span style='color:#9e9488;'>({e.max_ranks}/{e.max_ranks})</span>"
+            for e in bl_prof.entries
+        )
+        parts.append(
+            f"<div style='background:#1d1712; border:1px solid #594127; padding:8px 10px; margin-bottom:8px; font-size:11px;'>"
+            f"<b style='color:#ecc77d;'>✦ {esc(tr('blessings_preview_hdr', lang))} — {esc(bl_prof.label)}</b>"
+            f"<div style='margin-top:4px; color:#dfd6c8;'>{bl_seq}</div>"
+            f"<div style='margin-top:3px; color:#9e9488; font-size:10.5px;'>{esc(bl_prof.respec_tip)}</div></div>"
         )
 
     th_slot = "Slot"
@@ -1725,7 +1784,49 @@ class ControlCenterDialog(QDialog):
         bl.addStretch(1)
         tabs.addTab(_scroll_page(b_in), tr("tab_bosses", self.lang).replace("&", "&&"))
 
-        # Sub-tab 3: Glossary
+        # Sub-tab 3: Season Blessings (Smoldering Ashes Priority)
+        sb_in = QWidget()
+        sbl = QVBoxLayout(sb_in)
+        sbl.setContentsMargins(14, 14, 14, 14)
+        sbl.setSpacing(10)
+        sb_profiles = get_season_blessings_profiles(self.lang)
+        tip_card = QFrame()
+        tip_card.setObjectName("accentCard")
+        tcl = QVBoxLayout(tip_card)
+        tcl.setContentsMargins(14, 10, 14, 10)
+        tip_hdr = QLabel(
+            f"<b style='color:#ecc77d;'>✦ {html.escape(sb_profiles['endgame'].season_name)} — "
+            f"{html.escape(tr('blessings_preview_hdr', self.lang))}</b><br>"
+            f"<span style='color:#e2d9cb; font-size:11.5px;'>{html.escape(sb_profiles['endgame'].respec_tip)}</span>"
+        )
+        tip_hdr.setWordWrap(True)
+        tcl.addWidget(tip_hdr)
+        sbl.addWidget(tip_card)
+
+        ashes_u = tr("blessings_ashes_unit", self.lang)
+        for mode_key in ("leveling", "endgame"):
+            prof_b = sb_profiles[mode_key]
+            m_hdr = QLabel(f"{prof_b.label} ({prof_b.total_ashes} {ashes_u})")
+            m_hdr.setObjectName("sectionTitle")
+            sbl.addWidget(m_hdr)
+            for ent in prof_b.entries:
+                bc = QFrame()
+                bc.setObjectName("card")
+                bcl = QVBoxLayout(bc)
+                bcl.setContentsMargins(12, 8, 12, 8)
+                blbl = QLabel(
+                    f"<b style='color:#ecc77d;'>#{ent.order} {html.escape(ent.name)}</b> "
+                    f"<span style='color:#8af0b8; font-size:11px;'>({ent.max_ranks}/{ent.max_ranks} {html.escape(ashes_u)})</span><br>"
+                    f"<span style='color:#efe8de; font-size:11.5px;'>{html.escape(ent.effect)}</span><br>"
+                    f"<span style='color:#a89e92; font-size:11px;'>{html.escape(ent.reason)}</span>"
+                )
+                blbl.setWordWrap(True)
+                bcl.addWidget(blbl)
+                sbl.addWidget(bc)
+        sbl.addStretch(1)
+        tabs.addTab(_scroll_page(sb_in), tr("tab_blessings", self.lang).replace("&", "&&"))
+
+        # Sub-tab 4: Glossary
         g_in = QWidget()
         gl = QVBoxLayout(g_in)
         gl.setContentsMargins(14, 14, 14, 14)

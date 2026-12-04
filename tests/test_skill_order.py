@@ -552,10 +552,10 @@ def test_f4_specialization_and_seasonal_activity_tree_ui(tmp_path: Path):
     win.show()
     app.processEvents()
 
-    # Switch to Tab 2 (Seasonal & Activity)
+    # Switch to Tab 2 (Seasonal & Activity) -> Tyrael's Boons + 2 Season Blessing modes + Helltide = 4
     win._tabs.setCurrentIndex(2)
     app.processEvents()
-    assert win._act_combo.count() == 2
+    assert win._act_combo.count() == 4
     assert "Curious Addition" in win._act_hero_title.text()
 
     # Click Done -> advances to Legendary Addition & persists in ProgressStore
@@ -570,12 +570,313 @@ def test_f4_specialization_and_seasonal_activity_tree_ui(tmp_path: Path):
     assert "Curious Addition" in win._act_hero_title.text()
     assert prog.get_activity_nodes_done("rogue_s16_ui", "Warplans_Seasonal_General") == set()
 
-    # Switch activity tree to Helltide
+    # Index 1 is Season Blessings (Smoldering Ashes priority) -> Urn of Tyrael's Blessing is #1
     win._act_combo.setCurrentIndex(1)
     app.processEvents()
+    assert "Urn of Tyrael" in win._act_hero_title.text()
+    assert win._act_tip_lbl.isVisible()
+
+    # Switch activity tree to Helltide (index 3)
+    win._act_combo.setCurrentIndex(3)
+    app.processEvents()
     assert "Hellmouth" in win._act_hero_title.text()
+    assert not win._act_tip_lbl.isVisible()
 
     win.hide()
     win.close()
     win.deleteLater()
     app.processEvents()
+
+
+def test_dynamic_skill_combo_progression_and_rotation_extraction(tmp_path: Path):
+    from d4companion.builds import (
+        ClassSpecializationSpec,
+        SpecializationChoice,
+        recommend_skill_combo,
+    )
+    from d4companion.builds.maxroll_importer import _extract_maxroll_rotation
+
+    # 1. Rotation extraction from Endgame <ul> HTML selects variant matching skill_bar
+    endgame_html = """
+    <h2 id="skills-header">Skills</h2>
+    <ul>
+      <li>Always spin with Whirlwind and cast Call of the Ancients on elites.</li>
+      <li>Use Lunging Strike when Fury is low.</li>
+    </ul>
+    <ul>
+      <li>Always spin with Whirlwind and cast Wrath of the Berserker on cooldown.</li>
+      <li>Maintain Rallying Cry and War Cry buffs and pop Iron Skin for Barrier.</li>
+    </ul>
+    <h2 id="paragon-header">Paragon</h2>
+    """
+    rot_end = _extract_maxroll_rotation(
+        endgame_html,
+        skill_bar=["Iron Skin", "Whirlwind", "Rallying Cry", "Challenging Shout", "War Cry", "Wrath of the Berserker"],
+        all_skill_names={"Whirlwind", "Wrath of the Berserker", "Rallying Cry", "War Cry", "Iron Skin", "Lunging Strike"},
+    )
+    assert len(rot_end) == 2
+    assert any("Wrath of the Berserker" in r for r in rot_end)
+
+    # 2. Rotation extraction from Leveling milestone HTML
+    lvl_html = """
+    <h2 id="skill-tree-progression-header">Skill Tree Progression</h2>
+    <p>Follow the progression below.</p>
+    <h3>Poison Imbuement</h3>
+    <p>Poison Imbuement adds huge damage and Star Shards spreads it with Dance of Knives.</p>
+    <h2 id="mercenaries-header">Mercenaries</h2>
+    """
+    rot_lvl = _extract_maxroll_rotation(
+        lvl_html,
+        skill_bar=["Shadow Step", "Dash", "Shadow Clone", "Dance of Knives", "Dark Shroud", "Poison Imbuement"],
+        all_skill_names={"Blade Shift", "Dance of Knives", "Poison Imbuement"},
+    )
+    assert len(rot_lvl) == 1
+    assert "Poison Imbuement" in rot_lvl[0]
+
+    # 3. Progressive Rogue combo (Lv 2 -> Lv 5 -> Lv 16 with Combo Points & Star Shards -> Full Bar)
+    rogue = BuildProfile(
+        id="rogue_combo_test",
+        name="Dance of Knives Rogue",
+        class_name="Rogue",
+        specialization=ClassSpecializationSpec(
+            system_name="Rogue Specialization",
+            choices=[SpecializationChoice(slot="Specialization", name="Combo Points")],
+        ),
+        skills=SkillBuildSpec(
+            skill_bar=["Shadow Step", "Dash", "Shadow Clone", "Dance of Knives", "Dark Shroud", "Poison Imbuement"],
+            allocations=[
+                SkillAllocation(name="Blade Shift", cluster="Basic", points=1, kind="active"),
+                SkillAllocation(name="Dance of Knives", cluster="Agility", points=5, kind="active"),
+                SkillAllocation(name="Dash", cluster="Agility", points=1, kind="active"),
+                SkillAllocation(name="Shadow Step", cluster="Agility", points=1, kind="active"),
+                SkillAllocation(name="Dark Shroud", cluster="Subterfuge", points=1, kind="active"),
+                SkillAllocation(name="Poison Imbuement", cluster="Imbuement", points=1, kind="active"),
+                SkillAllocation(name="Shadow Clone", cluster="Ultimate", points=1, kind="active"),
+            ],
+            rotation=rot_lvl,
+        ),
+    )
+
+    # Lv 2: only Blade Shift unlocked
+    c_lv2 = recommend_skill_combo(
+        rogue,
+        unlocked_skills={"Blade Shift"},
+        next_unlock_hint=("Dance of Knives", "Lv 3"),
+        current_level=2,
+        lang="en",
+    )
+    assert c_lv2 is not None and c_lv2.is_partial
+    assert [s.skill for s in c_lv2.combo_steps] == ["Blade Shift"]
+    assert "Dance of Knives" in c_lv2.next_unlock_text
+
+    # Lv 5 (before Lv 15 Combo Points): Blade Shift -> Dance of Knives (Resource tag, not x3 Combo)
+    c_lv5 = recommend_skill_combo(
+        rogue,
+        unlocked_skills={"Blade Shift", "Dance of Knives"},
+        next_unlock_hint=("Poison Imbuement", "Lv 13"),
+        current_level=5,
+        lang="en",
+    )
+    assert c_lv5 is not None and c_lv5.is_partial
+    assert [s.skill for s in c_lv5.combo_steps] == ["Blade Shift", "Dance of Knives"]
+    assert c_lv5.combo_steps[0].tag == "Resource"
+
+    # Lv 16 (Combo Points unlocked + Dark Shroud + Poison Imbuement + Star Shards):
+    # Must order Dark Shroud -> Blade Shift (x3 Combo) -> Poison Imbuement -> Dance of Knives!
+    c_lv16 = recommend_skill_combo(
+        rogue,
+        unlocked_skills={"Blade Shift", "Dance of Knives", "Dark Shroud", "Poison Imbuement", "Dash"},
+        unlocked_upgrades={"Dance of Knives": {"Star Shards"}},
+        current_level=16,
+        lang="en",
+    )
+    assert c_lv16 is not None and c_lv16.is_partial
+    assert [s.skill for s in c_lv16.combo_steps] == [
+        "Dark Shroud",
+        "Blade Shift",
+        "Poison Imbuement",
+        "Dance of Knives",
+    ]
+    assert "Combo" in c_lv16.combo_steps[1].tag
+    assert "Star Shards" in c_lv16.synergy_tip
+    assert [s.skill for s in c_lv16.reactive_skills] == ["Dash"]
+
+    # 4. Multi-class sanity: Sorcerer Hydra + Necromancer Minions
+    sorc = BuildProfile(
+        id="sorc_combo",
+        name="Hydra Sorc",
+        class_name="Sorcerer",
+        skills=SkillBuildSpec(skill_bar=["Hydra", "Meteor", "Teleport", "Ice Armor", "Inferno"]),
+    )
+    cs = recommend_skill_combo(sorc, lang="en")
+    assert cs is not None and [s.skill for s in cs.combo_steps] == ["Ice Armor", "Hydra", "Meteor"]
+    assert [s.skill for s in cs.boss_burst] == ["Inferno"]
+    assert [s.skill for s in cs.reactive_skills] == ["Teleport"]
+
+    necro = BuildProfile(
+        id="necro_combo",
+        name="Minion Necro",
+        class_name="Necromancer",
+        skills=SkillBuildSpec(skill_bar=["Sever", "Iron Maiden", "Corpse Tendrils", "Army of the Dead", "Golem", "Blood Mist"]),
+    )
+    cn = recommend_skill_combo(necro, lang="en")
+    assert cn is not None
+    cn_names = [s.skill for s in cn.combo_steps]
+    assert cn_names.index("Corpse Tendrils") < cn_names.index("Sever")
+    assert [s.skill for s in cn.boss_burst] == ["Army of the Dead"]
+    assert [s.skill for s in cn.reactive_skills] == ["Blood Mist"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PySide6 Windows widget test")
+def test_f4_live_combo_updates_with_current_skills_ui(tmp_path: Path):
+    from PySide6.QtWidgets import QApplication
+
+    from d4companion.builds import ClassSpecializationSpec, SpecializationChoice
+    from d4companion.data import DlcConfig
+    from d4companion.overlay.control_center import _render_build_preview
+    from d4companion.overlay.skill_tree_helper import SkillTreeHelperWindow
+    from d4companion.state import ProgressStore
+
+    app = QApplication.instance() or QApplication([])
+    prog = ProgressStore(tmp_path / "prog_combo_ui.json")
+
+    build = BuildProfile(
+        id="rogue_combo_ui",
+        name="Dance of Knives Rogue",
+        class_name="Rogue",
+        specialization=ClassSpecializationSpec(
+            system_name="Rogue Specialization",
+            choices=[SpecializationChoice(slot="Specialization", name="Combo Points")],
+        ),
+        skills=SkillBuildSpec(
+            skill_bar=["Shadow Step", "Dash", "Shadow Clone", "Dance of Knives", "Dark Shroud", "Poison Imbuement"],
+            allocations=[
+                SkillAllocation(name="Blade Shift", cluster="Basic", points=1, kind="active"),
+                SkillAllocation(name="Dance of Knives", cluster="Agility", points=5, kind="active"),
+                SkillAllocation(name="Dash", cluster="Agility", points=1, kind="active"),
+                SkillAllocation(name="Dark Shroud", cluster="Subterfuge", points=1, kind="active"),
+                SkillAllocation(name="Poison Imbuement", cluster="Imbuement", points=1, kind="active"),
+                SkillAllocation(name="Shadow Clone", cluster="Ultimate", points=1, kind="active"),
+            ],
+            phases=[
+                SkillPhase(
+                    name="Leveling 1-30",
+                    steps=[
+                        SkillStep(step=1, skill="Blade Shift", cluster="Basic", action="active", rank=1, max_rank=1),
+                        SkillStep(step=2, skill="Dance of Knives", cluster="Agility", action="active", rank=1, max_rank=5),
+                        SkillStep(step=3, skill="Dash", cluster="Agility", action="active", rank=1, max_rank=1),
+                        SkillStep(step=4, skill="Dark Shroud", cluster="Subterfuge", action="active", rank=1, max_rank=1),
+                        SkillStep(step=5, skill="Poison Imbuement", cluster="Imbuement", action="active", rank=1, max_rank=1),
+                        SkillStep(
+                            step=6,
+                            skill="Dance of Knives",
+                            cluster="Agility",
+                            action="upgrade",
+                            upgrade_name="Star Shards",
+                        ),
+                        SkillStep(step=7, skill="Shadow Clone", cluster="Ultimate", action="active", rank=1, max_rank=1),
+                    ],
+                )
+            ],
+            rotation=[
+                "Poison Imbuement adds huge damage and Star Shards spreads it with Dance of Knives."
+            ],
+        ),
+    )
+
+    win = SkillTreeHelperWindow(progress=prog, dlc_config=DlcConfig(), lang="en")
+    win.set_context(build, DlcConfig(), "en")
+    win.show()
+    app.processEvents()
+
+    # Initially 0 steps checked -> Full Bar combo visible
+    assert win._combo_card.isVisible()
+    assert win._last_combo is not None and not win._last_combo.is_partial
+    assert "Dark Shroud" in win._combo_chain_lbl.text()
+    assert not win._btn_combo_mode.isVisible()
+
+    # Check step 1 (Blade Shift) + step 2 (Dance of Knives) -> Combo updates LIVE to ONLY unlocked skills!
+    win._on_mark_next_done()
+    win._on_mark_next_done()
+    app.processEvents()
+    assert win._last_combo is not None and win._last_combo.is_partial
+    assert [s.skill for s in win._last_combo.combo_steps] == ["Blade Shift", "Dance of Knives"]
+    assert "Dark Shroud" not in win._combo_chain_lbl.text()
+    assert "Dash" in win._combo_meta_lbl.text()
+    assert win._btn_combo_mode.isVisible()
+
+    # Toggle to Full Combo and back to Current Only
+    win._on_toggle_combo_mode()
+    app.processEvents()
+    assert win._last_combo is not None and not win._last_combo.is_partial
+    assert "Poison Imbuement" in win._combo_chain_lbl.text()
+    win._on_toggle_combo_mode()
+    app.processEvents()
+    assert win._last_combo is not None and win._last_combo.is_partial
+
+    # Advance through step 6 (Dark Shroud + Poison Imbuement + Star Shards unlocked)
+    for _ in range(4):
+        win._on_mark_next_done()
+    app.processEvents()
+    assert win._last_combo is not None
+    assert [s.skill for s in win._last_combo.combo_steps] == [
+        "Dark Shroud",
+        "Blade Shift",
+        "Poison Imbuement",
+        "Dance of Knives",
+    ]
+    assert "Star Shards" in win._combo_tip_lbl.text()
+
+    # Verify Control Center build preview renders both Combo AND Season Blessings priority cleanly in EN and TR
+    prev_en = _render_build_preview(build, "en", dlc_config=DlcConfig())
+    prev_tr = _render_build_preview(build, "tr", dlc_config=DlcConfig())
+    assert "Best Skill Combo" in prev_en and "Poison Imbuement" in prev_en
+    assert "En İyi Yetenek Kombosu" in prev_tr and "Dance of Knives" in prev_tr
+    assert "Urn of Tyrael" in prev_en and "Season Blessings" in prev_en
+    assert "Sezon Lütufları" in prev_tr and "Urn of Masterworking" in prev_tr
+
+    win.hide()
+    win.close()
+    win.deleteLater()
+    app.processEvents()
+
+
+def test_season_blessings_priorities_leveling_vs_endgame():
+    from d4companion.data import build_season_blessing_trees, resolve_blessing_profile_for_build
+
+    lvl_build = BuildProfile(
+        id="rogue_lvl",
+        name="Dance of Knives Leveling Rogue",
+        class_name="Rogue",
+        description="Imported from Maxroll (Leveling 1 - 70 variant)",
+    )
+    end_build = BuildProfile(
+        id="barb_end",
+        name="Whirlwind Barbarian Endgame",
+        class_name="Barbarian",
+        description="Imported from Maxroll (Endgame variant)",
+    )
+
+    p_lvl = resolve_blessing_profile_for_build(lvl_build, lang="en")
+    p_end = resolve_blessing_profile_for_build(end_build, lang="en")
+    assert p_lvl.mode == "leveling" and p_lvl.total_ashes == 20
+    assert [e.name for e in p_lvl.entries] == [
+        "Urn of Tyrael's Blessing",
+        "Urn of Reclamation",
+        "Urn of Ancestral Whispers",
+        "Urn of Masterworking",
+        "Urn of Glyphs",
+    ]
+    assert p_end.mode == "endgame" and p_end.total_ashes == 20
+    assert [e.name for e in p_end.entries] == [
+        "Urn of Tyrael's Blessing",
+        "Urn of Masterworking",
+        "Urn of Glyphs",
+        "Urn of Ancestral Whispers",
+        "Urn of Reclamation",
+    ]
+
+    trees_lvl = build_season_blessing_trees(lvl_build, lang="tr")
+    assert len(trees_lvl) == 2
+    assert trees_lvl[0].id == "Season16_Blessings_Leveling" and trees_lvl[0].category == "blessings"
+    assert trees_lvl[1].id == "Season16_Blessings_Endgame"

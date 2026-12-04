@@ -23,8 +23,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from d4companion.builds import ActivityNodeAlloc, ActivityTreeSpec, BuildProfile, SkillPhase, SkillStep
-from d4companion.data import DlcConfig, lookup_dlc_class, lookup_dlc_skill
+from d4companion.builds import (
+    ActivityNodeAlloc,
+    ActivityTreeSpec,
+    BuildProfile,
+    SkillComboRecommendation,
+    SkillPhase,
+    SkillStep,
+    recommend_skill_combo,
+)
+from d4companion.data import (
+    DlcConfig,
+    build_season_blessing_trees,
+    get_season_blessings_profiles,
+    lookup_dlc_class,
+    lookup_dlc_skill,
+)
 from d4companion.i18n import cluster_label, tr
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.state import ProgressStore
@@ -124,8 +138,13 @@ class SkillTreeHelperWindow(QWidget):
         self._active_tree_idx: int = 0
         self._activity_rows: dict[str, dict[str, Any]] = {}
 
+        # Live Best Combo state + Action Bar slot tracking
+        self._combo_show_full: bool = False
+        self._last_combo: SkillComboRecommendation | None = None
+        self._bar_slot_widgets: list[tuple[str, QLabel]] = []
+
         self.setWindowTitle(tr("skill_helper_title", self.lang))
-        self.resize(506, 780)
+        self.resize(524, 860)
         self.setStyleSheet(DESKTOP_THEME_QSS)
 
         root = QVBoxLayout(self)
@@ -283,6 +302,61 @@ class SkillTreeHelperWindow(QWidget):
 
         steps_tab_layout.addWidget(self._hero_card)
 
+        # Live "BEST COMBO WITH CURRENT SKILLS" Card
+        self._combo_card = QFrame()
+        self._combo_card.setObjectName("comboCard")
+        self._combo_card.setStyleSheet(
+            "QFrame#comboCard { background-color: #131c18; border: 1px solid #2b5944; border-radius: 7px; }"
+        )
+        cbl = QVBoxLayout(self._combo_card)
+        cbl.setContentsMargins(10, 7, 10, 7)
+        cbl.setSpacing(4)
+
+        combo_hdr_row = QHBoxLayout()
+        combo_hdr_row.setSpacing(6)
+        self._combo_kicker = QLabel(tr("combo_hdr_current", self.lang))
+        self._combo_kicker.setStyleSheet(
+            "font-size: 10px; font-weight: 800; color: #5fe39d; letter-spacing: 0.5px; border: none;"
+        )
+        combo_hdr_row.addWidget(self._combo_kicker)
+
+        self._combo_pill = QLabel("")
+        self._combo_pill.setStyleSheet(
+            "background-color: #1b3629; color: #8af0b8; border: 1px solid #2f694e; "
+            "border-radius: 4px; padding: 1px 6px; font-size: 9.5px; font-weight: 700;"
+        )
+        combo_hdr_row.addWidget(self._combo_pill)
+        combo_hdr_row.addStretch(1)
+
+        self._btn_combo_mode = QPushButton(tr("combo_btn_show_full", self.lang))
+        self._btn_combo_mode.setStyleSheet(
+            "background-color: #192620; color: #b8e8cf; border: 1px solid #2d5944; "
+            "border-radius: 4px; padding: 2px 7px; font-size: 10px; font-weight: 600;"
+        )
+        self._btn_combo_mode.clicked.connect(self._on_toggle_combo_mode)
+        self._btn_combo_mode.hide()
+        combo_hdr_row.addWidget(self._btn_combo_mode)
+        cbl.addLayout(combo_hdr_row)
+
+        self._combo_chain_lbl = QLabel("")
+        self._combo_chain_lbl.setWordWrap(True)
+        self._combo_chain_lbl.setStyleSheet("font-size: 11.5px; color: #f5ecde; border: none;")
+        cbl.addWidget(self._combo_chain_lbl)
+
+        self._combo_tip_lbl = QLabel("")
+        self._combo_tip_lbl.setWordWrap(True)
+        self._combo_tip_lbl.setStyleSheet("font-size: 10.5px; color: #bfd6c9; border: none;")
+        cbl.addWidget(self._combo_tip_lbl)
+
+        self._combo_meta_lbl = QLabel("")
+        self._combo_meta_lbl.setWordWrap(True)
+        self._combo_meta_lbl.setStyleSheet("font-size: 10px; color: #96ada0; border: none;")
+        self._combo_meta_lbl.hide()
+        cbl.addWidget(self._combo_meta_lbl)
+
+        self._combo_card.hide()
+        steps_tab_layout.addWidget(self._combo_card)
+
         self._order_source_lbl = QLabel("")
         self._order_source_lbl.setWordWrap(True)
         self._order_source_lbl.setStyleSheet("font-size: 10.5px; color: #8c8276; padding: 0 2px;")
@@ -382,6 +456,15 @@ class SkillTreeHelperWindow(QWidget):
 
         act_tab_layout.addWidget(self._act_hero_card)
 
+        self._act_tip_lbl = QLabel("")
+        self._act_tip_lbl.setWordWrap(True)
+        self._act_tip_lbl.setStyleSheet(
+            "background-color: #1c1813; border: 1px solid #3c3123; border-radius: 5px; "
+            "padding: 5px 8px; font-size: 10.5px; color: #d4c4a8;"
+        )
+        self._act_tip_lbl.hide()
+        act_tab_layout.addWidget(self._act_tip_lbl)
+
         self._act_scroll = QScrollArea()
         self._act_scroll.setWidgetResizable(True)
         self._act_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -405,6 +488,7 @@ class SkillTreeHelperWindow(QWidget):
         if new_id != self._last_build_id:
             self._active_phase_idx = 0
             self._active_tree_idx = 0
+            self._combo_show_full = False
             self._last_build_id = new_id
 
         self._build = build
@@ -470,6 +554,8 @@ class SkillTreeHelperWindow(QWidget):
         self._phases = []
         self._activity_trees = []
         self._activity_rows.clear()
+        self._bar_slot_widgets.clear()
+        self._last_combo = None
         self._has_official_order = False
         if self._steps_scroll is not None:
             self._steps_scroll.setWidget(QWidget())
@@ -545,6 +631,7 @@ class SkillTreeHelperWindow(QWidget):
                     "background-color: #211d19; border: 1px solid #3c342c; border-radius: 5px; padding: 3px 4px;"
                 )
                 row.addWidget(slot_box, 1)
+                self._bar_slot_widgets.append((sk_name, slot_box))
             bl.addLayout(row)
             self._top_layout.addWidget(bar_card)
 
@@ -674,6 +761,7 @@ class SkillTreeHelperWindow(QWidget):
                 self._steps_scroll.setWidget(container)
             self._respec_card.hide()
             self._hero_card.hide()
+            self._combo_card.hide()
             self._order_source_lbl.setText("")
             return
 
@@ -874,7 +962,179 @@ class SkillTreeHelperWindow(QWidget):
         if scroll_to_next and nxt_num in self._step_rows and self._steps_scroll is not None:
             self._steps_scroll.ensureWidgetVisible(self._step_rows[nxt_num]["frame"], 0, 70)
 
+        self._refresh_combo_card()
         self._update_progress_bar()
+
+    def _compute_unlocked_skill_state(
+        self,
+    ) -> tuple[set[str], dict[str, set[str]], tuple[str, str] | None, int | None, bool]:
+        """Inspect user's checked progress to extract currently unlocked active skills, upgrades & next unlock."""
+        if self._build is None or self._build.skills is None:
+            return set(), {}, None, None, False
+
+        phase = self.active_phase
+        unlocked_actives: set[str] = set()
+        unlocked_upgrades: dict[str, set[str]] = {}
+        next_unlock: tuple[str, str] | None = None
+        current_level: int | None = None
+        has_any_progress = False
+
+        if phase is not None:
+            done_set = self.progress.get_skill_steps_done(self._build.id, phase=phase.name)
+            if done_set:
+                has_any_progress = True
+                current_level = min(60, max(done_set) + 1)
+                for st in phase.steps:
+                    if st.step in done_set:
+                        if st.action == "active":
+                            unlocked_actives.add(st.skill)
+                        elif st.action == "upgrade":
+                            unlocked_actives.add(st.skill)
+                            if st.upgrade_name:
+                                unlocked_upgrades.setdefault(st.skill, set()).add(st.upgrade_name)
+                for st in phase.steps:
+                    if st.step not in done_set and st.action == "active" and st.skill not in unlocked_actives:
+                        next_unlock = (st.skill, st.level_label(self.lang))
+                        break
+
+        if not has_any_progress:
+            checked_summary = self.progress.get_checked_skills(self._build.id)
+            if checked_summary:
+                bar_low = {s.lower() for s in self._build.skills.skill_bar}
+                active_alloc_low = {a.name.lower() for a in self._build.skills.allocations if a.kind == "active"}
+                for nm in checked_summary:
+                    if nm.lower() in bar_low or nm.lower() in active_alloc_low:
+                        unlocked_actives.add(nm)
+                if unlocked_actives:
+                    has_any_progress = True
+
+        return unlocked_actives, unlocked_upgrades, next_unlock, current_level, has_any_progress
+
+    def _on_toggle_combo_mode(self) -> None:
+        self._combo_show_full = not self._combo_show_full
+        self._refresh_combo_card()
+
+    def _refresh_combo_card(self) -> None:
+        if self._build is None or self._build.skills is None:
+            self._combo_card.hide()
+            self._last_combo = None
+            return
+
+        unlocked_actives, unlocked_upgrades, next_unlock, current_level, has_progress = (
+            self._compute_unlocked_skill_state()
+        )
+        bar_low = {s.lower() for s in self._build.skills.skill_bar[:6]}
+        unlocked_low = {s.lower() for s in unlocked_actives}
+        can_filter_partial = bool(unlocked_actives) and (not bar_low or not bar_low.issubset(unlocked_low))
+
+        # Update Action Bar slot highlights when partially leveling
+        for sk_name, slot_box in self._bar_slot_widgets:
+            if can_filter_partial:
+                if sk_name.lower() in unlocked_low:
+                    slot_box.setStyleSheet(
+                        "background-color: #162820; border: 1px solid #4ca87a; border-radius: 5px; padding: 3px 4px;"
+                    )
+                else:
+                    slot_box.setStyleSheet(
+                        "background-color: #181512; border: 1px dashed #332c25; border-radius: 5px; padding: 3px 4px; color: #756c63;"
+                    )
+            else:
+                slot_box.setStyleSheet(
+                    "background-color: #211d19; border: 1px solid #3c342c; border-radius: 5px; padding: 3px 4px;"
+                )
+
+        use_current = bool(unlocked_actives) and not self._combo_show_full
+        rec = recommend_skill_combo(
+            self._build,
+            unlocked_skills=unlocked_actives if use_current else None,
+            unlocked_upgrades=unlocked_upgrades if use_current else None,
+            next_unlock_hint=next_unlock if use_current else None,
+            current_level=current_level if use_current else None,
+            lang=self.lang,
+        )
+        self._last_combo = rec
+        if rec is None or not rec.combo_steps:
+            self._combo_card.hide()
+            return
+
+        self._combo_card.show()
+        if rec.is_partial:
+            self._combo_kicker.setText(tr("combo_hdr_current", self.lang))
+            self._combo_pill.setText(
+                tr("combo_badge_unlocked", self.lang, n=rec.unlocked_count, total=rec.total_bar_count)
+            )
+        else:
+            self._combo_kicker.setText(tr("combo_hdr_full", self.lang))
+            self._combo_pill.setText(tr("combo_badge_full", self.lang, n=len(rec.current_skills)))
+
+        if can_filter_partial:
+            self._btn_combo_mode.setText(
+                tr("combo_btn_show_current", self.lang)
+                if self._combo_show_full
+                else tr("combo_btn_show_full", self.lang)
+            )
+            self._btn_combo_mode.show()
+        else:
+            self._btn_combo_mode.hide()
+
+        # Render visual arrow chain
+        chips: list[str] = []
+        for st in rec.combo_steps:
+            kb = (
+                f"<span style='color:#cfa254; font-weight:700;'>[{_esc_html(st.keybind)}]</span> "
+                if st.keybind
+                else ""
+            )
+            tag_html = (
+                f" <span style='color:#7bdcb5; font-size:10px;'>({_esc_html(st.tag)})</span>"
+                if st.tag
+                else ""
+            )
+            chips.append(f"{kb}<b style='color:#fff6e5;'>{_esc_html(st.skill)}</b>{tag_html}")
+        self._combo_chain_lbl.setText(
+            " <span style='color:#cfa254; font-weight:800;'>➜</span> ".join(chips)
+        )
+
+        if rec.synergy_tip:
+            self._combo_tip_lbl.setText(rec.synergy_tip)
+            self._combo_tip_lbl.show()
+        else:
+            self._combo_tip_lbl.hide()
+
+        meta_bits: list[str] = []
+        if rec.boss_burst:
+            b_str = ", ".join(
+                f"[{_esc_html(s.keybind)}] {_esc_html(s.skill)}" if s.keybind else _esc_html(s.skill)
+                for s in rec.boss_burst
+            )
+            meta_bits.append(f"<b style='color:#ecc77d;'>{_esc_html(tr('combo_boss_lbl', self.lang))}</b> {b_str}")
+        if rec.reactive_skills:
+            m_str = ", ".join(
+                f"[{_esc_html(s.keybind)}] {_esc_html(s.skill)}" if s.keybind else _esc_html(s.skill)
+                for s in rec.reactive_skills
+            )
+            meta_bits.append(
+                f"<b style='color:#8ec5e8;'>{_esc_html(tr('combo_reactive_lbl', self.lang))}</b> {m_str}"
+            )
+        meta_lines: list[str] = []
+        if meta_bits:
+            meta_lines.append(" &nbsp;•&nbsp; ".join(meta_bits))
+        if rec.next_unlock_text:
+            meta_lines.append(f"<span style='color:#cfa254;'>★ {_esc_html(rec.next_unlock_text)}</span>")
+        elif not has_progress:
+            meta_lines.append(
+                f"<span style='color:#7f968a;'>{_esc_html(tr('combo_check_hint', self.lang))}</span>"
+            )
+        if rec.guide_tips:
+            meta_lines.append(
+                f"<b style='color:#9dd6b8;'>{_esc_html(tr('combo_guide_lbl', self.lang))}</b> {_esc_html(rec.guide_tips[0])}"
+            )
+
+        if meta_lines:
+            self._combo_meta_lbl.setText("<br>".join(meta_lines))
+            self._combo_meta_lbl.show()
+        else:
+            self._combo_meta_lbl.hide()
 
     def _rebuild_summary_tab(self) -> None:
         container = QWidget()
@@ -951,21 +1211,38 @@ class SkillTreeHelperWindow(QWidget):
         self._summary_scroll.setWidget(container)
 
     def _rebuild_activity_tab(self) -> None:
-        self._activity_trees = list(self._build.activity_trees) if self._build is not None else []
+        raw_build_trees = list(self._build.activity_trees) if self._build is not None else []
+        blessing_trees = (
+            build_season_blessing_trees(self._build, lang=self.lang) if self._build is not None else []
+        )
+        seasonal_trees = [t for t in raw_build_trees if t.category == "seasonal"]
+        other_trees = [t for t in raw_build_trees if t.category != "seasonal"]
+        self._activity_trees = seasonal_trees + blessing_trees + other_trees
         if self._active_tree_idx >= len(self._activity_trees):
             self._active_tree_idx = 0
 
         self._act_combo.blockSignals(True)
         self._act_combo.clear()
         pts_word = "puan" if self.lang == "tr" else "pts"
+        ashes_word = tr("blessings_ashes_unit", self.lang)
         for at in self._activity_trees:
-            prefix = "★ " if at.category == "seasonal" else ("◆ " if at.category == "tactics" else "• ")
-            tag = (
-                (" — Sezonluk" if self.lang == "tr" else " — Seasonal")
-                if at.category == "seasonal"
-                else ""
-            )
-            self._act_combo.addItem(f"{prefix}{at.name} ({at.total_points} {pts_word}{tag})")
+            if at.category == "seasonal":
+                prefix = "★ "
+                tag = " — Sezonluk" if self.lang == "tr" else " — Seasonal"
+                unit = pts_word
+            elif at.category == "blessings":
+                prefix = "✦ "
+                tag = ""
+                unit = ashes_word
+            elif at.category == "tactics":
+                prefix = "◆ "
+                tag = ""
+                unit = pts_word
+            else:
+                prefix = "• "
+                tag = ""
+                unit = pts_word
+            self._act_combo.addItem(f"{prefix}{at.name} ({at.total_points} {unit}{tag})")
         if self._activity_trees:
             self._act_combo.setCurrentIndex(self._active_tree_idx)
         self._act_combo.blockSignals(False)
@@ -974,6 +1251,7 @@ class SkillTreeHelperWindow(QWidget):
             self._act_combo.setEnabled(False)
             self._act_empty_card.show()
             self._act_hero_card.hide()
+            self._act_tip_lbl.hide()
             self._act_scroll.setWidget(QWidget())
             self._activity_rows.clear()
             return
@@ -1067,7 +1345,22 @@ class SkillTreeHelperWindow(QWidget):
         nxt = self._find_next_activity_node(tree, done_set)
         nxt_name = nxt.name if nxt is not None else ""
         cat_lbl = tr(f"activity_cat_{tree.category}", self.lang)
-        pts_word = "Puan" if self.lang == "tr" else "pts"
+        is_blessings = tree.category == "blessings"
+        pts_word = (
+            tr("blessings_ashes_unit", self.lang)
+            if is_blessings
+            else ("Puan" if self.lang == "tr" else "pts")
+        )
+
+        if is_blessings:
+            tip = get_season_blessings_profiles(self.lang)["endgame"].respec_tip
+            if tip:
+                self._act_tip_lbl.setText(tip)
+                self._act_tip_lbl.show()
+            else:
+                self._act_tip_lbl.hide()
+        else:
+            self._act_tip_lbl.hide()
 
         if nxt is None:
             self._act_hero_card.setObjectName("okCard")
@@ -1086,7 +1379,9 @@ class SkillTreeHelperWindow(QWidget):
             self._btn_act_done.setEnabled(False)
         else:
             self._act_hero_card.setObjectName("accentCard")
-            self._act_hero_kicker.setText(tr("activity_next_node_hdr", self.lang))
+            self._act_hero_kicker.setText(
+                tr("activity_next_blessing_hdr" if is_blessings else "activity_next_node_hdr", self.lang)
+            )
             self._act_hero_kicker.setStyleSheet(
                 "font-size: 10px; font-weight: 800; color: #cfa254; letter-spacing: 0.6px;"
             )
@@ -1239,6 +1534,7 @@ class SkillTreeHelperWindow(QWidget):
     def _on_toggle_skill(self, skill_name: str, checked: bool) -> None:
         if self._build is not None:
             self.progress.set_skill_checked(self._build.id, skill_name, checked)
+            self._refresh_combo_card()
             self._update_progress_bar()
 
     def _reset_progress(self) -> None:

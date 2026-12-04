@@ -1,0 +1,78 @@
+# Diablo IV Season 16 (Season of Tyrael's Gambit) — Season Blessings (Smoldering Ashes) Priorities
+season_name_en: "Season 16: Tyrael's Gambit"
+season_name_tr: "Sezon 16: Tyrael's Gambit"
+respec_tip_en: "Tip: You can respec Smoldering Ashes at any time for a small Gold cost. Once your Seasonal Reputation board is capped, move Ashes out of Urn of Tyrael's Blessing into Urn of Ancestral Whispers or Urn of Reclamation."
+respec_tip_tr: "İpucu: Smoldering Ashes puanlarını istediğin zaman küçük bir Altın karşılığında sıfırlayabilirsin. Sezon İtibar (Reputation) tablosunu tamamladıktan sonra Urn of Tyrael's Blessing puanlarını diğer küplere aktarabilirsin."
+
+blessings:
+  tyraels_blessing:
+    name: "Urn of Tyrael's Blessing"
+    max_ranks: 4
+    effect_en: "Boosts the amount of Seasonal Reputation earned from all sources."
+    effect_tr: "Tüm kaynaklardan kazanılan Sezonluk İtibar (Reputation) miktarını artırır."
+    why_leveling_en: "Max FIRST (4/4): Fastest way to unlock Seasonal Ranks, Journey Caches, and additional Smoldering Ashes."
+    why_leveling_tr: "ÖNCE BUNU FULLA (4/4): Sezon Rütbelerini, Journey sandıklarını ve yeni Smoldering Ashes puanlarını en hızlı bu açar."
+    why_endgame_en: "Max FIRST (4/4) until Seasonal Reputation board is finished — then respec Ashes into Ancestral Whispers / Reclamation."
+    why_endgame_tr: "Sezon İtibar tablosu bitene kadar İLK (4/4) fulla; bitince puanları Ancestral Whispers veya Reclamation'a aktar."
+
+  masterworking:
+    name: "Urn of Masterworking"
+    max_ranks: 4
+    effect_en: "Boosts the chance to drop additional Obducite."
+    effect_tr: "Ekstra Obducite düşme şansını artırır."
+    why_leveling_en: "4th while leveling: Start investing once Nightmare Dungeons & Infernal Hordes open around Lv 50–60."
+    why_leveling_tr: "Seviye atlarken 4. sıra: Lv 50–60 civarı Nightmare Dungeon & Infernal Hordes açılınca yatır."
+    why_endgame_en: "2nd Priority (4/4): Obducite is the #1 Masterworking bottleneck across Torment 1–4 endgame gear."
+    why_endgame_tr: "2. Öncelik (4/4): Torment 1–4 aşamasında Masterworking için en büyük darboğaz Obducite'tir."
+
+  glyphs:
+    name: "Urn of Glyphs"
+    max_ranks: 4
+    effect_en: "Grants a chance to earn an extra upgrade when improving Glyphs."
+    effect_tr: "Pit'te Glyph yükseltirken fazladan seviye kazanma şansı verir."
+    why_leveling_en: "5th while leveling: Becomes huge after Lv 60 when Pit Glyph leveling (15 → 46 → 100) begins."
+    why_leveling_tr: "Seviye atlarken 5. sıra: Lv 60 sonrası Pit'te Glyph kasmaya (15 → 46 → 100) başlayınca çok değerlenir."
+    why_endgame_en: "3rd Priority (4/4): Accelerates Paragon Glyph scaling to Legendary (Lv 46) and Pit Push (Lv 100)."
+    why_endgame_tr: "3. Öncelik (4/4): Paragon Glyph'lerini Legendary (Sv 46) ve Pit Push (Sv 100) seviyesine çok daha hızlı taşır."
+
+  ancestral_whispers:
+    name: "Urn of Ancestral Whispers"
+    max_ranks: 4
+    effect_en: "Boosts the chance for an Ancestral Cache to appear when turning in Whispers."
+    effect_tr: "Tree of Whispers teslimlerinde Ancestral Sandık çıkma şansını artırır."
+    why_leveling_en: "3rd while leveling: Great passive boost to XP, Gold, and early Ancestral caches from Whisper turn-ins."
+    why_leveling_tr: "Seviye atlarken 3. sıra: Whisper görevlerinden ekstra XP, Altın ve erken Ancestral eşya sağlar."
+    why_endgame_en: "4th Priority (4/4): Reliable passive source of Greater Affix Ancestrals, Boss Keys, and Gold."
+    why_endgame_tr: "4. Öncelik (4/4): Greater Affix'li Ancestral eşya, Boss anahtarı ve Altın için verimli pasif kaynak."
+
+  reclamation:
+    name: "Urn of Reclamation"
+    max_ranks: 4
+    effect_en: "Boosts the chance of rare materials from salvage."
+    effect_tr: "Eşya parçalarken (Salvage) nadir materyal çıkma şansını artırır."
+    why_leveling_en: "2nd while leveling: Solves early Veiled Crystal & Forgotten Soul shortages when tempering/imprinting gear."
+    why_leveling_tr: "Seviye atlarken 2. sıra: Erken seviyede Temper ve Aspect basarken yaşanan Veiled Crystal / Forgotten Soul kıtlığını çözer."
+    why_endgame_en: "5th Priority (4/4): Helpful early, but lowest priority once your endgame salvage material stockpile stabilizes."
+    why_endgame_tr: "5. Öncelik (4/4): Erken aşamada iyidir ancak endgame'de materyal stoğun oturunca en son öncelik olur."
+
+profiles:
+  leveling:
+    id: "Season16_Blessings_Leveling"
+    label_en: "Season Blessings — Leveling Priority (Lv 1–60)"
+    label_tr: "Sezon Lütufları — Seviye Atlama Sırası (Sv 1–60)"
+    order:
+      - tyraels_blessing
+      - reclamation
+      - ancestral_whispers
+      - masterworking
+      - glyphs
+  endgame:
+    id: "Season16_Blessings_Endgame"
+    label_en: "Season Blessings — Endgame Priority (Torment 1–4)"
+    label_tr: "Sezon Lütufları — Endgame Sırası (Torment 1–4)"
+    order:
+      - tyraels_blessing
+      - masterworking
+      - glyphs
+      - ancestral_whispers
+      - reclamation

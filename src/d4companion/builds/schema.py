@@ -230,6 +230,7 @@ class SkillBuildSpec:
     leveling_order: list[SkillStep] = field(default_factory=list)
     phases: list[SkillPhase] = field(default_factory=list)
     class_mechanic: dict[str, Any] = field(default_factory=dict)
+    rotation: list[str] = field(default_factory=list)
     notes: str | None = None
 
     def resolve_phases(self, lang: str = "en") -> list[SkillPhase]:

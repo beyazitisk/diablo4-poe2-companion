@@ -36,6 +36,7 @@ from .schema import (
     UniqueTarget,
     generate_smart_skill_order,
 )
+from .skill_combos import ComboStep, SkillComboRecommendation, recommend_skill_combo
 from .trade_advisor import TradeAlert, evaluate_trade_value
 
 __all__ = [
@@ -49,6 +50,7 @@ __all__ = [
     "CapCheckReport",
     "CharacterAuditReport",
     "ClassSpecializationSpec",
+    "ComboStep",
     "CraftingStep",
     "EvaluationResult",
     "FarmTarget",
@@ -58,6 +60,7 @@ __all__ = [
     "ParagonBuildSpec",
     "SkillAllocation",
     "SkillBuildSpec",
+    "SkillComboRecommendation",
     "SkillPhase",
     "SkillStep",
     "SlotAuditEntry",
@@ -83,4 +86,5 @@ __all__ = [
     "import_build",
     "load_build_profile",
     "parse_build_text",
+    "recommend_skill_combo",
 ]
