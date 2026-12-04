@@ -15,6 +15,9 @@ class UserSettings:
     language: str = "en"  # "en" | "tr"
     game_mode: str = "auto"  # "auto" | "d4" | "poe2"
     last_active_game: str = "d4"  # "d4" | "poe2"
+    active_d4_build_id: str = ""
+    active_d4_stage: str = ""
+    active_poe2_build_id: str = ""
     vessel_of_hatred: bool = False
     lord_of_hatred: bool = False
     torment_tier: int = 1
@@ -36,7 +39,7 @@ class UserSettings:
         )
 
     def save(self, path: Path | None = None) -> None:
-        target = path or _DEFAULT_SETTINGS_PATH
+        target = path or getattr(self, "_path", None) or _DEFAULT_SETTINGS_PATH
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False), encoding="utf-8")
 
@@ -44,11 +47,15 @@ class UserSettings:
     def load(cls, path: Path | None = None) -> UserSettings:
         target = path or _DEFAULT_SETTINGS_PATH
         if not target.exists():
-            return cls()
+            obj = cls()
+            obj._path = path  # type: ignore[attr-defined]
+            return obj
         try:
             raw = json.loads(target.read_text(encoding="utf-8"))
             if not isinstance(raw, dict):
-                return cls()
+                obj = cls()
+                obj._path = path  # type: ignore[attr-defined]
+                return obj
             lang = str(raw.get("language", "en")).strip().lower()
             if lang not in ("en", "tr"):
                 lang = "en"
@@ -58,10 +65,13 @@ class UserSettings:
             last_g = str(raw.get("last_active_game", "d4")).strip().lower()
             if last_g not in ("d4", "poe2"):
                 last_g = "d4"
-            return cls(
+            obj = cls(
                 language=lang,
                 game_mode=gmode,
                 last_active_game=last_g,
+                active_d4_build_id=str(raw.get("active_d4_build_id", "")).strip(),
+                active_d4_stage=str(raw.get("active_d4_stage", "")).strip(),
+                active_poe2_build_id=str(raw.get("active_poe2_build_id", "")).strip(),
                 vessel_of_hatred=bool(raw.get("vessel_of_hatred", False)),
                 lord_of_hatred=bool(raw.get("lord_of_hatred", False)),
                 torment_tier=max(0, min(4, int(raw.get("torment_tier", 1)))),
@@ -75,5 +85,9 @@ class UserSettings:
                 bridge_enabled=bool(raw.get("bridge_enabled", True)),
                 bridge_port=int(raw.get("bridge_port", 18444)),
             )
+            obj._path = path  # type: ignore[attr-defined]
+            return obj
         except Exception:
-            return cls()
+            obj = cls()
+            obj._path = path  # type: ignore[attr-defined]
+            return obj

@@ -291,3 +291,94 @@ def test_skill_tree_helper_step_by_step_ui(tmp_path: Path):
     win.close()
     win.deleteLater()
     app.processEvents()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PySide6 Windows controller persistence test")
+def test_remember_latest_build_and_sync_delete_across_restarts(tmp_path: Path):
+    import shutil
+    from PySide6.QtWidgets import QApplication
+
+    from d4companion.overlay.app import CompanionController
+    from d4companion.state import UserSettings
+
+    app = QApplication.instance() or QApplication([])
+
+    # Isolated builds folders for both D4 and PoE 2
+    d4_dir = tmp_path / "d4_builds"
+    p2_dir = tmp_path / "poe2_builds"
+    d4_dir.mkdir()
+    p2_dir.mkdir()
+    shutil.copy(BUILDS_DIR / "barbarian_earthquake_berserker.yaml", d4_dir / "01_barb.yaml")
+    shutil.copy(BUILDS_DIR / "barbarian_whirlwind_bleed.yaml", d4_dir / "02_bleed.yaml")
+    shutil.copy(ROOT / "builds" / "poe2" / "ranger_lightning_arrow_deadeye.yaml", p2_dir / "01_ranger.yaml")
+    shutil.copy(ROOT / "builds" / "poe2" / "sorceress_spark_archmage_stormweaver.yaml", p2_dir / "02_sorc.yaml")
+
+    settings_file = tmp_path / "user_settings.json"
+    ledger_file = tmp_path / "gear.json"
+
+    # Session 1: starts on first alphabetical build, user switches to 2nd D4 build (+stage) & 2nd PoE 2 build
+    c1 = CompanionController(
+        app=app,
+        builds_dir=d4_dir,
+        poe2_builds_dir=p2_dir,
+        ledger_path=ledger_file,
+        settings_path=settings_file,
+        lang="tr",
+    )
+    assert c1.active_build is not None and len(c1.builds) == 2
+    second_d4 = c1.builds[1][1]
+    second_p2 = c1.poe2_builds[1][1]
+    c1._set_active_build(second_d4)
+    if second_d4.stages:
+        first_stage = next(iter(second_d4.stages.keys()))
+        c1._set_stage(first_stage)
+    else:
+        first_stage = None
+    c1._set_active_poe2_build(second_p2)
+    c1._event_timer.stop()
+    c1._game_detect_timer.stop()
+    c1.tray.hide()
+
+    # Verify settings saved on disk
+    saved = UserSettings.load(settings_file)
+    assert saved.active_d4_build_id == second_d4.id
+    assert saved.active_poe2_build_id == second_p2.id
+    if first_stage:
+        assert saved.active_d4_stage == first_stage
+
+    # Session 2 (app restart): automatically restores the 2nd D4 build (+stage) & 2nd PoE 2 build!
+    c2 = CompanionController(
+        app=app,
+        builds_dir=d4_dir,
+        poe2_builds_dir=p2_dir,
+        ledger_path=ledger_file,
+        settings_path=settings_file,
+    )
+    assert c2.active_build is not None and c2.active_build.id == second_d4.id
+    if first_stage:
+        assert c2.active_stage == first_stage
+    assert c2.active_poe2_build is not None and c2.active_poe2_build.id == second_p2.id
+
+    # Delete the active D4 build file and notify controller -> immediately falls back to remaining build & saves!
+    (d4_dir / "02_bleed.yaml").unlink()
+    new_d4 = c2._on_d4_build_deleted(second_d4.id)
+    assert new_d4 is not None and new_d4.id == c1.builds[0][1].id
+    assert len(c2.builds) == 1
+    assert UserSettings.load(settings_file).active_d4_build_id == new_d4.id
+
+    # Delete the active PoE 2 build file -> immediately falls back to remaining PoE 2 build & saves!
+    (p2_dir / "02_sorc.yaml").unlink()
+    new_p2 = c2._on_poe2_build_deleted(second_p2.id)
+    assert new_p2 is not None and new_p2.id == c1.poe2_builds[0][1].id
+    assert len(c2.poe2_builds) == 1
+    assert UserSettings.load(settings_file).active_poe2_build_id == new_p2.id
+
+    # Delete last remaining D4 build -> active_build becomes None cleanly
+    (d4_dir / "01_barb.yaml").unlink()
+    assert c2._on_d4_build_deleted(new_d4.id) is None
+    assert c2.active_build is None and len(c2.builds) == 0
+    assert UserSettings.load(settings_file).active_d4_build_id == ""
+
+    c2._event_timer.stop()
+    c2._game_detect_timer.stop()
+    c2.tray.hide()

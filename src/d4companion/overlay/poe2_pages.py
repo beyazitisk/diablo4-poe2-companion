@@ -591,7 +591,18 @@ def build_poe2_builds_page(cc: ControlCenterDialog) -> QWidget:
             )
             if ans == QMessageBox.StandardButton.Yes:
                 path.unlink(missing_ok=True)
-                _reload()
+                was_active = cc.active_poe2_build is not None and cc.active_poe2_build.id == prof.id
+                if cc._cb_delete_poe2_build is not None:
+                    cc.active_poe2_build = cc._cb_delete_poe2_build(prof.id)
+                elif was_active:
+                    rem = discover_poe2_builds(cc.poe2_builds_dir)
+                    cc.active_poe2_build = rem[0][1] if rem else None
+                if was_active:
+                    cc._build_ui()
+                else:
+                    _reload()
+                    if not entries_box:
+                        preview.clear()
 
     def _exp_ggg() -> None:
         r = blist.currentRow()

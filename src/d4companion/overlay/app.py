@@ -130,6 +130,7 @@ class CompanionController:
         dlc_config: DlcConfig | None = None,
         lang: str | None = None,
         ledger_path: Path | None = None,
+        settings_path: Path | None = None,
     ) -> None:
         self.app = app
         self.builds_dir = builds_dir
@@ -145,7 +146,7 @@ class CompanionController:
         self.triage_enabled = False
         self.triage_sound = triage_sound
 
-        self.settings = UserSettings.load()
+        self.settings = UserSettings.load(settings_path)
         if dlc_config is not None:
             self.settings.vessel_of_hatred = dlc_config.vessel_of_hatred
             self.settings.lord_of_hatred = dlc_config.lord_of_hatred
@@ -194,11 +195,24 @@ class CompanionController:
         if initial_build_path is not None:
             self._base_build = load_build_profile(initial_build_path)
         elif self.builds:
-            self._base_build = self.builds[0][1]
+            saved_d4_id = self.settings.active_d4_build_id
+            matched_d4 = next((prof for _p, prof in self.builds if prof.id == saved_d4_id), None) if saved_d4_id else None
+            self._base_build = matched_d4 or self.builds[0][1]
+            if self.active_stage is None and matched_d4 is not None and self.settings.active_d4_stage:
+                if self.settings.active_d4_stage in matched_d4.stages:
+                    self.active_stage = self.settings.active_d4_stage
         self._resolve_active_build()
 
         self.poe2_builds = discover_poe2_builds(poe2_builds_dir)
-        self.active_poe2_build: Poe2BuildProfile | None = self.poe2_builds[0][1] if self.poe2_builds else None
+        saved_p2_id = self.settings.active_poe2_build_id
+        matched_p2 = (
+            next((prof for _p, prof in self.poe2_builds if prof.id == saved_p2_id), None)
+            if saved_p2_id
+            else None
+        )
+        self.active_poe2_build: Poe2BuildProfile | None = (
+            matched_p2 or (self.poe2_builds[0][1] if self.poe2_builds else None)
+        )
 
         self.signals = _ScanSignals()
         self.overlay = OverlayCard(hotkey_label=hotkey, lang=self.lang)
@@ -575,6 +589,8 @@ class CompanionController:
             initial_page=initial_page,
             on_activate_build=self._set_active_build,
             on_activate_poe2_build=self._set_active_poe2_build,
+            on_delete_build=self._on_d4_build_deleted,
+            on_delete_poe2_build=self._on_poe2_build_deleted,
             on_set_game_mode=self._set_game_mode,
             on_toggle_poe2_watch=self._toggle_poe2_watch,
             on_set_poe2_league=self._set_poe2_league,
@@ -669,7 +685,10 @@ class CompanionController:
             self._rebuild_tray_menu()
 
     def _set_active_poe2_build(self, profile: Poe2BuildProfile) -> None:
+        self.poe2_builds = discover_poe2_builds(self.poe2_builds_dir)
         self.active_poe2_build = profile
+        self.settings.active_poe2_build_id = profile.id
+        self.settings.save()
         self._rebuild_tray_menu()
         self._refresh_helpers()
         self.overlay.show_notice(
@@ -677,6 +696,17 @@ class CompanionController:
             f"{profile.name} ({profile.ascendancy or profile.class_name})",
             duration_ms=2200,
         )
+
+    def _on_poe2_build_deleted(self, deleted_id: str) -> Poe2BuildProfile | None:
+        self.poe2_builds = discover_poe2_builds(self.poe2_builds_dir)
+        cur_id = self.active_poe2_build.id if self.active_poe2_build is not None else None
+        if cur_id == deleted_id or (cur_id and not any(p.id == cur_id for _f, p in self.poe2_builds)):
+            self.active_poe2_build = self.poe2_builds[0][1] if self.poe2_builds else None
+            self.settings.active_poe2_build_id = self.active_poe2_build.id if self.active_poe2_build else ""
+            self.settings.save()
+        self._rebuild_tray_menu()
+        self._refresh_helpers()
+        return self.active_poe2_build
 
     def _toggle_poe2_watch(self, enabled: bool) -> None:
         self.poe2_clipboard_watch = enabled
@@ -731,9 +761,13 @@ class CompanionController:
             self.paragon_helper.raise_()
 
     def _set_active_build(self, profile: BuildProfile) -> None:
+        self.builds = discover_builds(self.builds_dir)
         self._base_build = profile
         self.active_stage = None
         self._resolve_active_build()
+        self.settings.active_d4_build_id = profile.id
+        self.settings.active_d4_stage = ""
+        self.settings.save()
         self._rebuild_tray_menu()
         self._refresh_helpers()
         self.overlay.show_notice(
@@ -742,9 +776,25 @@ class CompanionController:
             duration_ms=2200,
         )
 
+    def _on_d4_build_deleted(self, deleted_id: str) -> BuildProfile | None:
+        self.builds = discover_builds(self.builds_dir)
+        cur_id = self._base_build.id if self._base_build is not None else None
+        if cur_id == deleted_id or (cur_id and not any(p.id == cur_id for _f, p in self.builds)):
+            self._base_build = self.builds[0][1] if self.builds else None
+            self.active_stage = None
+            self._resolve_active_build()
+            self.settings.active_d4_build_id = self._base_build.id if self._base_build else ""
+            self.settings.active_d4_stage = ""
+            self.settings.save()
+        self._rebuild_tray_menu()
+        self._refresh_helpers()
+        return self.active_build
+
     def _set_stage(self, stage_id: str | None) -> None:
         self.active_stage = stage_id
         self._resolve_active_build()
+        self.settings.active_d4_stage = stage_id or ""
+        self.settings.save()
         self._rebuild_tray_menu()
         label = (
             self.active_build.stage_label

@@ -263,6 +263,8 @@ class ControlCenterDialog(QDialog):
         initial_page: int = 0,
         on_activate_build: Callable[[BuildProfile], None] | None = None,
         on_activate_poe2_build: Callable[[Poe2BuildProfile], None] | None = None,
+        on_delete_build: Callable[[str], BuildProfile | None] | None = None,
+        on_delete_poe2_build: Callable[[str], Poe2BuildProfile | None] | None = None,
         on_set_game_mode: Callable[[str], None] | None = None,
         on_toggle_poe2_watch: Callable[[bool], None] | None = None,
         on_set_poe2_league: Callable[[str], None] | None = None,
@@ -322,6 +324,8 @@ class ControlCenterDialog(QDialog):
 
         self._cb_activate_build = on_activate_build
         self._cb_activate_poe2_build = on_activate_poe2_build
+        self._cb_delete_build = on_delete_build
+        self._cb_delete_poe2_build = on_delete_poe2_build
         self._cb_set_game_mode = on_set_game_mode
         self._cb_toggle_poe2_watch = on_toggle_poe2_watch
         self._cb_set_poe2_league = on_set_poe2_league
@@ -1220,7 +1224,35 @@ class ControlCenterDialog(QDialog):
         )
         if ans == QMessageBox.StandardButton.Yes:
             path.unlink(missing_ok=True)
-            self._refresh_builds_list()
+            was_active = self.active_build is not None and self.active_build.id == prof.id
+            if self._cb_delete_build is not None:
+                self.active_build = self._cb_delete_build(prof.id)
+            elif was_active:
+                rem = [
+                    p
+                    for f in sorted(
+                        list(self.builds_dir.glob("*.yaml"))
+                        + list(self.builds_dir.glob("*.yml"))
+                        + list(self.builds_dir.glob("*.json"))
+                    )
+                    for p in [self._safe_load_build(f)]
+                    if p is not None
+                ]
+                self.active_build = rem[0] if rem else None
+            self._selected_profile = self.active_build
+            if was_active:
+                self._build_ui()
+            else:
+                self._refresh_builds_list()
+                if not self._entries:
+                    self._build_preview.clear()
+
+    @staticmethod
+    def _safe_load_build(path: Path) -> BuildProfile | None:
+        try:
+            return load_build_profile(path)
+        except Exception:
+            return None
 
     def _export_filter(self, fmt: str) -> None:
         prof = self._selected_profile or self.active_build

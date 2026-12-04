@@ -403,11 +403,13 @@ def test_v2_overlay_widgets_render_cleanly(tmp_path: Path):
         initial_build_path=BUILDS_DIR / "barbarian_earthquake_berserker.yaml",
         lang="tr",
         ledger_path=tmp_path / "g.json",
+        settings_path=tmp_path / "s.json",
     )
     # Clean 6-group tray menu (header x2 + sep + 5 actions/submenus + sep + quit = 10 actions max)
     assert len(ctrl._tray_menu.actions()) <= 11
     assert any("Kontrol Merkezini Aç" in a.text() for a in ctrl._tray_menu.actions())
     ctrl._event_timer.stop()
+    ctrl._game_detect_timer.stop()
     ctrl.tray.hide()
 
 
