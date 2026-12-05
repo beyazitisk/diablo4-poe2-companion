@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import cv2
@@ -155,3 +156,80 @@ def test_real_ocrfail_short_rare_equipped_tooltip_detects_cleanly():
     assert 375 <= tt.box.width <= 420
     assert 500 <= tt.box.height <= 640
     assert tt.rarity_hint == "rare"
+
+
+def test_full_tooltip_beats_darker_empty_bottom_footer_subslice_and_jewelry_affixes():
+    from d4companion.parsing.affix_catalog import fix_common_ocr_typos, match_affix_label
+
+    # Synthetic 1920x1080 frame replicating an equipped Ring/Amulet tooltip over the right-side
+    # Character/Inventory border where an outer right vertical edge splits at y=660 creating an
+    # almost-empty pitch-dark bottom footer slice (y=678..960) alongside the full tooltip (y=260..910).
+    canvas = np.full((1080, 1920, 3), 24, dtype=np.uint8)
+    x1, y1, x2, y2 = 1416, 260, 1812, 910
+    canvas[y1:y2, x1:x2] = (14, 15, 16)
+    cv2.rectangle(canvas, (x1, y1), (x2, y2), (105, 102, 96), 2)
+    # Bright EQUIPPED header bar + Rare yellow title glow + item icon (makes top less dark than empty bottom)
+    cv2.rectangle(canvas, (x1 + 2, y1 + 2), (x2 - 2, y1 + 36), (112, 114, 118), -1)
+    cv2.rectangle(canvas, (x1 + 10, y1 + 42), (x2 - 10, y1 + 170), (24, 130, 155), 2)
+    cv2.rectangle(canvas, (x2 - 88, y1 + 54), (x2 - 20, y1 + 126), (185, 190, 195), -1)
+    for ty in (y1 + 72, y1 + 102, y1 + 132, y1 + 160, y1 + 210, y1 + 250, y1 + 285, y1 + 320, y1 + 360):
+        cv2.line(canvas, (x1 + 22, ty), (x1 + 245, ty), (205, 200, 190), 3)
+    # Horizontal dividers inside tooltip + sparse footer lines
+    for dy in (y1 + 190, y1 + 430, y1 + 540, y2 - 60):
+        cv2.line(canvas, (x1 + 12, dy), (x2 - 12, dy), (92, 90, 86), 2)
+    for fy in (y1 + 470, y1 + 505, y1 + 575, y1 + 610):
+        cv2.line(canvas, (x1 + 190, fy), (x2 - 22, fy), (160, 155, 145), 2)
+    # Competing outer inventory panel edge right beside x2 (x=1824) with a gap at y=640..678
+    # that forms a darker lower slice y=678..960
+    cv2.line(canvas, (1824, 240), (1824, 640), (110, 108, 102), 2)
+    cv2.line(canvas, (1824, 678), (1824, 960), (110, 108, 102), 2)
+    cv2.line(canvas, (1416, 910), (1416, 960), (105, 102, 96), 2)
+    cv2.line(canvas, (1420, 958), (1822, 958), (95, 92, 88), 2)
+
+    res = detect_tooltips(canvas, mode="auto")
+    assert res.found and res.primary is not None
+    # Must capture the FULL tooltip starting near y=260, NOT the severed y=678..960 footer stub!
+    assert abs(res.primary.box.y1 - y1) <= 20, f"Cropped top of tooltip: got {res.primary.box}"
+    assert res.primary.box.height >= 580
+
+    # Verify Season 16 jewelry affix aliases & OCR % fix
+    k_res, _, sc_res = match_affix_label("All Resist")
+    assert k_res == "resistance_to_all_elements" and sc_res == 100.0
+    k_csd, _, sc_csd = match_affix_label("Critical Strike Damage Multiplier")
+    assert k_csd == "critical_strike_damage" and sc_csd == 100.0
+    assert fix_common_ocr_typos("• +2.096 AttackSpeed") == "+2.0% Attack Speed"
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32"
+    or not (ROOT / "dist" / "SanctumForge" / "debug-captures" / "capture_20261206_005741_367176.png").exists(),
+    reason="Local debug-captures Ring/Amulet screenshots not present",
+)
+def test_real_debug_captures_rings_and_amulet_parse_exact_slots():
+    from d4companion.ocr import create_ocr_backend
+    from d4companion.parsing.tooltip_parser import parse_tooltip
+
+    cap_dir = ROOT / "dist" / "SanctumForge" / "debug-captures"
+    backend = create_ocr_backend("winrt")
+    expected = [
+        ("capture_20261206_005741_367176.png", "ring", "rare", 243),
+        ("capture_20261206_005743_127547.png", "ring", "rare", 290),
+        ("capture_20261206_005825_803695.png", "amulet", "legendary", 403),
+    ]
+    for fname, exp_slot, exp_rarity, exp_ip in expected:
+        p = cap_dir / fname
+        if not p.exists():
+            continue
+        img = cv2.imread(str(p))
+        det = detect_tooltips(img, mode="auto")
+        assert det.found and det.primary is not None, f"Failed detecting {fname}"
+        ocr = backend.recognize(det.primary.crop)
+        item = parse_tooltip(
+            ocr,
+            crop_bgr=det.primary.crop,
+            rarity_hint=det.primary.rarity_hint,
+            is_equipped_hint=det.primary.is_equipped,
+        )
+        assert item.slot == exp_slot, f"{fname}: got slot={item.slot!r}"
+        assert item.rarity == exp_rarity
+        assert item.item_power == exp_ip

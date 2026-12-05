@@ -253,12 +253,19 @@ def _detect_fullscreen_candidates(
                 if text_frac < 0.025 or text_frac > 0.45:
                     continue
 
-                # Score combines bilateral border continuity, horizontal frame evidence, and interior darkness
+                # Score combines bilateral border continuity, horizontal frame evidence, interior darkness,
+                # vertical completeness, and healthy text density so an almost-empty dark footer sub-slice
+                # cannot outscore the full enclosing tooltip (which has a brighter icon/title header).
+                dark_score = 1.5 * min(interior_dark, 0.78)
+                height_score = 0.65 * min(1.0, (bh * ds) / (600.0 * scale))
+                text_score = 0.40 * min(1.0, text_frac / 0.07)
                 score = (
                     2.0 * min(left_cont, right_cont)
                     + 1.0 * (left_cont + right_cont) / 2.0
-                    + 1.5 * interior_dark
+                    + dark_score
                     + min(1.0, strong_hlines / 8.0)
+                    + height_score
+                    + text_score
                 )
                 if score < 4.50:
                     continue

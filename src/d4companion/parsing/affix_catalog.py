@@ -35,7 +35,7 @@ AFFIX_CATALOG: tuple[CanonicalAffix, ...] = (
     CanonicalAffix("healing_received", "Healing Received"),
     CanonicalAffix("potion_capacity", "Potion Capacity"),
     CanonicalAffix("maximum_resistance_to_all_elements", "Maximum Resistance to All Elements"),
-    CanonicalAffix("resistance_to_all_elements", "Resistance to All Elements"),
+    CanonicalAffix("resistance_to_all_elements", "Resistance to All Elements", ("All Resist", "All Resistance")),
     CanonicalAffix("fire_resistance", "Fire Resistance"),
     CanonicalAffix("cold_resistance", "Cold Resistance"),
     CanonicalAffix("lightning_resistance", "Lightning Resistance"),
@@ -59,11 +59,11 @@ AFFIX_CATALOG: tuple[CanonicalAffix, ...] = (
     CanonicalAffix("shadow_damage_multiplier", "Shadow Damage Multiplier"),
     CanonicalAffix("attack_speed", "Attack Speed"),
     CanonicalAffix("critical_strike_chance", "Critical Strike Chance"),
-    CanonicalAffix("critical_strike_damage", "Critical Strike Damage"),
+    CanonicalAffix("critical_strike_damage", "Critical Strike Damage", ("Critical Strike Damage Multiplier",)),
     CanonicalAffix("critical_strike_damage_with_earth_skills", "Critical Strike Damage with Earth Skills"),
-    CanonicalAffix("vulnerable_damage", "Vulnerable Damage"),
-    CanonicalAffix("overpower_damage", "Overpower Damage"),
-    CanonicalAffix("damage_over_time", "Damage Over Time"),
+    CanonicalAffix("vulnerable_damage", "Vulnerable Damage", ("Vulnerable Damage Multiplier",)),
+    CanonicalAffix("overpower_damage", "Overpower Damage", ("Overpower Damage Multiplier",)),
+    CanonicalAffix("damage_over_time", "Damage Over Time", ("Damage Over Time Multiplier",)),
     CanonicalAffix("lucky_hit_chance", "Lucky Hit Chance"),
     CanonicalAffix("lucky_hit_deal_fire_damage", "Lucky Hit: Chance to Deal Fire Damage", ("Lucky Hit: Up to a % Chance to Deal Fire Damage",)),
     CanonicalAffix("lucky_hit_deal_cold_damage", "Lucky Hit: Chance to Deal Cold Damage", ("Lucky Hit: Up to a % Chance to Deal Cold Damage",)),
@@ -188,6 +188,8 @@ def fix_common_ocr_typos(text: str) -> str:
     s = re.sub(r"^[^\s+xX]\s+(?=[+xX]\d[\d,\.]*%?\s+[A-Za-z])", "", s)
     # Fix space after leading '+' or '-' before digit: '+ 125' -> '+125'
     s = re.sub(r"^([+-])\s+(?=\d)", r"\1", s)
+    # Fix OCR reading '%' as '96' after a 1-decimal percentage: '+2.096 Attack Speed' -> '+2.0% Attack Speed'
+    s = re.sub(r"(?<=\d\.\d)96(?=\s*[A-Za-z])", "%", s)
     # Insert space in concatenated camelCase tokens: '+245LifeOnHit' -> '+245 Life On Hit'
     s = re.sub(r"(?<=[0-9%])(?=[A-Za-z])", " ", s)
     s = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", s)
