@@ -503,3 +503,43 @@ def test_ocr_debug_bundle_dumper_settings_and_pruning(tmp_path: Path) -> None:
     cleared = clear_debug_dir(dbg_dir)
     assert cleared == n_files
     assert count_debug_bundles(dbg_dir) == (0, 0)
+
+
+def test_persistent_user_data_migration_and_rebuild_safety(tmp_path: Path) -> None:
+    from d4companion.paths import migrate_legacy_user_data
+
+    # Simulate legacy dist/SanctumForge/ + _internal/builds/ before migration
+    legacy_exe_dir = tmp_path / "dist" / "SanctumForge"
+    legacy_bundle = legacy_exe_dir / "_internal"
+    (legacy_bundle / "builds" / "poe2").mkdir(parents=True)
+    (legacy_exe_dir / "user_settings.json").write_text('{"language": "tr", "debug_captures": true}', encoding="utf-8")
+    (legacy_exe_dir / "character_progress.json").write_text('{"builds": {"rogue": {}}}', encoding="utf-8")
+    (legacy_exe_dir / "character_gear.json").write_text('{"builds": {}}', encoding="utf-8")
+    (legacy_bundle / "builds" / "rogue_dok.yaml").write_text("id: rogue_dok\n", encoding="utf-8")
+    (legacy_bundle / "builds" / "starter_barb.yaml").write_text("id: starter_barb\n", encoding="utf-8")
+    (legacy_bundle / "builds" / "poe2" / "ranger.yaml").write_text("id: ranger\n", encoding="utf-8")
+
+    # Separate persistent LocalAppData\SanctumForge directory
+    persistent_root = tmp_path / "LocalAppData" / "SanctumForge"
+    assert migrate_legacy_user_data(persistent_root, legacy_exe_dir=legacy_exe_dir, bundle_root=legacy_bundle) is True
+    assert (persistent_root / "user_settings.json").exists()
+    assert (persistent_root / "character_progress.json").exists()
+    assert (persistent_root / "character_gear.json").exists()
+    assert (persistent_root / "builds" / "rogue_dok.yaml").exists()
+    assert (persistent_root / "builds" / "starter_barb.yaml").exists()
+    assert (persistent_root / "builds" / "poe2" / "ranger.yaml").exists()
+
+    # User updates config & deletes starter_barb.yaml
+    (persistent_root / "user_settings.json").write_text('{"language": "en", "debug_captures": true}', encoding="utf-8")
+    (persistent_root / "builds" / "starter_barb.yaml").unlink()
+
+    # Simulate PyInstaller completely wiping dist/ and dropping fresh starter builds into _internal/builds/
+    fresh_bundle = tmp_path / "dist_new" / "SanctumForge" / "_internal"
+    (fresh_bundle / "builds").mkdir(parents=True)
+    (fresh_bundle / "builds" / "starter_barb.yaml").write_text("id: starter_barb_new\n", encoding="utf-8")
+
+    migrate_legacy_user_data(persistent_root, legacy_exe_dir=fresh_bundle.parent, bundle_root=fresh_bundle)
+    # Player config & saved builds survive untouched, and deleted starter build NEVER resurrects!
+    assert '"language": "en"' in (persistent_root / "user_settings.json").read_text(encoding="utf-8")
+    assert (persistent_root / "builds" / "rogue_dok.yaml").exists()
+    assert not (persistent_root / "builds" / "starter_barb.yaml").exists()

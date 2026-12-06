@@ -2335,8 +2335,17 @@ class ControlCenterDialog(QDialog):
         cbtn.setObjectName("dangerBtn")
         cbtn.clicked.connect(self._on_reset_codex_click)
         maint_row.addWidget(cbtn)
+
+        dbtn = QPushButton(tr("btn_open_data_dir", self.lang))
+        dbtn.clicked.connect(self._on_open_data_dir_click)
+        maint_row.addWidget(dbtn)
         maint_row.addStretch(1)
         c3l.addLayout(maint_row)
+
+        data_lbl = QLabel(f"{tr('data_dir_lbl', self.lang)}  <b>{html.escape(str(get_runtime_root()))}</b>")
+        data_lbl.setWordWrap(True)
+        data_lbl.setStyleSheet("color: #9e9488; font-size: 10.5px;")
+        c3l.addWidget(data_lbl)
         vl.addWidget(c3)
 
         vl.addStretch(1)
@@ -2364,6 +2373,14 @@ class ControlCenterDialog(QDialog):
             os.startfile(str(self.debug_dir))  # type: ignore[attr-defined]
         else:
             webbrowser.open(self.debug_dir.as_uri())
+
+    def _on_open_data_dir_click(self) -> None:
+        root = get_runtime_root()
+        root.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(str(root))  # type: ignore[attr-defined]
+        else:
+            webbrowser.open(root.as_uri())
 
     def _on_clear_debug_dir_click(self) -> None:
         clear_debug_dir(self.debug_dir)
