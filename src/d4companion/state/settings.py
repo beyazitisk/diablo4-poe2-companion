@@ -31,6 +31,8 @@ class UserSettings:
     event_alerts: bool = True
     bridge_enabled: bool = True
     bridge_port: int = 18444
+    debug_captures: bool = False
+    auto_save_failed_scans: bool = True
     window_layouts: dict[str, dict[str, int]] = field(default_factory=dict)
 
     @property
@@ -100,6 +102,8 @@ class UserSettings:
                 event_alerts=bool(raw.get("event_alerts", True)),
                 bridge_enabled=bool(raw.get("bridge_enabled", True)),
                 bridge_port=int(raw.get("bridge_port", 18444)),
+                debug_captures=bool(raw.get("debug_captures", False)),
+                auto_save_failed_scans=bool(raw.get("auto_save_failed_scans", True)),
                 window_layouts=clean_layouts,
             )
             obj._path = path  # type: ignore[attr-defined]

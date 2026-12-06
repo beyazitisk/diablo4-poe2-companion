@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 import time
+import traceback
 import webbrowser
 from pathlib import Path
 
@@ -22,6 +24,7 @@ from d4companion.live import (
     build_d4_trade_url,
     build_poe2_trade_url,
     capture_screen,
+    classify_scan_problem,
     compute_crop_fingerprint,
     detect_foreground_game,
     enable_dpi_awareness,
@@ -29,6 +32,7 @@ from d4companion.live import (
     format_d4_trade_summary,
     is_diablo_foreground,
     play_triage_chime,
+    save_scan_debug_bundle,
 )
 from d4companion.models import Item
 from d4companion.overlay.control_center import ControlCenterDialog
@@ -194,6 +198,8 @@ class CompanionController:
         self.event_alerts = bool(self.settings.event_alerts)
         self.bridge_enabled = bool(self.settings.bridge_enabled)
         self.bridge_port = int(self.settings.bridge_port or DEFAULT_BRIDGE_PORT)
+        self.debug_captures = bool(debug_captures or self.settings.debug_captures)
+        self.auto_save_failed_scans = bool(self.settings.auto_save_failed_scans)
 
         self._scan_lock = threading.Lock()
         self._scanner_lock = threading.Lock()
@@ -595,8 +601,17 @@ class CompanionController:
 
         act_dbg = QAction(tr("tray_debug_caps", lang), set_menu, checkable=True)
         act_dbg.setChecked(self.debug_captures)
-        act_dbg.toggled.connect(lambda v: setattr(self, "debug_captures", v))
+        act_dbg.toggled.connect(self._toggle_debug_captures)
         set_menu.addAction(act_dbg)
+
+        act_dbg_fail = QAction(tr("tray_auto_save_failed", lang), set_menu, checkable=True)
+        act_dbg_fail.setChecked(self.auto_save_failed_scans)
+        act_dbg_fail.toggled.connect(self._toggle_auto_save_failed)
+        set_menu.addAction(act_dbg_fail)
+
+        act_open_dbg = QAction(tr("tray_open_debug_dir", lang), set_menu)
+        act_open_dbg.triggered.connect(self.open_debug_captures_dir)
+        set_menu.addAction(act_open_dbg)
 
         set_menu.addSeparator()
         act_rst = QAction(tr("tray_reset_gear", lang), set_menu)
@@ -632,6 +647,7 @@ class CompanionController:
                 existing.effective_game = self.effective_game
                 existing.triage_enabled = self.triage_enabled
                 existing.debug_captures = self.debug_captures
+                existing.auto_save_failed_scans = self.auto_save_failed_scans
                 existing.active_character = self.active_character
                 existing._current_page = max(0, min(5, initial_page))
                 existing._build_ui()
@@ -656,6 +672,8 @@ class CompanionController:
             triage_enabled=self.triage_enabled,
             triage_sound=self.triage_sound,
             debug_captures=self.debug_captures,
+            auto_save_failed_scans=self.auto_save_failed_scans,
+            debug_dir=_DEFAULT_DEBUG_DIR,
             active_character=self.active_character,
             triage_full_card=self.triage_full_card,
             event_alerts=self.event_alerts,
@@ -694,7 +712,9 @@ class CompanionController:
             on_toggle_triage_sound=lambda v: setattr(self, "triage_sound", v),
             on_toggle_event_alerts=self._toggle_event_alerts,
             on_toggle_bridge=self._toggle_bridge,
-            on_toggle_debug=lambda v: setattr(self, "debug_captures", v),
+            on_toggle_debug=self._toggle_debug_captures,
+            on_toggle_auto_save_failed=self._toggle_auto_save_failed,
+            on_open_debug_dir=self.open_debug_captures_dir,
             on_reset_gear=self._reset_equipped_gear,
             on_reset_codex=self._reset_codex,
             on_scan_stats_c=self.scan_character_stats_live,
@@ -1112,6 +1132,25 @@ class CompanionController:
         else:
             self.local_bridge.stop()
 
+    def _toggle_debug_captures(self, enabled: bool) -> None:
+        self.debug_captures = bool(enabled)
+        self.settings.debug_captures = self.debug_captures
+        self.settings.save()
+        self._rebuild_tray_menu()
+
+    def _toggle_auto_save_failed(self, enabled: bool) -> None:
+        self.auto_save_failed_scans = bool(enabled)
+        self.settings.auto_save_failed_scans = self.auto_save_failed_scans
+        self.settings.save()
+        self._rebuild_tray_menu()
+
+    def open_debug_captures_dir(self) -> None:
+        _DEFAULT_DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(str(_DEFAULT_DEBUG_DIR))  # type: ignore[attr-defined]
+        else:
+            webbrowser.open(_DEFAULT_DEBUG_DIR.as_uri())
+
     def _set_character(self, name: str) -> None:
         clean = (name or "Default").strip() or "Default"
         self.active_character = clean
@@ -1144,7 +1183,26 @@ class CompanionController:
         try:
             frame = capture_screen(target_foreground=False)
             scanner = self._get_scanner()
-            return scan_character_stats_image(frame.image_bgr, scanner.backend)
+            snap = scan_character_stats_image(frame.image_bgr, scanner.backend)
+            if self.debug_captures or (self.auto_save_failed_scans and (snap is None or snap.parsed_field_count == 0)):
+                import json
+                from datetime import datetime
+                import cv2
+
+                _DEFAULT_DEBUG_DIR.mkdir(parents=True, exist_ok=True)
+                ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
+                tag = "stats_ok" if (snap and snap.parsed_field_count > 0) else "stats_fail"
+                cv2.imwrite(str(_DEFAULT_DEBUG_DIR / f"{ts}_{tag}_screen.png"), frame.image_bgr)
+                diag = {
+                    "timestamp": ts,
+                    "tag": tag,
+                    "parsed": snap.to_dict() if snap else None,
+                    "raw_rows": snap.raw_rows if snap else [],
+                }
+                (_DEFAULT_DEBUG_DIR / f"{ts}_{tag}_diag.json").write_text(
+                    json.dumps(diag, indent=2, ensure_ascii=False), encoding="utf-8"
+                )
+            return snap
         except Exception:
             return None
 
@@ -1277,12 +1335,10 @@ class CompanionController:
         ).start()
 
     def _scan_worker(self, is_triage: bool) -> None:
+        frame = None
         try:
             t0 = time.perf_counter()
-            frame = capture_screen(
-                target_foreground=True,
-                debug_dir=_DEFAULT_DEBUG_DIR if (self.debug_captures and not is_triage) else None,
-            )
+            frame = capture_screen(target_foreground=True, debug_dir=None)
             scanner = self._get_scanner()
 
             if is_triage:
@@ -1318,6 +1374,18 @@ class CompanionController:
             )
             res.total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
+            problem_tag = classify_scan_problem(res)
+            if self.debug_captures or (self.auto_save_failed_scans and problem_tag is not None):
+                save_scan_debug_bundle(
+                    _DEFAULT_DEBUG_DIR,
+                    frame,
+                    res,
+                    is_triage=is_triage,
+                    problem_tag=problem_tag,
+                    build_id=self.active_build.id if self.active_build else None,
+                    stage=self.active_stage,
+                )
+
             anchor_rect = None
             if res.detection and res.detection.tooltips:
                 xs1 = [t.box.x1 for t in res.detection.tooltips]
@@ -1330,6 +1398,17 @@ class CompanionController:
                 res, anchor_rect, (frame.monitor_left, frame.monitor_top), is_triage
             )
         except Exception as exc:
+            if frame is not None and (self.debug_captures or self.auto_save_failed_scans):
+                save_scan_debug_bundle(
+                    _DEFAULT_DEBUG_DIR,
+                    frame,
+                    None,
+                    is_triage=is_triage,
+                    problem_tag="exception",
+                    error=traceback.format_exc(),
+                    build_id=self.active_build.id if self.active_build else None,
+                    stage=self.active_stage,
+                )
             if not is_triage:
                 self.signals.notice_ready.emit("Tarama Hatası" if self.lang == "tr" else "Scan Error", str(exc))
         finally:

@@ -1,5 +1,12 @@
 from .autostart import build_autostart_command, is_autostart_enabled, set_autostart_enabled
 from .capture import CaptureFrame, capture_screen
+from .debug_dump import (
+    classify_scan_problem,
+    clear_debug_dir,
+    count_debug_bundles,
+    prune_debug_dir,
+    save_scan_debug_bundle,
+)
 from .hotkey import Win32HotkeyListener, parse_hotkey
 from .local_bridge import (
     DEFAULT_BRIDGE_PORT,
@@ -35,8 +42,11 @@ __all__ = [
     "build_d4_trade_url",
     "build_poe2_trade_url",
     "capture_screen",
+    "classify_scan_problem",
+    "clear_debug_dir",
     "compute_crop_fingerprint",
     "compute_helltide_status",
+    "count_debug_bundles",
     "detect_foreground_game",
     "enable_dpi_awareness",
     "fetch_world_event_status",
@@ -51,5 +61,7 @@ __all__ = [
     "is_poe2_foreground",
     "parse_hotkey",
     "play_triage_chime",
+    "prune_debug_dir",
+    "save_scan_debug_bundle",
     "set_autostart_enabled",
 ]

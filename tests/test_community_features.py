@@ -425,3 +425,81 @@ def test_session_tracker_f6_hotkey_and_ui_rendering(tmp_path: Path) -> None:
     cc._boss_mat_spins["living_steel"].setValue(24)
     assert "Grigoire: <b>2</b>" in cc._boss_calc_out.text()
     cc.close()
+
+
+def test_ocr_debug_bundle_dumper_settings_and_pruning(tmp_path: Path) -> None:
+    import numpy as np
+    from d4companion.detection import DetectedTooltip, DetectionResult, TooltipBox
+    from d4companion.live import (
+        CaptureFrame,
+        classify_scan_problem,
+        clear_debug_dir,
+        count_debug_bundles,
+        save_scan_debug_bundle,
+    )
+    from d4companion.pipeline import ScanResult
+    from d4companion.state import UserSettings
+
+    # 1. Settings persistence for debug_captures & auto_save_failed_scans
+    sp = tmp_path / "user_settings.json"
+    s = UserSettings(debug_captures=True, auto_save_failed_scans=True)
+    s.save(sp)
+    s2 = UserSettings.load(sp)
+    assert s2.debug_captures is True
+    assert s2.auto_save_failed_scans is True
+
+    # 2. Problem classifier catches failed detection / unknown slot / no affixes / healthy
+    assert classify_scan_problem(ScanResult(found=False, error="No tooltip")) == "no_tooltip"
+    bad_item = Item(name="WEIRD RING", item_type="Ring", rarity="legendary", slot="unknown")
+    assert classify_scan_problem(ScanResult(found=True, items=[bad_item])) == "unknown_slot"
+    good_item = Item(
+        name="GOOD RING",
+        item_type="Legendary Ring",
+        rarity="legendary",
+        slot="ring",
+        affixes=[Affix(raw_text="+100 Dexterity", canonical_name="dexterity", display_name="Dexterity", value=100.0)],
+    )
+    assert classify_scan_problem(ScanResult(found=True, items=[good_item])) is None
+
+    # 3. Full diagnostic bundle save (screen + annotated + crop + JSON) & auto-pruning
+    img = np.zeros((360, 640, 3), dtype=np.uint8)
+    crop = np.full((120, 80, 3), 40, dtype=np.uint8)
+    frame = CaptureFrame(image_bgr=img, monitor_left=0, monitor_top=0, cursor_pos=(150, 120), elapsed_ms=12.5)
+    det = DetectionResult(
+        found=True,
+        tooltips=[DetectedTooltip(box=TooltipBox(100, 80, 180, 200), crop=crop, score=0.95, rarity_hint="legendary")],
+    )
+    res = ScanResult(found=True, items=[bad_item], detection=det, ocr_engine="winrt", total_ms=55.0)
+    dbg_dir = tmp_path / "debug-captures"
+
+    diag = save_scan_debug_bundle(
+        dbg_dir,
+        frame,
+        res,
+        problem_tag="unknown_slot",
+        build_id="rogue_dok",
+        stage="leveling",
+        max_bundles=2,
+    )
+    assert diag is not None and diag.exists()
+    data = json.loads(diag.read_text(encoding="utf-8"))
+    assert data["tag"] == "unknown_slot"
+    assert data["is_problem"] is True
+    assert (dbg_dir / data["files"]["screen"]).exists()
+    assert (dbg_dir / data["files"]["annotated"]).exists()
+    assert len(data["files"]["crops"]) == 1
+    assert (dbg_dir / data["files"]["crops"][0]).exists()
+
+    # Create 2 more bundles with max_bundles=2 -> oldest pruned automatically
+    import time as _t
+    _t.sleep(0.02)
+    save_scan_debug_bundle(dbg_dir, frame, res, problem_tag="no_affixes", max_bundles=2)
+    _t.sleep(0.02)
+    save_scan_debug_bundle(dbg_dir, frame, res, problem_tag="exception", error="boom", max_bundles=2)
+    n_bundles, n_files = count_debug_bundles(dbg_dir)
+    assert n_bundles == 2
+    assert n_files >= 6
+
+    cleared = clear_debug_dir(dbg_dir)
+    assert cleared == n_files
+    assert count_debug_bundles(dbg_dir) == (0, 0)

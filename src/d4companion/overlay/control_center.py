@@ -74,11 +74,14 @@ from d4companion.data.milestones import PROGRESSION_MILESTONES
 from d4companion.i18n import slot_label, tr
 from d4companion.live import (
     DEFAULT_BRIDGE_PORT,
+    clear_debug_dir,
+    count_debug_bundles,
     fetch_world_event_status,
     generate_bookmarklet_js,
     is_autostart_enabled,
     set_autostart_enabled,
 )
+from d4companion.paths import get_poe2_builds_dir, get_runtime_root
 from d4companion.overlay.poe2_pages import (
     build_poe2_builds_page,
     build_poe2_crafting_page,
@@ -89,7 +92,6 @@ from d4companion.overlay.poe2_pages import (
 )
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.parsing import CharacterStatsSnapshot, scan_character_stats_image
-from d4companion.paths import get_poe2_builds_dir
 from d4companion.poe2 import Poe2BuildProfile, discover_poe2_builds
 from d4companion.state import GearLedger, ProgressStore, SessionTracker, TownChecklist
 
@@ -368,6 +370,8 @@ class ControlCenterDialog(QDialog):
         triage_enabled: bool = False,
         triage_sound: bool = True,
         debug_captures: bool = False,
+        auto_save_failed_scans: bool = True,
+        debug_dir: Path | None = None,
         active_character: str = "Default",
         triage_full_card: bool = False,
         event_alerts: bool = True,
@@ -407,6 +411,8 @@ class ControlCenterDialog(QDialog):
         on_toggle_event_alerts: Callable[[bool], None] | None = None,
         on_toggle_bridge: Callable[[bool], None] | None = None,
         on_toggle_debug: Callable[[bool], None] | None = None,
+        on_toggle_auto_save_failed: Callable[[bool], None] | None = None,
+        on_open_debug_dir: Callable[[], None] | None = None,
         on_reset_gear: Callable[[], None] | None = None,
         on_reset_codex: Callable[[], None] | None = None,
         on_scan_stats_c: Callable[[], CharacterStatsSnapshot | None] | None = None,
@@ -438,6 +444,8 @@ class ControlCenterDialog(QDialog):
         self.triage_enabled = triage_enabled
         self.triage_sound = triage_sound
         self.debug_captures = debug_captures
+        self.auto_save_failed_scans = auto_save_failed_scans
+        self.debug_dir = debug_dir if debug_dir is not None else (get_runtime_root() / "debug-captures")
         self.active_character = (active_character or "Default").strip() or "Default"
         self.triage_full_card = triage_full_card
         self.event_alerts = event_alerts
@@ -482,6 +490,8 @@ class ControlCenterDialog(QDialog):
         self._cb_toggle_event_alerts = on_toggle_event_alerts
         self._cb_toggle_bridge = on_toggle_bridge
         self._cb_toggle_debug = on_toggle_debug
+        self._cb_toggle_auto_save_failed = on_toggle_auto_save_failed
+        self._cb_open_debug_dir = on_open_debug_dir
         self._cb_reset_gear = on_reset_gear
         self._cb_reset_codex = on_reset_codex
         self._cb_scan_stats_c = on_scan_stats_c
@@ -2227,6 +2237,33 @@ class ControlCenterDialog(QDialog):
         cb_dbg.setChecked(self.debug_captures)
         cb_dbg.toggled.connect(lambda v: self._call_opt(self._cb_toggle_debug, v, "debug_captures"))
         c2l.addWidget(cb_dbg)
+
+        cb_dbg_fail = QCheckBox(tr("tray_auto_save_failed", self.lang))
+        cb_dbg_fail.setChecked(self.auto_save_failed_scans)
+        cb_dbg_fail.toggled.connect(
+            lambda v: self._call_opt(self._cb_toggle_auto_save_failed, v, "auto_save_failed_scans")
+        )
+        c2l.addWidget(cb_dbg_fail)
+
+        dbg_row = QHBoxLayout()
+        dbg_row.setSpacing(8)
+        n_bundles, n_files = count_debug_bundles(self.debug_dir)
+        self._dbg_count_lbl = QLabel(
+            f"debug-captures/: {n_bundles} paket ({n_files} dosya)"
+            if self.lang == "tr"
+            else f"debug-captures/: {n_bundles} bundles ({n_files} files)"
+        )
+        self._dbg_count_lbl.setStyleSheet("color: #9e9488; font-size: 11px;")
+        dbg_row.addWidget(self._dbg_count_lbl, 1)
+
+        b_open_dbg = QPushButton(tr("btn_open_debug_dir", self.lang))
+        b_open_dbg.clicked.connect(self._on_open_debug_dir_click)
+        dbg_row.addWidget(b_open_dbg)
+
+        b_clr_dbg = QPushButton(tr("btn_clear_debug_dir", self.lang))
+        b_clr_dbg.clicked.connect(self._on_clear_debug_dir_click)
+        dbg_row.addWidget(b_clr_dbg)
+        c2l.addLayout(dbg_row)
         vl.addWidget(c2)
 
         # Card 2.5: Alerts, Browser Bridge & Windows Startup
@@ -2317,6 +2354,26 @@ class ControlCenterDialog(QDialog):
     def _on_reset_codex_click(self) -> None:
         if self._cb_reset_codex is not None:
             self._cb_reset_codex()
+
+    def _on_open_debug_dir_click(self) -> None:
+        if self._cb_open_debug_dir is not None:
+            self._cb_open_debug_dir()
+            return
+        self.debug_dir.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(str(self.debug_dir))  # type: ignore[attr-defined]
+        else:
+            webbrowser.open(self.debug_dir.as_uri())
+
+    def _on_clear_debug_dir_click(self) -> None:
+        clear_debug_dir(self.debug_dir)
+        n_b, n_f = count_debug_bundles(self.debug_dir)
+        if hasattr(self, "_dbg_count_lbl"):
+            self._dbg_count_lbl.setText(
+                f"debug-captures/: {n_b} paket ({n_f} dosya)"
+                if self.lang == "tr"
+                else f"debug-captures/: {n_b} bundles ({n_f} files)"
+            )
 
     def _on_engine_pick(self, engine_key: str) -> None:
         self.engine_name = str(engine_key)
