@@ -12,7 +12,7 @@ from .evaluator import (
     evaluate_item,
 )
 from .exporter import export_d4lf_yaml, export_filter_checklist
-from .importer import ImportResult, import_build, parse_build_text
+from .importer import ImportResult, extract_build_source_url, import_build, parse_build_text
 from .loader import load_build_profile
 from .schema import (
     BUILD_SCHEMA_VERSION,
@@ -82,6 +82,7 @@ __all__ = [
     "evaluate_trade_value",
     "export_d4lf_yaml",
     "export_filter_checklist",
+    "extract_build_source_url",
     "generate_smart_skill_order",
     "import_build",
     "load_build_profile",

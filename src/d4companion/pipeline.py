@@ -186,10 +186,35 @@ class TooltipScanner:
                     eq_when = None
                     dup_notes = None
                     if active_ledger is not None and not it.is_equipped:
-                        rec = active_ledger.get_equipped(active_build.id, it.slot, character=active_char)
-                        if rec is not None:
+                        eq_recs = active_ledger.get_equipped_list(
+                            active_build.id, it.slot, character=active_char
+                        )
+                        if len(eq_recs) == 1:
+                            rec = eq_recs[0]
                             eq_ref = rec.item
                             eq_when = rec.age_label(lang=effective_lang)
+                        elif len(eq_recs) > 1:
+                            # For twin slots (Ring 1 & Ring 2, 1H Weapon 1 & 2), compare against the weaker
+                            # equipped piece (or whichever yields the stronger upgrade delta) so the player
+                            # immediately sees whether a drop replaces their weaker ring/weapon!
+                            status_rank = {"UPGRADE": 2, "SIDEGRADE": 1, "DOWNGRADE": 0}
+                            best_rec = eq_recs[0]
+                            best_key = (-1, -99999)
+                            for rec in eq_recs:
+                                cmp_probe = compare_items(
+                                    candidate=it,
+                                    equipped=rec.item,
+                                    build=active_build,
+                                    lang=effective_lang,
+                                )
+                                ip_d = (it.item_power or 0) - (rec.item.item_power or 0)
+                                key = (status_rank.get(cmp_probe.status, 0), ip_d)
+                                if key > best_key:
+                                    best_key = key
+                                    best_rec = rec
+                            eq_ref = best_rec.item
+                            slot_tag = best_rec.slot.replace("_", " ").title()
+                            eq_when = f"{slot_tag} • {best_rec.age_label(lang=effective_lang)}"
                         dup_notes = active_ledger.find_duplicate_resistance_notes(
                             active_build.id, it, character=active_char, lang=effective_lang
                         )

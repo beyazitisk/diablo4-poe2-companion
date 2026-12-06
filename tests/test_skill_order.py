@@ -958,3 +958,220 @@ def test_control_center_is_non_modal_and_helpers_stay_interactive(tmp_path: Path
     ctrl._event_timer.stop()
     ctrl._game_detect_timer.stop()
     ctrl.tray.hide()
+
+
+def test_leveling_stage_ip_trap_fix_upgrade_deltas_and_source_url(tmp_path: Path):
+    from d4companion.builds import (
+        AffixPriority,
+        SlotRules,
+        StageConfig,
+        compare_items,
+        evaluate_item,
+        extract_build_source_url,
+    )
+    from d4companion.models import Affix, Item
+
+    # 1. Existing saved YAML without 'leveling' stage gets 'leveling' auto-synthesized at index 0
+    barb = load_build_profile(BUILDS_DIR / "barbarian_earthquake_berserker.yaml")
+    assert "leveling" in barb.stages
+    assert next(iter(barb.stages.keys())) == "leveling"
+    assert barb.stages["leveling"].min_item_power == 0
+
+    # 2. Level 36 Pants (IP 284) with 3 matching affixes:
+    #    - Endgame IP floor (750): SALVAGE with accurate IP-gate headline (NOT 'Only 3/3 desired affixes')
+    #    - Leveling stage (min_item_power=0): KEEP!
+    rogue_lvl = BuildProfile(
+        id="rogue_lvl_ip_test",
+        name="Dance of Knives Leveling Rogue",
+        class_name="Rogue",
+        description="Imported from Maxroll (Leveling 1 - 70 variant): https://maxroll.gg/d4/build-guides/dance-of-knives-rogue-leveling-guide",
+        min_item_power=750,
+        stages={
+            "leveling": StageConfig(id="leveling", label="Leveling (Lv 1-60)", min_item_power=0, min_rarity="rare", min_matches_keep=2, min_ga=0, ignore_uniques=True),
+            "endgame": StageConfig(id="endgame", label="Endgame", min_item_power=800, min_rarity="legendary", min_matches_keep=3, min_ga=1),
+        },
+        slots={
+            "pants": SlotRules(
+                slot="pants",
+                min_rarity="rare",
+                min_matches_keep=3,
+                affixes=[
+                    AffixPriority("dexterity", "core", display_name="Dexterity"),
+                    AffixPriority("maximum_life", "core", display_name="Maximum Life"),
+                    AffixPriority("armor", "high", display_name="Armor"),
+                ],
+            )
+        },
+    )
+    pants = Item(
+        name="EXCEPTIONAL LEGGINGS",
+        rarity="legendary",
+        slot="pants",
+        item_type="Legendary Pants",
+        item_power=284,
+        affixes=[
+            Affix("dexterity", "Dexterity", "+14 Dexterity", value=14.0),
+            Affix("maximum_life", "Maximum Life", "+98 Maximum Life", value=98.0),
+            Affix("armor", "Armor", "+200 Armor", value=200.0),
+        ],
+    )
+    ev_strict = evaluate_item(pants, rogue_lvl, lang="en")
+    assert ev_strict.verdict == "SALVAGE"
+    assert "Good affixes (3/3)" in ev_strict.headline and "284" in ev_strict.headline
+
+    ev_lvl = evaluate_item(pants, rogue_lvl.with_stage("leveling"), lang="en")
+    assert ev_lvl.verdict == "KEEP"
+
+    # 3. Item Power tie-breaker (+60 IP with same matched affixes -> UPGRADE + prominent Item Power delta)
+    eq_pants = Item(
+        name="OLD LEGGINGS",
+        rarity="rare",
+        slot="pants",
+        item_type="Rare Pants",
+        item_power=220,
+        is_equipped=True,
+        affixes=[
+            Affix("dexterity", "Dexterity", "+14 Dexterity", value=14.0),
+            Affix("maximum_life", "Maximum Life", "+98 Maximum Life", value=98.0),
+            Affix("armor", "Armor", "+200 Armor", value=200.0),
+        ],
+    )
+    cmp_res = compare_items(pants, eq_pants, rogue_lvl.with_stage("leveling"), lang="en")
+    assert cmp_res.status == "UPGRADE"
+    assert any("Item Power: +64" in d for d in cmp_res.deltas)
+
+    # 4. Source URL extraction for 1-Click Refresh
+    assert (
+        extract_build_source_url(rogue_lvl)
+        == "https://maxroll.gg/d4/build-guides/dance-of-knives-rogue-leveling-guide"
+    )
+    assert extract_build_source_url(barb) is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PySide6 Windows widget test")
+def test_f4_mini_mode_layout_persistence_and_control_center_stage_refresh(tmp_path: Path):
+    from PySide6.QtWidgets import QApplication
+
+    from d4companion.builds import StageConfig
+    from d4companion.data import DlcConfig
+    from d4companion.overlay.control_center import ControlCenterDialog
+    from d4companion.overlay.paragon_helper import ParagonHelperWindow
+    from d4companion.overlay.skill_tree_helper import SkillTreeHelperWindow
+    from d4companion.state import GearLedger, ProgressStore, TownChecklist, UserSettings
+
+    app = QApplication.instance() or QApplication([])
+    prog = ProgressStore(tmp_path / "prog_mini.json")
+    settings_path = tmp_path / "user_settings_mini.json"
+    settings = UserSettings.load(settings_path)
+
+    build = BuildProfile(
+        id="rogue_mini_ui",
+        name="Dance of Knives Leveling Rogue",
+        class_name="Rogue",
+        description="Imported from Maxroll: https://maxroll.gg/d4/build-guides/dance-of-knives-rogue-leveling-guide",
+        stages={
+            "leveling": StageConfig(id="leveling", label="Leveling (Lv 1-60)", min_item_power=0, min_rarity="rare", min_matches_keep=2),
+            "endgame": StageConfig(id="endgame", label="Endgame", min_item_power=800, min_rarity="legendary", min_matches_keep=3, min_ga=1),
+        },
+        skills=SkillBuildSpec(
+            skill_bar=["Shadow Step", "Dash", "Shadow Clone", "Dance of Knives", "Dark Shroud", "Poison Imbuement"],
+            phases=[
+                SkillPhase(
+                    name="Getting Started",
+                    steps=[
+                        SkillStep(step=1, skill="Blade Shift", cluster="Basic", action="active", rank=1, max_rank=1),
+                        SkillStep(step=2, skill="Dance of Knives", cluster="Agility", action="active", rank=1, max_rank=5),
+                        SkillStep(step=3, skill="Dash", cluster="Agility", action="active", rank=1, max_rank=1),
+                    ],
+                )
+            ],
+        ),
+    )
+
+    def _save_lo(key: str, lo: dict[str, int]) -> None:
+        settings.window_layouts[key] = dict(lo)
+        settings.save(settings_path)
+
+    win = SkillTreeHelperWindow(
+        progress=prog,
+        dlc_config=DlcConfig(),
+        lang="en",
+        on_layout_changed=lambda lo: _save_lo("skill_helper", lo),
+    )
+    win.set_context(build, DlcConfig(), "en")
+    win.show()
+    app.processEvents()
+
+    # Toggle Mini Combat Bar -> shrinks cleanly, hides tabs, shows Next Skill + Combo
+    win.set_mini_mode(True)
+    app.processEvents()
+    assert win.is_mini_mode
+    assert win._mini_panel.isVisible()
+    assert not win._tabs.isVisible()
+    assert win.height() <= 230
+    assert "Blade Shift" in win._mini_next_lbl.text()
+
+    # Clicking Next inside Mini Mode advances step & updates Mini Combo live
+    win._on_mark_next_done()
+    app.processEvents()
+    assert "Dance of Knives" in win._mini_next_lbl.text()
+
+    # Adjust opacity & save layout -> reload UserSettings -> restore on fresh window!
+    win._opacity.setValue(82)
+    win.move(90, 110)
+    win._schedule_layout_save(immediate=True)
+    reloaded = UserSettings.load(settings_path)
+    assert reloaded.window_layouts["skill_helper"]["opacity"] == 82
+    assert reloaded.window_layouts["skill_helper"]["mini"] == 1
+
+    win2 = SkillTreeHelperWindow(progress=prog, dlc_config=DlcConfig(), lang="en")
+    win2.set_context(build, DlcConfig(), "en")
+    win2.apply_saved_layout(reloaded.window_layouts["skill_helper"])
+    assert win2.is_mini_mode
+    assert win2._opacity.value() == 82
+    win2.set_mini_mode(False)
+    assert not win2.is_mini_mode and win2.height() >= 480
+
+    # Paragon helper layout save/restore
+    pwin = ParagonHelperWindow(
+        progress=prog,
+        lang="en",
+        on_layout_changed=lambda lo: _save_lo("paragon_helper", lo),
+    )
+    pwin._opacity.setValue(77)
+    pwin._schedule_layout_save(immediate=True)
+    reloaded2 = UserSettings.load(settings_path)
+    assert reloaded2.window_layouts["paragon_helper"]["opacity"] == 77
+
+    # Control Center top-bar Stage dropdown + Refresh button state
+    bdir = tmp_path / "cc_builds"
+    bdir.mkdir()
+    (bdir / "01_rogue.yaml").write_text(
+        "schema_version: '1.2'\nid: rogue_mini_ui\nname: Dance of Knives Leveling Rogue\nclass: Rogue\n"
+        "description: 'Imported from Maxroll: https://maxroll.gg/d4/build-guides/dance-of-knives-rogue-leveling-guide'\n"
+        "slots:\n  helm:\n    affixes:\n      - key: dexterity\n",
+        encoding="utf-8",
+    )
+    stage_hits: list[str | None] = []
+    cc = ControlCenterDialog(
+        builds_dir=bdir,
+        active_build=build.with_stage("leveling"),
+        dlc_config=DlcConfig(),
+        progress=prog,
+        ledger=GearLedger(tmp_path / "g.json"),
+        town_checklist=TownChecklist(),
+        lang="en",
+        initial_page=1,
+        on_set_stage=lambda s: stage_hits.append(s),
+    )
+    assert hasattr(cc, "_stage_cb") and cc._stage_cb.currentData() == "leveling"
+    assert hasattr(cc, "_btn_refresh_build") and cc._btn_refresh_build.isEnabled()
+    cc._stage_cb.setCurrentIndex(2)  # switch to 'endgame'
+    app.processEvents()
+    assert stage_hits == ["endgame"]
+
+    for w in (win, win2, pwin, cc):
+        w.hide()
+        w.close()
+        w.deleteLater()
+    app.processEvents()

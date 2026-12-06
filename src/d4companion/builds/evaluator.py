@@ -526,19 +526,22 @@ def compare_items(
         if cv is not None and ev is not None and abs(cv - ev) >= 1.0:
             deltas.append(f"{label}: {cv - ev:+.0f}")
 
-    # Item Power delta
+    # Item Power delta (placed prominently right after affix count so upgrade badges show +IP immediately)
+    ip_diff = 0
     if candidate.item_power is not None and equipped.item_power is not None and candidate.item_power != equipped.item_power:
-        deltas.append(f"Item Power: {candidate.item_power - equipped.item_power:+d}")
+        ip_diff = candidate.item_power - equipped.item_power
+        insert_at = min(2, len(deltas))
+        deltas.insert(insert_at, f"Item Power: {ip_diff:+d}")
 
-    # Decide clear status
-    if c_w >= e_w + 0.75 or (abs(c_w - e_w) < 0.75 and shared_val_delta > 0.08):
+    # Decide clear status (including significant Item Power tie-breaker during leveling)
+    if c_w >= e_w + 0.75 or (abs(c_w - e_w) < 0.75 and (shared_val_delta > 0.08 or ip_diff >= 25)):
         status: UpgradeStatus = "UPGRADE"
         summary = (
             f"{build.name} için daha güçlü ({c_n} uyan stat, üstündeki: {e_n})"
             if lang == "tr"
             else f"Better for {build.name} ({c_n} matched affixes vs {e_n} equipped)"
         )
-    elif e_w >= c_w + 0.75 or (abs(c_w - e_w) < 0.75 and shared_val_delta < -0.08):
+    elif e_w >= c_w + 0.75 or (abs(c_w - e_w) < 0.75 and (shared_val_delta < -0.08 or ip_diff <= -25)):
         status = "DOWNGRADE"
         summary = (
             f"Üstündeki '{equipped.name}' eşyasından daha zayıf ({c_n} uyan stat, üstündeki: {e_n})"
@@ -1047,13 +1050,28 @@ def _evaluate_item_core(
             upgrade_comparison=upgrade_cmp,
         )
 
-    return EvaluationResult(
-        verdict="SALVAGE",
-        headline=(
+    if below_ip and n_matched >= max(1, rules.min_matches_keep - 1):
+        salvage_headline = (
+            f"Statlar iyi ({n_matched}/{n_total}) ama Item Power ({item.item_power}) aşama sınırının ({build.min_item_power}) altında — Sv 60 altındaysan 'Leveling' aşamasını seç."
+            if lang == "tr"
+            else f"Good affixes ({n_matched}/{n_total}), but Item Power ({item.item_power}) is below stage min {build.min_item_power} — switch stage to Leveling if under Lv 60."
+        )
+    elif below_ga and n_matched >= rules.min_matches_keep:
+        salvage_headline = (
+            f"Statlar iyi ({n_matched}/{n_total}) ama bu aşama en az {rules.min_ga} Greater Affix (GA) istiyor."
+            if lang == "tr"
+            else f"Good affixes ({n_matched}/{n_total}), but this stage requires at least {rules.min_ga} Greater Affix (GA)."
+        )
+    else:
+        salvage_headline = (
             f"{slbl} için sadece {n_matched}/{n_total} hedef stat tuttu (en az {rules.min_matches_keep} gerekir)."
             if lang == "tr"
             else f"Only {n_matched}/{n_total} desired affixes for {item.slot} (need {rules.min_matches_keep})."
-        ),
+        )
+
+    return EvaluationResult(
+        verdict="SALVAGE",
+        headline=salvage_headline,
         build_id=build.id,
         build_name=build.name,
         item_name=item.name,

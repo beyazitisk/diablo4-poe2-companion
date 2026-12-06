@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from typing import Callable
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -128,6 +130,7 @@ class ParagonHelperWindow(QWidget):
         self,
         progress: ProgressStore,
         lang: str = "en",
+        on_layout_changed: Callable[[dict[str, int]], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(
@@ -136,6 +139,12 @@ class ParagonHelperWindow(QWidget):
         )
         self.progress = progress
         self.lang = lang
+        self._on_layout_changed = on_layout_changed
+        self._applying_layout: bool = False
+        self._layout_timer = QTimer(self)
+        self._layout_timer.setSingleShot(True)
+        self._layout_timer.setInterval(350)
+        self._layout_timer.timeout.connect(self._emit_layout_saved)
         self._build: BuildProfile | None = None
         self._board_idx: int = 0
 
@@ -160,7 +169,7 @@ class ParagonHelperWindow(QWidget):
         self._opacity.setRange(55, 100)
         self._opacity.setValue(94)
         self._opacity.setFixedWidth(70)
-        self._opacity.valueChanged.connect(lambda v: self.setWindowOpacity(v / 100.0))
+        self._opacity.valueChanged.connect(self._on_opacity_changed)
         hdr.addWidget(self._opacity)
         root.addLayout(hdr)
 
@@ -426,3 +435,70 @@ class ParagonHelperWindow(QWidget):
             self._build.id, self._build.paragon.glyph_priority, lang=self.lang
         )
         self._glyph_next_lbl.setText(f"Pit: {advice}")
+
+    def _on_opacity_changed(self, value: int) -> None:
+        self.setWindowOpacity(value / 100.0)
+        self._schedule_layout_save()
+
+    def export_layout(self) -> dict[str, int]:
+        return {
+            "x": int(self.x()),
+            "y": int(self.y()),
+            "w": max(360, int(self.width())),
+            "h": max(460, int(self.height())),
+            "opacity": int(self._opacity.value()),
+        }
+
+    def apply_saved_layout(self, layout: dict[str, int] | None) -> None:
+        if not isinstance(layout, dict) or not layout:
+            return
+        self._applying_layout = True
+        try:
+            w = max(360, min(1200, int(layout.get("w", 450))))
+            h = max(460, min(1300, int(layout.get("h", 760))))
+            op = max(55, min(100, int(layout.get("opacity", 94))))
+            self._opacity.setValue(op)
+            self.setWindowOpacity(op / 100.0)
+            self.resize(w, h)
+            if "x" in layout and "y" in layout:
+                x, y = int(layout["x"]), int(layout["y"])
+                screens = QGuiApplication.screens()
+                if screens:
+                    on_any = any(
+                        s.availableGeometry().contains(x + 40, y + 40) for s in screens
+                    )
+                    if not on_any:
+                        g = screens[0].availableGeometry()
+                        x = max(g.x() + 12, min(x, g.x() + g.width() - self.width() - 12))
+                        y = max(g.y() + 12, min(y, g.y() + g.height() - self.height() - 12))
+                self.move(x, y)
+        finally:
+            self._applying_layout = False
+
+    def _schedule_layout_save(self, immediate: bool = False) -> None:
+        if self._applying_layout or self._on_layout_changed is None:
+            return
+        if immediate:
+            self._layout_timer.stop()
+            self._emit_layout_saved()
+        else:
+            self._layout_timer.start()
+
+    def _emit_layout_saved(self) -> None:
+        if self._applying_layout or self._on_layout_changed is None:
+            return
+        self._on_layout_changed(self.export_layout())
+
+    def moveEvent(self, event) -> None:  # noqa: N802
+        super().moveEvent(event)
+        if self.isVisible():
+            self._schedule_layout_save()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.isVisible():
+            self._schedule_layout_save()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._schedule_layout_save(immediate=True)
+        super().hideEvent(event)

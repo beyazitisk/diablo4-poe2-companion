@@ -216,6 +216,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "combo_guide_lbl": "Guide Tip:",
         "combo_check_hint": "Check off skill points below to tailor this combo live to your current level.",
         "combo_preview_hdr": "Best Skill Combo & Combat Rotation",
+        "btn_mini_mode": "▾ Mini",
+        "btn_expand_mode": "▴ Expand",
+        "mini_next_done_btn": "✓ Next",
+        "stage_selector_lbl": "Stage:",
+        "btn_refresh_build": "↻ Refresh",
         # Paragon Helper
         "paragon_helper_title": "Paragon & Glyph Helper",
         "prev_btn": "Prev",
@@ -524,6 +529,11 @@ _STRINGS: dict[str, dict[str, str]] = {
         "combo_guide_lbl": "Rehber İpucu:",
         "combo_check_hint": "Aşağıdaki puanları işaretledikçe kombo mevcut seviyene göre anlık güncellenir.",
         "combo_preview_hdr": "En İyi Yetenek Kombosu & Savaş Rotasyonu",
+        "btn_mini_mode": "▾ Mini",
+        "btn_expand_mode": "▴ Genişlet",
+        "mini_next_done_btn": "✓ Verdim",
+        "stage_selector_lbl": "Aşama:",
+        "btn_refresh_build": "↻ Güncelle",
         # Paragon Helper
         "paragon_helper_title": "Paragon & Glyph Yardımcısı",
         "prev_btn": "Önceki",

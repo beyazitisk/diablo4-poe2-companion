@@ -1390,6 +1390,10 @@ def import_maxroll_url(
     activity_trees_list = _extract_maxroll_activity_trees(chosen, lu)
 
     variant_name = chosen.get("name", "Endgame")
+    is_lvl_guide = any(
+        tok in f"{build_name} {variant_name} {url}".lower()
+        for tok in ("leveling", "1 - 60", "1 - 70", "1-60", "1-70")
+    )
     build_id = slugify_affix(f"{class_name}_{build_name}")[:48]
     result_dict: dict[str, Any] = {
         "schema_version": "1.2",
@@ -1397,10 +1401,18 @@ def import_maxroll_url(
         "name": build_name,
         "class": class_name,
         "description": f"Imported from Maxroll ({variant_name} variant): {url}",
-        "min_item_power": 750,
+        "min_item_power": 0 if is_lvl_guide else 750,
         "stages": {
+            "leveling": {
+                "label": "Leveling (Lv 1-60)",
+                "min_item_power": 0,
+                "min_rarity": "rare",
+                "min_matches_keep": 2,
+                "min_ga": 0,
+                "ignore_uniques": True,
+            },
             "starter": {
-                "label": "Starter (Leveling / T1)",
+                "label": "Starter (Early T1)",
                 "min_item_power": 700,
                 "min_rarity": "rare",
                 "min_matches_keep": 2,

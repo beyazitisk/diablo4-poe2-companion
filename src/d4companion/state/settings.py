@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 from d4companion.data import DlcConfig
 from d4companion.paths import get_runtime_root
@@ -30,6 +31,7 @@ class UserSettings:
     event_alerts: bool = True
     bridge_enabled: bool = True
     bridge_port: int = 18444
+    window_layouts: dict[str, dict[str, int]] = field(default_factory=dict)
 
     @property
     def dlc_config(self) -> DlcConfig:
@@ -65,6 +67,20 @@ class UserSettings:
             last_g = str(raw.get("last_active_game", "d4")).strip().lower()
             if last_g not in ("d4", "poe2"):
                 last_g = "d4"
+            raw_layouts = raw.get("window_layouts")
+            clean_layouts: dict[str, dict[str, int]] = {}
+            if isinstance(raw_layouts, dict):
+                for wk, wv in raw_layouts.items():
+                    if isinstance(wv, dict):
+                        clean_entry: dict[str, int] = {}
+                        for fk, fv in wv.items():
+                            try:
+                                clean_entry[str(fk)] = int(fv)
+                            except (TypeError, ValueError):
+                                continue
+                        if clean_entry:
+                            clean_layouts[str(wk)] = clean_entry
+
             obj = cls(
                 language=lang,
                 game_mode=gmode,
@@ -84,6 +100,7 @@ class UserSettings:
                 event_alerts=bool(raw.get("event_alerts", True)),
                 bridge_enabled=bool(raw.get("bridge_enabled", True)),
                 bridge_port=int(raw.get("bridge_port", 18444)),
+                window_layouts=clean_layouts,
             )
             obj._path = path  # type: ignore[attr-defined]
             return obj

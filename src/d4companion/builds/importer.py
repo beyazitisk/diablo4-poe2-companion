@@ -20,6 +20,16 @@ from .loader import load_build_profile
 from .maxroll_importer import import_maxroll_url, is_maxroll_url
 from .schema import BuildProfile
 
+_SOURCE_URL_RE = re.compile(r"https?://[^\s'\"<>)\]]+", re.I)
+
+
+def extract_build_source_url(profile: BuildProfile | None) -> str | None:
+    """Extract the original Maxroll / D4Builds URL stored in a BuildProfile description, if present."""
+    if profile is None or not profile.description:
+        return None
+    m = _SOURCE_URL_RE.search(profile.description)
+    return m.group(0).rstrip(".,;:") if m else None
+
 _ABBREV_MAP: dict[str, str] = {
     "cdr": "Cooldown Reduction",
     "csc": "Critical Strike Chance",

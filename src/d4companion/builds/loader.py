@@ -126,6 +126,20 @@ def _parse_stages(raw_stages: dict[str, Any]) -> dict[str, StageConfig]:
                 if isinstance(v, dict)
             },
         )
+    # Auto-provide a Leveling (Lv 1-60) stage (min_item_power=0) on any multi-stage build
+    # so pre-Torment players never get false SALVAGE verdicts from the 700/750 Item Power floor.
+    if stages and "leveling" not in stages:
+        lvl_stage = StageConfig(
+            id="leveling",
+            label="Leveling (Lv 1-60)",
+            description="Pre-Torment leveling (no Item Power floor, Rare+ accepted).",
+            min_item_power=0,
+            min_rarity="rare",
+            min_matches_keep=2,
+            min_ga=0,
+            ignore_uniques=True,
+        )
+        stages = {"leveling": lvl_stage, **stages}
     return stages
 
 

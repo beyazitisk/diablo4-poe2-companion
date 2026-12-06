@@ -187,8 +187,10 @@ def get_season_blessings_profiles(lang: str = "en") -> dict[str, SeasonBlessings
 def is_leveling_build(build: BuildProfile | None) -> bool:
     if build is None:
         return False
-    if build.active_stage and build.active_stage.lower() == "starter":
+    if build.active_stage and build.active_stage.lower() in ("leveling", "starter"):
         return True
+    if build.active_stage and build.active_stage.lower() in ("ancestral", "endgame"):
+        return False
     blob = f"{build.name} {build.description}".lower()
     return "leveling" in blob or "1 - 60" in blob or "1 - 70" in blob or "1-60" in blob or "1-70" in blob
 

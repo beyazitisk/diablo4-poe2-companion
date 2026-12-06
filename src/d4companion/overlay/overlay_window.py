@@ -469,13 +469,26 @@ class OverlayCard(QWidget):
         esc = html.escape
         lang = self.lang
         sub = ev.reroll_suggestion if ev.verdict == "ENCHANT" and ev.reroll_suggestion else ev.headline
-        up_tag = f" &bull; <b>{esc(upgrade_label(ev.upgrade_comparison.status, lang))}</b>" if ev.upgrade_comparison else ""
+        up_tag = ""
+        if ev.upgrade_comparison is not None:
+            uc = ev.upgrade_comparison
+            ubg, ufg, _ = _UPGRADE_THEME.get(uc.status, _UPGRADE_THEME["SIDEGRADE"])
+            ip_bit = next((d for d in uc.deltas if d.startswith("Item Power:")), "")
+            short_ip = f" ({ip_bit.replace('Item Power: ', '')} IP)" if ip_bit else ""
+            up_tag = (
+                f"<div style='margin-top:3px;'>"
+                f"<span style='background-color:{ubg}; color:{ufg}; font-weight:700; font-size:10.5px;'>"
+                f"&nbsp;{esc(upgrade_label(uc.status, lang))}{esc(short_ip)}&nbsp;</span>"
+                f" <span style='color:#9e9488; font-size:10.5px;'>{esc(tr('vs_equipped', lang))} {esc(uc.equipped_name)}</span>"
+                f"</div>"
+            )
         self._body.setText(
             f"<span style='background-color:{badge_bg}; color:{badge_fg}; font-weight:700; font-size:12px;'>"
             f"&nbsp;&nbsp;{esc(verdict_label(ev.verdict, lang))}&nbsp;&nbsp;</span>"
             f"&nbsp;<b style='color:#f5e6c8; font-size:12px;'>{esc(ev.item_name)}</b>"
-            f"<div style='color:#c7bfb2; font-size:11px; margin-top:3px;'>{esc(sub)}{up_tag} "
+            f"<div style='color:#c7bfb2; font-size:11px; margin-top:3px;'>{esc(sub)} "
             f"<span style='color:#7d7469;'>({elapsed_ms:.0f} ms)</span></div>"
+            f"{up_tag}"
         )
         self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)
 

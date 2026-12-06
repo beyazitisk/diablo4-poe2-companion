@@ -3,10 +3,11 @@ from __future__ import annotations
 import html
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import yaml
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -110,6 +111,7 @@ class SkillTreeHelperWindow(QWidget):
         progress: ProgressStore,
         dlc_config: DlcConfig | None = None,
         lang: str = "en",
+        on_layout_changed: Callable[[dict[str, int]], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(
@@ -119,6 +121,14 @@ class SkillTreeHelperWindow(QWidget):
         self.progress = progress
         self.dlc_config = dlc_config or DlcConfig()
         self.lang = lang
+        self._on_layout_changed = on_layout_changed
+        self._applying_layout: bool = False
+        self._mini_mode: bool = False
+        self._expanded_size: tuple[int, int] = (524, 860)
+        self._layout_timer = QTimer(self)
+        self._layout_timer.setSingleShot(True)
+        self._layout_timer.setInterval(350)
+        self._layout_timer.timeout.connect(self._emit_layout_saved)
         self._build: BuildProfile | None = None
         self._last_build_id: str | None = None
 
@@ -164,9 +174,18 @@ class SkillTreeHelperWindow(QWidget):
         self._opacity = QSlider(Qt.Orientation.Horizontal)
         self._opacity.setRange(55, 100)
         self._opacity.setValue(95)
-        self._opacity.setFixedWidth(68)
-        self._opacity.valueChanged.connect(lambda v: self.setWindowOpacity(v / 100.0))
+        self._opacity.setFixedWidth(64)
+        self._opacity.valueChanged.connect(self._on_opacity_changed)
         hdr.addWidget(self._opacity)
+
+        self._btn_mini = QPushButton(tr("btn_mini_mode", self.lang))
+        self._btn_mini.setToolTip(
+            "Sadece Sıradaki Puan + En İyi Kombo şeridine küçült / genişlet"
+            if self.lang == "tr"
+            else "Collapse to compact Next Skill + Best Combo combat strip"
+        )
+        self._btn_mini.clicked.connect(lambda: self.set_mini_mode(not self._mini_mode))
+        hdr.addWidget(self._btn_mini)
 
         self._btn_reset = QPushButton(tr("reset_btn", self.lang))
         self._btn_reset.clicked.connect(self._reset_progress)
@@ -180,6 +199,43 @@ class SkillTreeHelperWindow(QWidget):
 
         self._prog = QProgressBar()
         root.addWidget(self._prog)
+
+        # Compact Mini Combat Bar (shown ONLY in Mini Mode: Next Skill + Best Combo)
+        self._mini_panel = QFrame()
+        self._mini_panel.setObjectName("accentCard")
+        mpl = QVBoxLayout(self._mini_panel)
+        mpl.setContentsMargins(10, 8, 10, 8)
+        mpl.setSpacing(6)
+
+        mini_top = QHBoxLayout()
+        mini_top.setSpacing(6)
+        self._mini_lvl_pill = QLabel("")
+        self._mini_lvl_pill.setObjectName("pillGold")
+        mini_top.addWidget(self._mini_lvl_pill)
+        self._mini_next_lbl = QLabel("")
+        self._mini_next_lbl.setWordWrap(True)
+        self._mini_next_lbl.setStyleSheet("font-size: 13px; font-weight: 700; color: #fff6e5;")
+        mini_top.addWidget(self._mini_next_lbl, 1)
+        self._btn_mini_done = QPushButton(tr("mini_next_done_btn", self.lang))
+        self._btn_mini_done.setObjectName("primaryBtn")
+        self._btn_mini_done.clicked.connect(self._on_mark_next_done)
+        mini_top.addWidget(self._btn_mini_done)
+        self._btn_mini_undo = QPushButton("←")
+        self._btn_mini_undo.setFixedWidth(36)
+        self._btn_mini_undo.setStyleSheet("padding: 4px 0px; font-weight: 700; font-size: 13px;")
+        self._btn_mini_undo.clicked.connect(self._on_undo_last_step)
+        mini_top.addWidget(self._btn_mini_undo)
+        mpl.addLayout(mini_top)
+
+        self._mini_combo_lbl = QLabel("")
+        self._mini_combo_lbl.setWordWrap(True)
+        self._mini_combo_lbl.setStyleSheet(
+            "background-color: #131c18; border: 1px solid #2b5944; border-radius: 5px; "
+            "padding: 5px 7px; font-size: 11px; color: #f5ecde;"
+        )
+        mpl.addWidget(self._mini_combo_lbl)
+        self._mini_panel.hide()
+        root.addWidget(self._mini_panel)
 
         # Top banners container (DLC class alert + compact Action Bar + Class Mechanic)
         self._top_box = QWidget()
@@ -498,6 +554,8 @@ class SkillTreeHelperWindow(QWidget):
         self.setWindowTitle(tr("skill_helper_title", self.lang))
         self._title_lbl.setText(tr("skill_helper_title", self.lang))
         self._op_lbl.setText(tr("opacity_label", self.lang))
+        self._btn_mini.setText(tr("btn_expand_mode" if self._mini_mode else "btn_mini_mode", self.lang))
+        self._btn_mini_done.setText(tr("mini_next_done_btn", self.lang))
         self._btn_reset.setText(tr("reset_btn", self.lang))
         self._empty_lbl.setText(tr("no_skills_msg", self.lang))
         self._tabs.setTabText(0, _esc_qt(tr("skill_tab_steps", self.lang)))
@@ -724,6 +782,7 @@ class SkillTreeHelperWindow(QWidget):
         self._rebuild_summary_tab()
         self._rebuild_activity_tab()
         self._update_progress_bar()
+        self._apply_mini_visibility()
 
     def _style_phase_buttons(self) -> None:
         for idx, btn in enumerate(self._phase_buttons):
@@ -963,6 +1022,7 @@ class SkillTreeHelperWindow(QWidget):
             self._steps_scroll.ensureWidgetVisible(self._step_rows[nxt_num]["frame"], 0, 70)
 
         self._refresh_combo_card()
+        self._refresh_mini_panel()
         self._update_progress_bar()
 
     def _compute_unlocked_skill_state(
@@ -1135,6 +1195,184 @@ class SkillTreeHelperWindow(QWidget):
             self._combo_meta_lbl.show()
         else:
             self._combo_meta_lbl.hide()
+        self._refresh_mini_panel()
+
+    # ------------------------------------------------------------------
+    # Mini Combat Bar Mode & Window Layout Persistence
+    # ------------------------------------------------------------------
+    def _refresh_mini_panel(self) -> None:
+        phase = self.active_phase
+        if self._build is None or phase is None:
+            self._mini_lvl_pill.setText("—")
+            self._mini_next_lbl.setText(
+                "Aktif build yeteneği yok." if self.lang == "tr" else "No active skill steps."
+            )
+            self._btn_mini_done.setEnabled(False)
+            self._btn_mini_undo.setEnabled(False)
+            self._mini_combo_lbl.hide()
+            return
+
+        done_set = self.progress.get_skill_steps_done(self._build.id, phase=phase.name)
+        nxt = self._find_next_step(phase, done_set)
+        if nxt is None:
+            self._mini_lvl_pill.setObjectName("pillGreen")
+            self._mini_lvl_pill.setText(f"{len(phase.steps)}/{len(phase.steps)}")
+            self._mini_next_lbl.setText(tr("skill_all_done_title", self.lang))
+            self._btn_mini_done.setEnabled(False)
+        else:
+            self._mini_lvl_pill.setObjectName("pillGold")
+            self._mini_lvl_pill.setText(nxt.level_label(self.lang))
+            self._mini_next_lbl.setText(nxt.action_title(self.lang))
+            self._btn_mini_done.setEnabled(True)
+        self._mini_lvl_pill.style().unpolish(self._mini_lvl_pill)
+        self._mini_lvl_pill.style().polish(self._mini_lvl_pill)
+        self._btn_mini_undo.setEnabled(bool(done_set))
+
+        if self._last_combo is not None and self._last_combo.combo_steps:
+            kicker = "KOMBO:" if self.lang == "tr" else "COMBO:"
+            chain = self._combo_chain_lbl.text()
+            self._mini_combo_lbl.setText(
+                f"<b style='color:#5fe39d; font-size:10px;'>{kicker}</b> {chain}"
+            )
+            self._mini_combo_lbl.show()
+        else:
+            self._mini_combo_lbl.hide()
+
+    def _apply_mini_visibility(self) -> None:
+        has_skills = bool(
+            self._build is not None
+            and self._build.skills is not None
+            and (
+                self._build.skills.skill_bar
+                or self._build.skills.allocations
+                or self._build.skills.leveling_order
+                or self._build.skills.phases
+            )
+        )
+        if self._mini_mode:
+            self._sub_lbl.hide()
+            self._top_box.hide()
+            self._empty_card.hide()
+            self._tabs.hide()
+            self._footer_lbl.hide()
+            self._btn_reset.hide()
+            self._mini_panel.show()
+            self._refresh_mini_panel()
+        else:
+            self._mini_panel.hide()
+            self._sub_lbl.show()
+            self._top_box.show()
+            self._footer_lbl.show()
+            self._btn_reset.show()
+            self._tabs.setVisible(has_skills)
+            self._empty_card.setVisible(self._build is not None and not has_skills)
+
+    def set_mini_mode(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if enabled == self._mini_mode:
+            self._apply_mini_visibility()
+            return
+        if enabled:
+            if self.height() > 260:
+                self._expanded_size = (max(440, self.width()), max(520, self.height()))
+            self._mini_mode = True
+            self._btn_mini.setText(tr("btn_expand_mode", self.lang))
+            self._apply_mini_visibility()
+            self.setMinimumHeight(140)
+            mini_w = max(440, min(self._expanded_size[0], 560))
+            self.resize(mini_w, 192)
+        else:
+            self._mini_mode = False
+            self._btn_mini.setText(tr("btn_mini_mode", self.lang))
+            self._apply_mini_visibility()
+            self.resize(self._expanded_size[0], self._expanded_size[1])
+        self._schedule_layout_save(immediate=True)
+
+    @property
+    def is_mini_mode(self) -> bool:
+        return self._mini_mode
+
+    def _on_opacity_changed(self, value: int) -> None:
+        self.setWindowOpacity(value / 100.0)
+        self._schedule_layout_save()
+
+    def export_layout(self) -> dict[str, int]:
+        w, h = self._expanded_size if self._mini_mode else (self.width(), self.height())
+        return {
+            "x": int(self.x()),
+            "y": int(self.y()),
+            "w": max(420, int(w)),
+            "h": max(480, int(h)),
+            "opacity": int(self._opacity.value()),
+            "mini": 1 if self._mini_mode else 0,
+        }
+
+    def apply_saved_layout(self, layout: dict[str, int] | None) -> None:
+        if not isinstance(layout, dict) or not layout:
+            return
+        self._applying_layout = True
+        try:
+            w = max(420, min(1400, int(layout.get("w", 524))))
+            h = max(480, min(1400, int(layout.get("h", 860))))
+            self._expanded_size = (w, h)
+            op = max(55, min(100, int(layout.get("opacity", 95))))
+            self._opacity.setValue(op)
+            self.setWindowOpacity(op / 100.0)
+            mini = bool(layout.get("mini", 0))
+            if mini:
+                self._mini_mode = True
+                self._btn_mini.setText(tr("btn_expand_mode", self.lang))
+                self._apply_mini_visibility()
+                self.resize(max(440, min(w, 560)), 192)
+            else:
+                self._mini_mode = False
+                self._btn_mini.setText(tr("btn_mini_mode", self.lang))
+                self._apply_mini_visibility()
+                self.resize(w, h)
+            if "x" in layout and "y" in layout:
+                x, y = int(layout["x"]), int(layout["y"])
+                screens = QGuiApplication.screens()
+                if screens:
+                    on_any = any(
+                        s.availableGeometry().contains(x + 40, y + 40) for s in screens
+                    )
+                    if not on_any:
+                        g = screens[0].availableGeometry()
+                        x = max(g.x() + 12, min(x, g.x() + g.width() - self.width() - 12))
+                        y = max(g.y() + 12, min(y, g.y() + g.height() - self.height() - 12))
+                self.move(x, y)
+        finally:
+            self._applying_layout = False
+
+    def _schedule_layout_save(self, immediate: bool = False) -> None:
+        if self._applying_layout or self._on_layout_changed is None:
+            return
+        if immediate:
+            self._layout_timer.stop()
+            self._emit_layout_saved()
+        else:
+            self._layout_timer.start()
+
+    def _emit_layout_saved(self) -> None:
+        if self._applying_layout or self._on_layout_changed is None:
+            return
+        self._on_layout_changed(self.export_layout())
+
+    def moveEvent(self, event) -> None:  # noqa: N802
+        super().moveEvent(event)
+        if self.isVisible():
+            self._schedule_layout_save()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if not self._mini_mode and not self._applying_layout and self.height() > 260:
+            self._expanded_size = (self.width(), self.height())
+        if self.isVisible():
+            self._schedule_layout_save()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._schedule_layout_save(immediate=True)
+        super().hideEvent(event)
 
     def _rebuild_summary_tab(self) -> None:
         container = QWidget()

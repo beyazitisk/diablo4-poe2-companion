@@ -49,6 +49,7 @@ from d4companion.builds import (
     estimate_stats_from_ledger,
     export_d4lf_yaml,
     export_filter_checklist,
+    extract_build_source_url,
     import_build,
     load_build_profile,
     recommend_skill_combo,
@@ -379,6 +380,7 @@ class ControlCenterDialog(QDialog):
         poe2_league: str = "Standard",
         initial_page: int = 0,
         on_activate_build: Callable[[BuildProfile], None] | None = None,
+        on_set_stage: Callable[[str | None], None] | None = None,
         on_activate_poe2_build: Callable[[Poe2BuildProfile], None] | None = None,
         on_delete_build: Callable[[str], BuildProfile | None] | None = None,
         on_delete_poe2_build: Callable[[str], Poe2BuildProfile | None] | None = None,
@@ -448,6 +450,7 @@ class ControlCenterDialog(QDialog):
         self._last_stats_snapshot: CharacterStatsSnapshot | None = None
 
         self._cb_activate_build = on_activate_build
+        self._cb_set_stage = on_set_stage
         self._cb_activate_poe2_build = on_activate_poe2_build
         self._cb_delete_build = on_delete_build
         self._cb_delete_poe2_build = on_delete_poe2_build
@@ -481,8 +484,8 @@ class ControlCenterDialog(QDialog):
         self._current_page = max(0, min(5, initial_page))
 
         self.setStyleSheet(DESKTOP_THEME_QSS)
-        self.resize(1080, 710)
-        self.setMinimumSize(900, 580)
+        self.resize(1180, 720)
+        self.setMinimumSize(980, 600)
 
         self._root = QVBoxLayout(self)
         self._root.setContentsMargins(0, 0, 0, 0)
@@ -654,8 +657,8 @@ class ControlCenterDialog(QDialog):
         topbar.setObjectName("topBar")
         topbar.setFixedHeight(50)
         tb_l = QHBoxLayout(topbar)
-        tb_l.setContentsMargins(20, 0, 20, 0)
-        tb_l.setSpacing(10)
+        tb_l.setContentsMargins(14, 0, 14, 0)
+        tb_l.setSpacing(7)
 
         if is_poe2:
             pb = self.active_poe2_build
@@ -679,7 +682,23 @@ class ControlCenterDialog(QDialog):
             b_lbl.setStyleSheet("font-size: 13.5px; color: #f5ecde;")
             tb_l.addWidget(b_lbl)
 
-            if self.active_build and self.active_build.stage_label:
+            if self.active_build and self.active_build.stages:
+                st_lbl = QLabel(tr("stage_selector_lbl", self.lang))
+                st_lbl.setStyleSheet("color: #9e9488; font-size: 11px;")
+                tb_l.addWidget(st_lbl)
+
+                self._stage_cb = QComboBox()
+                self._stage_cb.setFixedWidth(155)
+                self._stage_cb.addItem(tr("tray_stage_default", self.lang), "")
+                sel_st_idx = 0
+                for idx_s, (sid, st_cfg) in enumerate(self.active_build.stages.items(), start=1):
+                    self._stage_cb.addItem(st_cfg.label, sid)
+                    if self.active_build.active_stage == sid:
+                        sel_st_idx = idx_s
+                self._stage_cb.setCurrentIndex(sel_st_idx)
+                self._stage_cb.currentIndexChanged.connect(self._on_stage_combo_changed)
+                tb_l.addWidget(self._stage_cb)
+            elif self.active_build and self.active_build.stage_label:
                 st_pill = QLabel(self.active_build.stage_label)
                 st_pill.setObjectName("pillGreen")
                 tb_l.addWidget(st_pill)
@@ -698,7 +717,7 @@ class ControlCenterDialog(QDialog):
             for ch in chars:
                 char_cb.addItem(ch, ch)
             char_cb.setCurrentText(self.active_character)
-            char_cb.setFixedWidth(120)
+            char_cb.setFixedWidth(100)
             char_cb.currentTextChanged.connect(self._switch_character)
             tb_l.addWidget(char_cb)
 
@@ -776,6 +795,27 @@ class ControlCenterDialog(QDialog):
         self.active_character = clean
         if self._cb_set_character is not None:
             self._cb_set_character(clean)
+        self._build_ui()
+
+    def _on_stage_combo_changed(self, idx: int) -> None:
+        if not hasattr(self, "_stage_cb") or self.active_build is None:
+            return
+        sid_raw = self._stage_cb.itemData(idx)
+        stage_id = str(sid_raw).strip() if sid_raw else None
+        if stage_id == self.active_build.active_stage:
+            return
+        if self._cb_set_stage is not None:
+            self._cb_set_stage(stage_id)
+        if stage_id and stage_id in self.active_build.stages:
+            self.active_build = self.active_build.with_stage(stage_id)
+        else:
+            # Reload base build without stage overrides when switching back to Default
+            for _p, prof in self._entries:
+                if prof.id == self.active_build.id:
+                    self.active_build = prof
+                    break
+            else:
+                self.active_build.active_stage = None
         self._build_ui()
 
     def _create_character(self) -> None:
@@ -1164,10 +1204,14 @@ class ControlCenterDialog(QDialog):
         lpl.addWidget(self._build_list, 1)
 
         lbtns = QHBoxLayout()
+        lbtns.setSpacing(5)
         b_use = QPushButton(tr("btn_use_build", self.lang))
         b_use.setObjectName("primaryBtn")
         b_use.clicked.connect(self._activate_selected_build)
         lbtns.addWidget(b_use)
+        self._btn_refresh_build = QPushButton(tr("btn_refresh_build", self.lang))
+        self._btn_refresh_build.clicked.connect(self._refresh_selected_build)
+        lbtns.addWidget(self._btn_refresh_build)
         b_yaml = QPushButton(tr("btn_edit_yaml", self.lang))
         b_yaml.clicked.connect(self._open_selected_yaml)
         lbtns.addWidget(b_yaml)
@@ -1232,14 +1276,41 @@ class ControlCenterDialog(QDialog):
 
     def _on_build_row_changed(self, row: int) -> None:
         if row < 0 or row >= len(self._entries):
+            if hasattr(self, "_btn_refresh_build"):
+                self._btn_refresh_build.setEnabled(False)
             return
         _p, prof = self._entries[row]
         self._selected_profile = prof
+        if hasattr(self, "_btn_refresh_build"):
+            src_url = extract_build_source_url(prof)
+            self._btn_refresh_build.setEnabled(bool(src_url))
+            if src_url:
+                self._btn_refresh_build.setToolTip(
+                    f"Kaynaktan yeniden çek ve güncelle: {src_url}"
+                    if self.lang == "tr"
+                    else f"Re-import latest build data from: {src_url}"
+                )
+            else:
+                self._btn_refresh_build.setToolTip(
+                    "Bu yerel build dosyasında kaynak URL kayıtlı değil."
+                    if self.lang == "tr"
+                    else "No source URL recorded in this local YAML build."
+                )
         self._build_preview.setHtml(
             _render_build_preview(
                 prof, self.lang, dlc_config=self.dlc_config, warnings=self._last_warnings.get(prof.id)
             )
         )
+
+    def _refresh_selected_build(self) -> None:
+        row = self._build_list.currentRow()
+        if row < 0 or row >= len(self._entries):
+            return
+        _p, prof = self._entries[row]
+        src_url = extract_build_source_url(prof)
+        if not src_url:
+            return
+        self._start_import(src_url, override_name=prof.name)
 
     def _copy_bookmarklet(self) -> None:
         cb = QGuiApplication.clipboard()
@@ -1272,18 +1343,20 @@ class ControlCenterDialog(QDialog):
         if path:
             self._start_import(path)
 
-    def _start_import(self, raw: str) -> None:
+    def _start_import(self, raw: str, override_name: str | None = None) -> None:
         raw = raw.strip()
         if not raw:
             return
-        override = self._name_edit.text().strip() or None
+        override = override_name if override_name is not None else (self._name_edit.text().strip() or None)
         self._btn_imp.setEnabled(False)
         self._btn_clip.setEnabled(False)
         self._btn_html.setEnabled(False)
+        if hasattr(self, "_btn_refresh_build"):
+            self._btn_refresh_build.setEnabled(False)
         self._imp_status.setText(
-            "Build aktarılıyor (ekipman, yetenek ve Paragon çözülüyor)..."
+            "Build aktarılıyor (ekipman, yetenek, uzmanlık, War Plans ve Paragon çözülüyor)..."
             if self.lang == "tr"
-            else "Importing build (extracting gear, skills & Paragon)..."
+            else "Importing build (extracting gear, skills, specialization, War Plans & Paragon)..."
         )
         self._import_worker = _ImportWorker(raw, self.builds_dir, override)
         self._import_worker.completed.connect(self._on_import_done)
@@ -1293,6 +1366,8 @@ class ControlCenterDialog(QDialog):
         self._btn_imp.setEnabled(True)
         self._btn_clip.setEnabled(True)
         self._btn_html.setEnabled(True)
+        if hasattr(self, "_btn_refresh_build"):
+            self._btn_refresh_build.setEnabled(bool(extract_build_source_url(self._selected_profile)))
         if not res.success or res.profile is None:
             self._imp_status.setText("Aktarım başarısız." if self.lang == "tr" else "Import failed.")
             QMessageBox.warning(
@@ -1315,6 +1390,17 @@ class ControlCenterDialog(QDialog):
             else f"Imported & activated '{prof.name}' ({len(prof.slots)} slots)."
         )
         self._refresh_builds_list(select_id=prof.id)
+        if hasattr(self, "_stage_cb") and self.active_build and self.active_build.stages:
+            self._stage_cb.blockSignals(True)
+            self._stage_cb.clear()
+            self._stage_cb.addItem(tr("tray_stage_default", self.lang), "")
+            sel_s = 0
+            for i_s, (sid, scfg) in enumerate(self.active_build.stages.items(), start=1):
+                self._stage_cb.addItem(scfg.label, sid)
+                if self.active_build.active_stage == sid:
+                    sel_s = i_s
+            self._stage_cb.setCurrentIndex(sel_s)
+            self._stage_cb.blockSignals(False)
 
     def _activate_selected_build(self) -> None:
         row = self._build_list.currentRow()

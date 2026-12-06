@@ -11,7 +11,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QGuiApplication,
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from d4companion.builds import BuildProfile, ImportResult, load_build_profile
-from d4companion.data import DlcConfig
+from d4companion.data import DlcConfig, is_leveling_build
 from d4companion.i18n import tr
 from d4companion.live import (
     DEFAULT_BRIDGE_PORT,
@@ -201,6 +201,13 @@ class CompanionController:
             if self.active_stage is None and matched_d4 is not None and self.settings.active_d4_stage:
                 if self.settings.active_d4_stage in matched_d4.stages:
                     self.active_stage = self.settings.active_d4_stage
+        if (
+            self.active_stage is None
+            and self._base_build is not None
+            and is_leveling_build(self._base_build)
+            and "leveling" in self._base_build.stages
+        ):
+            self.active_stage = "leveling"
         self._resolve_active_build()
 
         self.poe2_builds = discover_poe2_builds(poe2_builds_dir)
@@ -217,9 +224,18 @@ class CompanionController:
         self.signals = _ScanSignals()
         self.overlay = OverlayCard(hotkey_label=hotkey, lang=self.lang)
         self.skill_helper = SkillTreeHelperWindow(
-            progress=self.progress, dlc_config=self.dlc_config, lang=self.lang
+            progress=self.progress,
+            dlc_config=self.dlc_config,
+            lang=self.lang,
+            on_layout_changed=lambda lo: self._save_window_layout("skill_helper", lo),
         )
-        self.paragon_helper = ParagonHelperWindow(progress=self.progress, lang=self.lang)
+        self.paragon_helper = ParagonHelperWindow(
+            progress=self.progress,
+            lang=self.lang,
+            on_layout_changed=lambda lo: self._save_window_layout("paragon_helper", lo),
+        )
+        self.skill_helper.apply_saved_layout(self.settings.window_layouts.get("skill_helper"))
+        self.paragon_helper.apply_saved_layout(self.settings.window_layouts.get("paragon_helper"))
         self.poe2_gem_helper = Poe2GemSpiritHelperWindow(progress=self.progress, lang=self.lang)
         self.poe2_passive_helper = Poe2PassiveAtlasHelperWindow(progress=self.progress, lang=self.lang)
 
@@ -609,6 +625,7 @@ class CompanionController:
             poe2_league=self.poe2_league,
             initial_page=initial_page,
             on_activate_build=self._set_active_build,
+            on_set_stage=self._set_stage,
             on_activate_poe2_build=self._set_active_poe2_build,
             on_delete_build=self._on_d4_build_deleted,
             on_delete_poe2_build=self._on_poe2_build_deleted,
@@ -723,6 +740,11 @@ class CompanionController:
         self.settings.save()
         self._rebuild_tray_menu()
         self._refresh_helpers()
+        if self._control_center is not None:
+            try:
+                self._control_center.active_build = self.active_build
+            except RuntimeError:
+                pass
         self.overlay.show_notice(
             "Aktif PoE 2 Build Değiştirildi" if self.lang == "tr" else "Active PoE 2 Build Switched",
             f"{profile.name} ({profile.ascendancy or profile.class_name})",
@@ -794,16 +816,27 @@ class CompanionController:
             self.paragon_helper.raise_()
             self.paragon_helper.activateWindow()
 
+    def _save_window_layout(self, key: str, layout: dict[str, int]) -> None:
+        self.settings.window_layouts[key] = dict(layout)
+        self.settings.save()
+
     def _set_active_build(self, profile: BuildProfile) -> None:
         self.builds = discover_builds(self.builds_dir)
         self._base_build = profile
-        self.active_stage = None
+        self.active_stage = (
+            "leveling" if (is_leveling_build(profile) and "leveling" in profile.stages) else None
+        )
         self._resolve_active_build()
         self.settings.active_d4_build_id = profile.id
-        self.settings.active_d4_stage = ""
+        self.settings.active_d4_stage = self.active_stage or ""
         self.settings.save()
         self._rebuild_tray_menu()
         self._refresh_helpers()
+        if self._control_center is not None:
+            try:
+                self._control_center.active_build = self.active_build
+            except RuntimeError:
+                pass
         self.overlay.show_notice(
             tr("notice_build_switched", self.lang),
             f"{profile.name} ({profile.class_name})",
@@ -830,6 +863,12 @@ class CompanionController:
         self.settings.active_d4_stage = stage_id or ""
         self.settings.save()
         self._rebuild_tray_menu()
+        self._refresh_helpers()
+        if self._control_center is not None:
+            try:
+                self._control_center.active_build = self.active_build
+            except RuntimeError:
+                pass
         label = (
             self.active_build.stage_label
             if (self.active_build and self.active_build.stage_label)
@@ -878,6 +917,11 @@ class CompanionController:
         self.owns_dlc = self.dlc_config.any_dlc
         self._rebuild_tray_menu()
         self._refresh_helpers()
+        if self._control_center is not None:
+            try:
+                self._control_center.active_build = self.active_build
+            except RuntimeError:
+                pass
         self.overlay.show_notice(
             tr("notice_dlc_updated", self.lang),
             self.dlc_config.label(self.lang),
@@ -891,6 +935,11 @@ class CompanionController:
         self.owns_dlc = self.dlc_config.any_dlc
         self._rebuild_tray_menu()
         self._refresh_helpers()
+        if self._control_center is not None:
+            try:
+                self._control_center.active_build = self.active_build
+            except RuntimeError:
+                pass
         self.overlay.show_notice(
             tr("notice_dlc_updated", self.lang),
             self.dlc_config.label(self.lang),
