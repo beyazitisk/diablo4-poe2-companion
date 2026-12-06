@@ -68,7 +68,12 @@ class OverlayCard(QWidget):
     - Ultra-compact Town Triage floating pill
     """
 
-    def __init__(self, hotkey_label: str = "F2", lang: str = "en") -> None:
+    def __init__(
+        self,
+        hotkey_label: str = "F2",
+        lang: str = "en",
+        trade_hotkey_label: str = "F7",
+    ) -> None:
         super().__init__(
             None,
             Qt.WindowType.FramelessWindowHint
@@ -78,6 +83,7 @@ class OverlayCard(QWidget):
             | Qt.WindowType.WindowDoesNotAcceptFocus,
         )
         self.hotkey_label = hotkey_label
+        self.trade_hotkey_label = trade_hotkey_label
         self.lang = lang
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
@@ -253,6 +259,26 @@ class OverlayCard(QWidget):
                 f"</td></tr></table>"
             )
 
+        # Multi-Build & Season 16 Meta Alt Drop Matcher Banner ("Which Build Uses This?")
+        if ev.alt_build_matches:
+            alt_rows = []
+            for am in ev.alt_build_matches[:2]:
+                cls_bit = f" ({esc(am.class_name)})" if am.class_name else ""
+                v_tag = f"[{esc(verdict_label(am.verdict, lang))}]" if am.verdict in ("KEEP", "ENCHANT", "ASPECT") else "[META]"
+                alt_rows.append(
+                    f"<div style='color:#f5e6ff; font-size:11px; margin-top:2px;'>"
+                    f"<b>{esc(am.build_name)}</b>{cls_bit} "
+                    f"<span style='color:#ecc77d; font-weight:700;'>{v_tag}</span>"
+                    f" &mdash; <span style='color:#d9c8e8;'>{esc(am.reason)}</span></div>"
+                )
+            parts.append(
+                f"<table width='100%' cellspacing='0' cellpadding='6' style='margin-top:6px;'><tr>"
+                f"<td style='background-color:#231633; border:1px solid #a663cc; color:#f2d9ff; font-size:11.5px;'>"
+                f"<b style='color:#ecc77d;'>&#9733; {esc(tr('alt_match_hdr', lang))}</b>"
+                f"{''.join(alt_rows)}"
+                f"</td></tr></table>"
+            )
+
         # Affixes list
         if ev.matched_affixes or ev.unwanted_affixes:
             parts.append("<div style='margin-top:5px; border-top:1px solid #302a26; padding-top:5px;'>")
@@ -340,13 +366,19 @@ class OverlayCard(QWidget):
                 f"{''.join(rec_rows)}</td></tr></table>"
             )
 
-        # Extra warnings/reasons (e.g. duplicate resistance warning)
-        for r in ev.reasons[:2]:
-            parts.append(f"<div style='color:#a69b8e; font-size:11px; margin-top:3px;'>&bull; {esc(r)}</div>")
+        # Extra warnings/reasons (e.g. Nightmare Sigil mods, Horadric Cube guard, duplicate resistance)
+        for r in ev.reasons[:3]:
+            r_col = "#f5c26b" if r.startswith(("⚠", "✦")) else ("#7ef5b1" if r.startswith(("✓", "★")) else "#a69b8e")
+            parts.append(f"<div style='color:{r_col}; font-size:11px; margin-top:3px;'>&bull; {esc(r)}</div>")
 
+        trade_hint = (
+            f" &bull; {esc(tr('trade_hotkey_hint', lang, hotkey=self.trade_hotkey_label))}"
+            if ev.slot not in ("gem", "unknown", "nightmare_sigil")
+            else ""
+        )
         parts.append(
             f"<div style='color:#6b6259; font-size:10px; margin-top:6px; text-align:right;'>"
-            f"[{esc(self.hotkey_label)}] {esc(tr('overlay_footer', lang))}</div>"
+            f"[{esc(self.hotkey_label)}] {esc(tr('overlay_footer', lang))}{trade_hint}</div>"
         )
         return "".join(parts)
 
@@ -465,6 +497,8 @@ class OverlayCard(QWidget):
         self._body.setMinimumWidth(210)
         self._body.setMaximumWidth(310)
         border_hex, badge_bg, badge_fg = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
+        if ev.verdict == "SALVAGE" and ev.alt_build_matches:
+            border_hex = "#a663cc"
         self._apply_border(border_hex)
         esc = html.escape
         lang = self.lang
@@ -482,13 +516,20 @@ class OverlayCard(QWidget):
                 f" <span style='color:#9e9488; font-size:10.5px;'>{esc(tr('vs_equipped', lang))} {esc(uc.equipped_name)}</span>"
                 f"</div>"
             )
+        alt_tag = ""
+        if ev.alt_build_matches:
+            am0 = ev.alt_build_matches[0]
+            alt_tag = (
+                f"<div style='margin-top:3px; color:#e6c2ff; font-size:10.5px;'>"
+                f"<b style='color:#ecc77d;'>&#9733; ALT:</b> {esc(am0.build_name)} ({esc(am0.reason)})</div>"
+            )
         self._body.setText(
             f"<span style='background-color:{badge_bg}; color:{badge_fg}; font-weight:700; font-size:12px;'>"
             f"&nbsp;&nbsp;{esc(verdict_label(ev.verdict, lang))}&nbsp;&nbsp;</span>"
             f"&nbsp;<b style='color:#f5e6c8; font-size:12px;'>{esc(ev.item_name)}</b>"
             f"<div style='color:#c7bfb2; font-size:11px; margin-top:3px;'>{esc(sub)} "
             f"<span style='color:#7d7469;'>({elapsed_ms:.0f} ms)</span></div>"
-            f"{up_tag}"
+            f"{up_tag}{alt_tag}"
         )
         self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)
 
@@ -642,7 +683,11 @@ class OverlayCard(QWidget):
                 f"</div>"
             )
 
-        footer = "PoE 2 • Ctrl+C / Ctrl+Alt+C • Tıklama geçirgen overlay" if lang == "tr" else "PoE 2 • Ctrl+C / Ctrl+Alt+C • Click-through overlay"
+        footer = (
+            f"PoE 2 • Ctrl+C / Ctrl+Alt+C • [{self.trade_hotkey_label}] Trade • Tıklama geçirgen overlay"
+            if lang == "tr"
+            else f"PoE 2 • Ctrl+C / Ctrl+Alt+C • [{self.trade_hotkey_label}] Smart Trade • Click-through overlay"
+        )
         parts.append(f"<div style='color:#6e675e; font-size:10px; margin-top:7px;' align='right'>{esc(footer)}</div>")
         return "".join(parts)
 

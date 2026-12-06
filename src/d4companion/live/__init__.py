@@ -8,6 +8,7 @@ from .local_bridge import (
     import_from_bridge_payload,
 )
 from .triage import HoverIdleWatcher, compute_crop_fingerprint, play_triage_chime
+from .trade_links import build_d4_trade_url, build_poe2_trade_url, format_d4_trade_summary
 from .win32_window import (
     WindowInfo,
     apply_clickthrough_overlay_flags,
@@ -31,12 +32,15 @@ __all__ = [
     "WorldEventStatus",
     "apply_clickthrough_overlay_flags",
     "build_autostart_command",
+    "build_d4_trade_url",
+    "build_poe2_trade_url",
     "capture_screen",
     "compute_crop_fingerprint",
     "compute_helltide_status",
     "detect_foreground_game",
     "enable_dpi_awareness",
     "fetch_world_event_status",
+    "format_d4_trade_summary",
     "generate_bookmarklet_js",
     "get_cursor_pos",
     "get_foreground_window",

@@ -521,6 +521,46 @@ class SkillTreeHelperWindow(QWidget):
         self._act_tip_lbl.hide()
         act_tab_layout.addWidget(self._act_tip_lbl)
 
+        # Active War Plan Strict-Order Sequence Tracker Card
+        self._wp_card = QFrame()
+        self._wp_card.setObjectName("card")
+        wpl = QVBoxLayout(self._wp_card)
+        wpl.setContentsMargins(9, 7, 9, 7)
+        wpl.setSpacing(5)
+
+        wp_hdr_row = QHBoxLayout()
+        wp_hdr_row.setSpacing(6)
+        self._wp_kicker = QLabel(tr("warplan_seq_hdr", self.lang))
+        self._wp_kicker.setStyleSheet(
+            "font-size: 10px; font-weight: 800; color: #ecc77d; letter-spacing: 0.4px;"
+        )
+        wp_hdr_row.addWidget(self._wp_kicker, 1)
+        self._wp_pill = QLabel("0/5")
+        self._wp_pill.setObjectName("pillGold")
+        wp_hdr_row.addWidget(self._wp_pill)
+        self._btn_wp_reset = QPushButton(tr("reset_btn", self.lang))
+        self._btn_wp_reset.setStyleSheet("padding: 2px 7px; font-size: 10px;")
+        self._btn_wp_reset.clicked.connect(self._on_reset_warplan_seq)
+        wp_hdr_row.addWidget(self._btn_wp_reset)
+        wpl.addLayout(wp_hdr_row)
+
+        self._wp_steps_row = QHBoxLayout()
+        self._wp_steps_row.setSpacing(4)
+        self._wp_buttons: list[QPushButton] = []
+        wpl.addLayout(self._wp_steps_row)
+
+        self._wp_note_lbl = QLabel("")
+        self._wp_note_lbl.setWordWrap(True)
+        self._wp_note_lbl.setStyleSheet("font-size: 10px; color: #b5a999;")
+        wpl.addWidget(self._wp_note_lbl)
+
+        self._wp_warn_lbl = QLabel("")
+        self._wp_warn_lbl.setWordWrap(True)
+        self._wp_warn_lbl.setStyleSheet("font-size: 10px; font-weight: 700; color: #f5c26b;")
+        self._wp_warn_lbl.hide()
+        wpl.addWidget(self._wp_warn_lbl)
+        act_tab_layout.addWidget(self._wp_card)
+
         self._act_scroll = QScrollArea()
         self._act_scroll.setWidgetResizable(True)
         self._act_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -569,8 +609,42 @@ class SkillTreeHelperWindow(QWidget):
         self._act_empty_lbl.setText(tr("activity_empty_msg", self.lang))
         self._btn_act_done.setText(tr("skill_btn_done_next", self.lang))
         self._btn_act_undo.setText(tr("skill_btn_undo", self.lang))
+        self._wp_kicker.setText(tr("warplan_seq_hdr", self.lang))
+        self._btn_wp_reset.setText(tr("reset_btn", self.lang))
         self._footer_lbl.setText(tr("skill_footer", self.lang, hotkey="F4"))
         self._rebuild()
+
+    def mark_next_step_from_hotkey(
+        self,
+        build: BuildProfile | None,
+        dlc_config: DlcConfig,
+        lang: str,
+    ) -> tuple[SkillStep | None, SkillStep | None, str]:
+        """Advance the next Skill Point via global F6 hotkey even if F4 window has never been opened.
+
+        Returns (completed_step, new_next_step, combo_chain_plain_text).
+        """
+        if build is None:
+            return None, None, ""
+        if self._build is None or self._build.id != build.id or self.lang != lang:
+            self.set_context(build, dlc_config, lang)
+        phase = self.active_phase
+        if phase is None:
+            return None, None, ""
+        done_set = self.progress.get_skill_steps_done(build.id, phase=phase.name)
+        done_step = self._find_next_step(phase, done_set)
+        if done_step is None:
+            return None, None, ""
+        self.progress.set_skill_step_done(build.id, done_step.step, True, phase=phase.name)
+        self._refresh_step_visuals(scroll_to_next=True)
+        new_done = self.progress.get_skill_steps_done(build.id, phase=phase.name)
+        new_next = self._find_next_step(phase, new_done)
+        combo_plain = ""
+        if self._last_combo is not None and self._last_combo.combo_steps:
+            chain = " → ".join(s.skill for s in self._last_combo.combo_steps[:4])
+            lbl = "Kombo" if lang == "tr" else "Combo"
+            combo_plain = f"{lbl}: {chain}"
+        return done_step, new_next, combo_plain
 
     @property
     def active_activity_tree(self) -> ActivityTreeSpec | None:
@@ -781,6 +855,7 @@ class SkillTreeHelperWindow(QWidget):
         self._rebuild_active_phase_rows()
         self._rebuild_summary_tab()
         self._rebuild_activity_tab()
+        self._refresh_warplan_sequence_card()
         self._update_progress_bar()
         self._apply_mini_visibility()
 
@@ -1725,6 +1800,70 @@ class SkillTreeHelperWindow(QWidget):
                 self.progress.set_activity_node_done(self._build.id, tree.id, nd.name, False)
                 self._refresh_activity_visuals(scroll_to_next=True)
                 return
+
+    # ------------------------------------------------------------------
+    # War Plan Strict-Order Sequence Tracker (Tab 2)
+    # ------------------------------------------------------------------
+    def _refresh_warplan_sequence_card(self, lock_warning: bool = False) -> None:
+        self._clear_layout(self._wp_steps_row)
+        self._wp_buttons.clear()
+        seq = self.progress.get_war_plan_sequence()
+        done_n = sum(1 for s in seq if s.get("done"))
+        first_undone = next((i for i, s in enumerate(seq) if not s.get("done")), len(seq))
+
+        self._wp_kicker.setText(tr("warplan_seq_hdr", self.lang))
+        self._wp_pill.setText(f"{done_n}/{len(seq)}")
+        self._wp_pill.setObjectName("pillGreen" if done_n >= len(seq) else "pillGold")
+        self._wp_pill.style().unpolish(self._wp_pill)
+        self._wp_pill.style().polish(self._wp_pill)
+
+        short_map = {
+            "Nightmare Dungeon": "NMD",
+            "Tree of Whispers": "Whispers",
+        }
+        for idx, step in enumerate(seq):
+            act = str(step.get("activity") or f"#{idx + 1}")
+            is_done = bool(step.get("done"))
+            is_next = idx == first_undone
+            disp = short_map.get(act, act)
+            prefix = "✓ " if is_done else f"{idx + 1}. "
+            btn = QPushButton(_esc_qt(f"{prefix}{disp}"))
+            btn.setToolTip(f"#{idx + 1}: {act}")
+            if is_done:
+                btn.setStyleSheet(
+                    "background-color: #162b1f; border: 1px solid #2b6b47; color: #7ef5b1; "
+                    "border-radius: 5px; padding: 4px 4px; font-size: 10px; font-weight: 700;"
+                )
+            elif is_next:
+                btn.setStyleSheet(
+                    "background-color: #362815; border: 1px solid #cfa254; color: #fff4dd; "
+                    "border-radius: 5px; padding: 4px 4px; font-size: 10px; font-weight: 700;"
+                )
+            else:
+                btn.setStyleSheet(
+                    "background-color: #171411; border: 1px dashed #332c25; color: #786f65; "
+                    "border-radius: 5px; padding: 4px 4px; font-size: 10px;"
+                )
+            btn.clicked.connect(lambda _=False, i=idx, cur=is_done: self._on_click_warplan_step(i, not cur))
+            self._wp_steps_row.addWidget(btn, 1)
+            self._wp_buttons.append(btn)
+
+        self._wp_note_lbl.setText(
+            f"{tr('warplan_seq_warn', self.lang)}  •  {tr('warplan_tactics_respec_note', self.lang)}"
+        )
+        if lock_warning:
+            self._wp_warn_lbl.setText("⚠ " + tr("warplan_seq_locked", self.lang))
+            self._wp_warn_lbl.show()
+        else:
+            self._wp_warn_lbl.hide()
+
+    def _on_click_warplan_step(self, index: int, target_done: bool) -> None:
+        ok = self.progress.advance_war_plan_step(index, target_done)
+        self._refresh_warplan_sequence_card(lock_warning=not ok)
+
+    def _on_reset_warplan_seq(self) -> None:
+        self.progress.reset_war_plan_sequence()
+        self._refresh_warplan_sequence_card(lock_warning=False)
 
     # ------------------------------------------------------------------
     # Event handlers

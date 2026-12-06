@@ -1,11 +1,28 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Literal
 
 from d4companion.state import GearLedger
 
+if TYPE_CHECKING:
+    from d4companion.parsing.stats_panel_parser import CharacterStatsSnapshot
+
 ARMOR_CAP = 1000
 RESIST_CAP = 70.0
+ATTACK_SPEED_CAP1 = 100.0
+CRIT_CHANCE_CAP = 100.0
+MOVEMENT_SPEED_CAP = 200.0
+
+TORMENT_MIN_LIFE: dict[int, int] = {
+    0: 1500,
+    1: 4000,
+    2: 7500,
+    3: 12000,
+    4: 18000,
+}
+
+ATTACK_SPEED_TIERS: tuple[float, ...] = (40.0, 68.0, 89.0, 100.0)
 
 TORMENT_PENALTIES: dict[int, tuple[int, float]] = {
     # torment_tier: (armor_penalty, resist_penalty_pct)
@@ -155,3 +172,292 @@ def check_torment_caps(
         resist_deficits=deficits,
         recommendations=recs,
     )
+
+
+@dataclass
+class BreakpointFinding:
+    stat: str
+    value: float
+    unit: str  # "%" | ""
+    status: Literal["ok", "low", "overcap"]
+    target_label: str
+    advice: str
+
+
+@dataclass
+class BreakpointReport:
+    torment_tier: int
+    findings: list[BreakpointFinding] = field(default_factory=list)
+
+    @property
+    def has_warnings(self) -> bool:
+        return any(f.status in ("low", "overcap") for f in self.findings)
+
+    def format_lines(self, lang: str = "en") -> list[str]:
+        if not self.findings:
+            return []
+        hdr = (
+            "=== Savaş Kırılım Noktaları (Combat Breakpoints — 'C' Paneli) ==="
+            if lang == "tr"
+            else "=== Combat Breakpoints ('C' Panel Analysis) ==="
+        )
+        out = [hdr]
+        icon_map = {"ok": "✓", "low": "⚠", "overcap": "⚡"}
+        for f in self.findings:
+            val_str = f"{int(round(f.value)):,}" if f.unit == "" else f"{f.value:.1f}{f.unit}"
+            out.append(f"  {icon_map[f.status]} {f.stat}: {val_str} ({f.target_label}) — {f.advice}")
+        return out
+
+
+def evaluate_combat_breakpoints(
+    snapshot: CharacterStatsSnapshot,
+    torment_tier: int = 1,
+    lang: str = "en",
+) -> BreakpointReport:
+    """Evaluate Diablo IV Combat Breakpoints from a CharacterStatsSnapshot ('C' panel OCR)."""
+    tier = max(0, min(4, int(torment_tier)))
+    is_tr = lang == "tr"
+    findings: list[BreakpointFinding] = []
+
+    # 1. Attack Speed Cap 1 (100% cap + frame breakpoints 40% / 68% / 89% / 100%)
+    if snapshot.attack_speed_bonus is not None:
+        val = float(snapshot.attack_speed_bonus)
+        if val > ATTACK_SPEED_CAP1:
+            waste = round(val - ATTACK_SPEED_CAP1, 1)
+            findings.append(
+                BreakpointFinding(
+                    stat="Attack Speed (Cap 1)",
+                    value=val,
+                    unit="%",
+                    status="overcap",
+                    target_label="Cap 100%",
+                    advice=(
+                        f"+{waste:g}% boşa gidiyor (Cap 1 sınırı %100)! Fazlayı Crit/Vulnerable veya Ana Stat'a çevir."
+                        if is_tr
+                        else f"+{waste:g}% wasted above Cap 1 (100%)! Reroll excess to Crit/Vulnerable/Main Stat."
+                    ),
+                )
+            )
+        elif val >= 89.0:
+            findings.append(
+                BreakpointFinding(
+                    stat="Attack Speed (Cap 1)",
+                    value=val,
+                    unit="%",
+                    status="ok",
+                    target_label="89–100% Top Tier",
+                    advice=(
+                        "Üst çerçeve hızında (89%+ kırılımı aşıldı — Cap 1 %100'e çok yakın)."
+                        if is_tr
+                        else "Top frame tier reached (89%+ breakpoint cleared — near 100% Cap 1)."
+                    ),
+                )
+            )
+        else:
+            next_bp = next((bp for bp in ATTACK_SPEED_TIERS if val < bp), 100.0)
+            gap = round(next_bp - val, 1)
+            findings.append(
+                BreakpointFinding(
+                    stat="Attack Speed (Cap 1)",
+                    value=val,
+                    unit="%",
+                    status="ok" if val >= 68.0 else "low",
+                    target_label=f"Next BP {next_bp:g}%",
+                    advice=(
+                        f"Sıradaki hız kırılımı ({next_bp:g}%) için +{gap:g}% daha gerekir (Yüzük/Eldiven/Elixir)."
+                        if is_tr
+                        else f"Need +{gap:g}% more to hit next frame tier ({next_bp:g}%) via Rings/Gloves/Elixir."
+                    ),
+                )
+            )
+
+    # 2. Critical Strike Chance (100% hard cap)
+    if snapshot.critical_strike_chance is not None:
+        val = float(snapshot.critical_strike_chance)
+        if val > CRIT_CHANCE_CAP:
+            waste = round(val - CRIT_CHANCE_CAP, 1)
+            findings.append(
+                BreakpointFinding(
+                    stat="Critical Strike Chance",
+                    value=val,
+                    unit="%",
+                    status="overcap",
+                    target_label="Cap 100%",
+                    advice=(
+                        f"+{waste:g}% fazla Crit Chance (%100 üstü boşa gider) — bir Yüzük/Eldiven statını değiştir."
+                        if is_tr
+                        else f"+{waste:g}% over 100% Crit cap — reroll a Ring/Gloves Crit affix into DPS/Life."
+                    ),
+                )
+            )
+        elif val >= 70.0:
+            findings.append(
+                BreakpointFinding(
+                    stat="Critical Strike Chance",
+                    value=val,
+                    unit="%",
+                    status="ok",
+                    target_label="70–100% Target",
+                    advice=(
+                        "Endgame için harika Kritik Şansı (buff/pasiflerle %100'e ulaşır)."
+                        if is_tr
+                        else "Strong endgame Crit Chance (easily hits 100% with in-combat passives/buffs)."
+                    ),
+                )
+            )
+        else:
+            gap = round(70.0 - val, 1)
+            findings.append(
+                BreakpointFinding(
+                    stat="Critical Strike Chance",
+                    value=val,
+                    unit="%",
+                    status="low",
+                    target_label="Target ≥70%",
+                    advice=(
+                        f"Endgame istikrarı için ~+{gap:g}% daha hedefle (Yüzük, Eldiven, Kolye, Heir of Perdition)."
+                        if is_tr
+                        else f"Aim for ~+{gap:g}% more (Rings, Gloves, Amulet, or Heir of Perdition) for consistent crits."
+                    ),
+                )
+            )
+
+    # 3. Cooldown Reduction (35–55%+ target, diminishing returns >65%)
+    if snapshot.cooldown_reduction is not None:
+        val = float(snapshot.cooldown_reduction)
+        if val > 65.0:
+            findings.append(
+                BreakpointFinding(
+                    stat="Cooldown Reduction",
+                    value=val,
+                    unit="%",
+                    status="ok",
+                    target_label="65%+ High DR",
+                    advice=(
+                        "Çok yüksek CDR (65%+ sonrası azalan verim başlar; ek hasar/can önceliklendirilebilir)."
+                        if is_tr
+                        else "Very high CDR (diminishing returns steep above 65%; prioritize multipliers/Life next)."
+                    ),
+                )
+            )
+        elif val >= 35.0:
+            findings.append(
+                BreakpointFinding(
+                    stat="Cooldown Reduction",
+                    value=val,
+                    unit="%",
+                    status="ok",
+                    target_label="35–55%+ Target",
+                    advice=(
+                        "Akıcı skill döngüsü için sağlam CDR aralığında."
+                        if is_tr
+                        else "Healthy CDR band for smooth Ultimate / Defensive skill uptime."
+                    ),
+                )
+            )
+        else:
+            gap = round(35.0 - val, 1)
+            findings.append(
+                BreakpointFinding(
+                    stat="Cooldown Reduction",
+                    value=val,
+                    unit="%",
+                    status="low",
+                    target_label="Target ≥35%",
+                    advice=(
+                        f"Daha akıcı rotasyon için Miğfer/Kolye/Focus'tan +{gap:g}% CDR ekle (veya Shako)."
+                        if is_tr
+                        else f"Add ~+{gap:g}% CDR on Helm/Amulet/Offhand (or Harlequin Crest) for smoother uptime."
+                    ),
+                )
+            )
+
+    # 4. Movement Speed (200% hard cap)
+    if snapshot.movement_speed is not None:
+        val = float(snapshot.movement_speed)
+        if val > MOVEMENT_SPEED_CAP:
+            waste = round(val - MOVEMENT_SPEED_CAP, 1)
+            findings.append(
+                BreakpointFinding(
+                    stat="Movement Speed",
+                    value=val,
+                    unit="%",
+                    status="overcap",
+                    target_label="Cap 200%",
+                    advice=(
+                        f"+{waste:g}% boşa gidiyor (%200 sınırı) — Bot/Kolye hızını savunma/hasar statına çevir."
+                        if is_tr
+                        else f"+{waste:g}% wasted above 200% hard cap — swap extra Boots/Amulet speed for DPS/Armor."
+                    ),
+                )
+            )
+        elif val >= 160.0:
+            findings.append(
+                BreakpointFinding(
+                    stat="Movement Speed",
+                    value=val,
+                    unit="%",
+                    status="ok",
+                    target_label="160–200% Target",
+                    advice=(
+                        "Hızlı farm ve kaçış için ideal hareket hızı."
+                        if is_tr
+                        else "Great speedfarm & boss-dodging Movement Speed."
+                    ),
+                )
+            )
+        else:
+            gap = round(160.0 - val, 1)
+            findings.append(
+                BreakpointFinding(
+                    stat="Movement Speed",
+                    value=val,
+                    unit="%",
+                    status="low",
+                    target_label="Target ≥160%",
+                    advice=(
+                        f"Hızlı farm için Bot/Kolye üzerinden +{gap:g}% Hareket Hızı ekle (sınır %200)."
+                        if is_tr
+                        else f"Grab +{gap:g}% Movement Speed on Boots/Amulet/Temper (caps at 200%) for faster clears."
+                    ),
+                )
+            )
+
+    # 5. Maximum Life vs Torment Safe Threshold
+    if snapshot.maximum_life is not None:
+        val = float(snapshot.maximum_life)
+        min_life = TORMENT_MIN_LIFE[tier]
+        tier_lbl = f"T{tier}" if tier > 0 else "Pre-T"
+        if val < min_life:
+            gap = int(min_life - val)
+            findings.append(
+                BreakpointFinding(
+                    stat="Maximum Life",
+                    value=val,
+                    unit="",
+                    status="low",
+                    target_label=f"{tier_lbl} Safe ≥{min_life:,}",
+                    advice=(
+                        f"{tier_lbl} için {gap:,} can eksik (tek yeme riski)! Zırhlara Ruby tak, Paragon %Life düğümlerini al."
+                        if is_tr
+                        else f"Short by {gap:,} Life for {tier_lbl} (one-shot risk)! Socket Rubies in Armor & grab Max Life affixes."
+                    ),
+                )
+            )
+        else:
+            findings.append(
+                BreakpointFinding(
+                    stat="Maximum Life",
+                    value=val,
+                    unit="",
+                    status="ok",
+                    target_label=f"{tier_lbl} Safe ≥{min_life:,}",
+                    advice=(
+                        f"{tier_lbl} hayatta kalma eşiğinin üzerinde."
+                        if is_tr
+                        else f"Above safe {tier_lbl} survival Life threshold."
+                    ),
+                )
+            )
+
+    return BreakpointReport(torment_tier=tier, findings=findings)

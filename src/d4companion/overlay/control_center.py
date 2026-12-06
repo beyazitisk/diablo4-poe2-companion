@@ -47,6 +47,7 @@ from d4companion.builds import (
     audit_character,
     check_torment_caps,
     estimate_stats_from_ledger,
+    evaluate_combat_breakpoints,
     export_d4lf_yaml,
     export_filter_checklist,
     extract_build_source_url,
@@ -56,9 +57,11 @@ from d4companion.builds import (
 )
 from d4companion.builds.cap_checker import RESIST_ELEMENTS
 from d4companion.data import (
+    BOSS_MAT_SPECS,
     DlcConfig,
     adapt_drop_source_for_dlc,
     analyze_build_dlc_gaps,
+    calculate_boss_runs,
     get_season_blessings_profiles,
     get_system_dlc_guides,
     lookup_aspect_source,
@@ -88,7 +91,7 @@ from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.parsing import CharacterStatsSnapshot, scan_character_stats_image
 from d4companion.paths import get_poe2_builds_dir
 from d4companion.poe2 import Poe2BuildProfile, discover_poe2_builds
-from d4companion.state import GearLedger, ProgressStore, TownChecklist
+from d4companion.state import GearLedger, ProgressStore, SessionTracker, TownChecklist
 
 
 class _ImportWorker(QThread):
@@ -372,6 +375,9 @@ class ControlCenterDialog(QDialog):
         bridge_port: int = DEFAULT_BRIDGE_PORT,
         bridge_running: bool = False,
         triage_hotkey: str = "F3",
+        next_skill_hotkey: str = "F6",
+        trade_hotkey: str = "F7",
+        session: SessionTracker | None = None,
         game_mode: str = "auto",
         effective_game: str = "d4",
         poe2_builds_dir: Path | None = None,
@@ -406,6 +412,8 @@ class ControlCenterDialog(QDialog):
         on_scan_stats_c: Callable[[], CharacterStatsSnapshot | None] | None = None,
         on_open_skills: Callable[[], None] | None = None,
         on_open_paragon: Callable[[], None] | None = None,
+        on_price_check_last: Callable[[], None] | None = None,
+        on_reset_session: Callable[[], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(
@@ -437,6 +445,9 @@ class ControlCenterDialog(QDialog):
         self.bridge_port = bridge_port
         self.bridge_running = bridge_running
         self.triage_hotkey = triage_hotkey
+        self.next_skill_hotkey = next_skill_hotkey
+        self.trade_hotkey = trade_hotkey
+        self.session = session if session is not None else SessionTracker()
         self.game_mode = game_mode if game_mode in ("auto", "d4", "poe2") else "auto"
         self.effective_game = effective_game if effective_game in ("d4", "poe2") else "d4"
         self.poe2_builds_dir = poe2_builds_dir or get_poe2_builds_dir()
@@ -476,6 +487,8 @@ class ControlCenterDialog(QDialog):
         self._cb_scan_stats_c = on_scan_stats_c
         self._cb_open_skills = on_open_skills
         self._cb_open_paragon = on_open_paragon
+        self._cb_price_check_last = on_price_check_last
+        self._cb_reset_session = on_reset_session
 
         self._entries: list[tuple[Path, BuildProfile]] = []
         self._selected_profile: BuildProfile | None = active_build
@@ -1027,6 +1040,9 @@ class ControlCenterDialog(QDialog):
         cols.addLayout(right_stack, 2)
         vl.addLayout(cols)
 
+        # Live Session Farm & Loot Stats Dashboard
+        vl.addWidget(self._build_session_stats_card())
+
         # Level 1 -> 60 -> Torment 4 Progression Roadmap Card
         ms_card = QFrame()
         ms_card.setObjectName("card")
@@ -1091,6 +1107,108 @@ class ControlCenterDialog(QDialog):
 
     def _toggle_milestone(self, mid: str, done: bool) -> None:
         self.progress.set_milestone_done(mid, done)
+        self._build_ui()
+
+    def _build_session_stats_card(self) -> QFrame:
+        """Compact live Session Farm & Loot Stats card (shared across Diablo IV & PoE 2 Overview)."""
+        card = QFrame()
+        card.setObjectName("card")
+        sl = QVBoxLayout(card)
+        sl.setContentsMargins(14, 12, 14, 12)
+        sl.setSpacing(8)
+
+        is_tr = self.lang == "tr"
+        sess = self.session
+
+        hdr = QHBoxLayout()
+        hdr.setSpacing(8)
+        sh = QLabel(tr("session_stats_hdr", self.lang))
+        sh.setObjectName("sectionTitle")
+        hdr.addWidget(sh, 1)
+
+        if self._cb_price_check_last is not None:
+            btn_pc = QPushButton(tr("btn_price_check_last", self.lang))
+            btn_pc.clicked.connect(self._cb_price_check_last)
+            hdr.addWidget(btn_pc)
+
+        btn_rst = QPushButton(tr("btn_reset_session", self.lang))
+        btn_rst.clicked.connect(self._on_reset_session_click)
+        hdr.addWidget(btn_rst)
+        sl.addLayout(hdr)
+
+        # 4 Mini KPI strip
+        stat_row = QHBoxLayout()
+        stat_row.setSpacing(10)
+        stat_row.addWidget(
+            _kpi_card(
+                "Taranan" if is_tr else "Scanned",
+                str(sess.total_scanned),
+                f"{sess.items_per_hour:.0f} / {'saat' if is_tr else 'hr'}",
+            )
+        )
+        stat_row.addWidget(
+            _kpi_card(
+                "Saklanan" if is_tr else "Kept / Craft",
+                f"{sess.kept_count} ({sess.keep_rate_pct:.0f}%)",
+                f"{sess.salvaged_count} {'parçalandı' if is_tr else 'salvaged'}",
+                value_color="#5fe39d",
+            )
+        )
+        stat_row.addWidget(
+            _kpi_card(
+                "Ticaret Uyarısı" if is_tr else "Trade Alerts",
+                str(sess.trade_alerts_count),
+                f"[{self.trade_hotkey}] {'Fiyat Bak' if is_tr else 'Price-Check'}",
+                value_color="#d9a6ff",
+            )
+        )
+        stat_row.addWidget(
+            _kpi_card(
+                "Alt / Meta Uyumu" if is_tr else "Alt / Meta Matches",
+                str(sess.alt_matches_count),
+                "Diğer buildler için" if is_tr else "Saved across alts",
+                value_color="#ecc77d",
+            )
+        )
+        sl.addLayout(stat_row)
+
+        if sess.notable_drops:
+            for entry in sess.notable_drops[:8]:
+                r = QHBoxLayout()
+                r.setSpacing(8)
+                alt_bit = f"  ★ {entry.alt_match_label}" if entry.alt_match_label else ""
+                tr_bit = "  ♦ TRADE" if entry.is_trade_alert else ""
+                txt = QLabel(
+                    f"<span style='color:#8f8579; font-size:10.5px;'>{html.escape(entry.timestamp)}</span> "
+                    f"<b style='color:#ecc77d;'>[{html.escape(entry.verdict)}]</b> "
+                    f"<b style='color:#f5ecde;'>{html.escape(entry.item_name)}</b>"
+                    f"<span style='color:#d9a6ff; font-size:10.5px;'>{html.escape(tr_bit + alt_bit)}</span> "
+                    f"<span style='color:#a89e92; font-size:10.5px;'>— {html.escape(entry.headline[:80])}</span>"
+                )
+                txt.setWordWrap(True)
+                r.addWidget(txt, 1)
+                if entry.trade_url:
+                    tb = QPushButton("Trade ↗")
+                    tb.setFixedWidth(74)
+                    tb.setStyleSheet("padding: 3px 6px; font-size: 10.5px;")
+                    tb.clicked.connect(lambda _=False, u=entry.trade_url: webbrowser.open(u))
+                    r.addWidget(tb)
+                sl.addLayout(r)
+        else:
+            empty_l = QLabel(
+                "Bu oturumda henüz eşya taranmadı — oyun içinde eşyaları taradıkça burası canlı güncellenir."
+                if is_tr
+                else "No items scanned this session yet — scan drops in-game to populate live pace & notable drops."
+            )
+            empty_l.setObjectName("muted")
+            sl.addWidget(empty_l)
+        return card
+
+    def _on_reset_session_click(self) -> None:
+        if self._cb_reset_session is not None:
+            self._cb_reset_session()
+        else:
+            self.session.reset()
         self._build_ui()
 
     # =========================================================================
@@ -1780,20 +1898,13 @@ class ControlCenterDialog(QDialog):
         for r in rep.recommendations:
             lines.append(f"• {r}")
         if self._last_stats_snapshot is not None:
-            extras: list[str] = []
-            s = self._last_stats_snapshot
-            if s.max_life is not None:
-                extras.append(f"Max Life: {s.max_life:,}")
-            if s.crit_chance is not None:
-                extras.append(f"Crit: {s.crit_chance:.1f}%")
-            if s.attack_speed is not None:
-                extras.append(f"Atk Spd: {s.attack_speed:.1f}%")
-            if s.cooldown_reduction is not None:
-                extras.append(f"CDR: {s.cooldown_reduction:.1f}%")
-            if extras:
+            bp_rep = evaluate_combat_breakpoints(
+                self._last_stats_snapshot, torment_tier=tier, lang=self.lang
+            )
+            bp_lines = bp_rep.format_lines(lang=self.lang)
+            if bp_lines:
                 lines.append("")
-                lbl = "Okunan Ek Statlar (C Paneli):" if self.lang == "tr" else "OCR Combat Stats (C Panel):"
-                lines.append(f"{lbl} " + " | ".join(extras))
+                lines.extend(bp_lines)
         self._cap_out.setPlainText("\n".join(lines))
 
     # =========================================================================
@@ -1834,11 +1945,51 @@ class ControlCenterDialog(QDialog):
         sl.addStretch(1)
         tabs.addTab(_scroll_page(s_in), tr("tab_setup", self.lang).replace("&", "&&"))
 
-        # Sub-tab 2: Boss Ladder
+        # Sub-tab 2: Boss Ladder + Interactive Boss Mats / Lair Run Calculator
         b_in = QWidget()
         bl = QVBoxLayout(b_in)
         bl.setContentsMargins(14, 14, 14, 14)
         bl.setSpacing(10)
+
+        # Interactive Boss Mats Calculator Card
+        bc_card = QFrame()
+        bc_card.setObjectName("accentCard")
+        bcl = QVBoxLayout(bc_card)
+        bcl.setContentsMargins(14, 10, 14, 10)
+        bcl.setSpacing(8)
+        bc_hdr = QLabel(f"⚔ {tr('boss_calc_hdr', self.lang)}")
+        bc_hdr.setObjectName("sectionTitle")
+        bcl.addWidget(bc_hdr)
+
+        saved_mats = self.progress.get_boss_mat_counts()
+        self._boss_mat_spins: dict[str, QSpinBox] = {}
+        bm_grid = QGridLayout()
+        bm_grid.setSpacing(6)
+        for idx_m, spec in enumerate(BOSS_MAT_SPECS):
+            mat_lbl = spec.mat_name_tr if self.lang == "tr" else spec.mat_name_en
+            lbl_w = QLabel(f"{mat_lbl} ({spec.cost_per_run}/run → {spec.boss_name}):")
+            lbl_w.setStyleSheet("font-size: 11px; color: #e2d9cb;")
+            sp = QSpinBox()
+            sp.setRange(0, 9999)
+            sp.setValue(int(saved_mats.get(spec.key, 0)))
+            sp.setFixedWidth(86)
+            sp.valueChanged.connect(lambda val, k=spec.key: self._on_boss_mat_changed(k, val))
+            row_i, col_i = idx_m // 2, (idx_m % 2) * 2
+            bm_grid.addWidget(lbl_w, row_i, col_i)
+            bm_grid.addWidget(sp, row_i, col_i + 1)
+            self._boss_mat_spins[spec.key] = sp
+        bcl.addLayout(bm_grid)
+
+        self._boss_calc_out = QLabel("")
+        self._boss_calc_out.setWordWrap(True)
+        self._boss_calc_out.setStyleSheet(
+            "background-color: #161311; border: 1px solid #3c3226; border-radius: 5px; "
+            "padding: 8px 10px; font-size: 11.5px; color: #f5ecde;"
+        )
+        bcl.addWidget(self._boss_calc_out)
+        self._refresh_boss_calc_summary()
+        bl.addWidget(bc_card)
+
         drops_lbl = "Önemli Ganimetler:" if self.lang == "tr" else "Key Drops:"
         for row in BOSS_LADDER:
             c = QFrame()
@@ -1917,6 +2068,29 @@ class ControlCenterDialog(QDialog):
                 blbl.setWordWrap(True)
                 bcl.addWidget(blbl)
                 sbl.addWidget(bc)
+
+        # Horadric Cube, Talisman & War Plan Trap Guard Card (Season 16)
+        hg_card = QFrame()
+        hg_card.setObjectName("warnCard")
+        hgl = QVBoxLayout(hg_card)
+        hgl.setContentsMargins(14, 10, 14, 10)
+        hg_txt = (
+            f"<b style='color:#ecc77d;'>⚠ {html.escape(tr('horadric_guard_hdr', self.lang))}</b><br>"
+            "• <b>5 Set Charm Dönüşümü RASTGELEDİR:</b> 5 Set Charm harcayarak bir Legendary eşyayı Horadric yapmak hedef seti garantilemez.<br>"
+            "• <b>Horadric Takı (Yüzük/Kolye) +1 Set Sayar:</b> Talisman 2pc/3pc setlerini erken açar ama <b>Küp yeniden zarlama (reroll) takılarda çalışmaz</b>.<br>"
+            "• <b>War Plan Sırası Zorunludur:</b> F4 → Sezon & Aktivite sekmesindeki sırayı bozarsan ödül tetiklenmez; Tactics sıfırlama Altın değil <b>Marks of Wisdom</b> harcar."
+            if self.lang == "tr"
+            else f"<b style='color:#ecc77d;'>⚠ {html.escape(tr('horadric_guard_hdr', self.lang))}</b><br>"
+            "• <b>5 Set Charms Transmutation is RANDOM:</b> Turning a Legendary into a Horadric item rolls a random set (never guarantees your target set).<br>"
+            "• <b>Horadric Jewelry adds +1 Set Count:</b> Unlocks 2pc/3pc Talisman sets early, but <b>Horadric Cube re-roll does NOT work on Jewelry</b>.<br>"
+            "• <b>War Plan Sequence is Strict:</b> Run your 5 activities in exact order (track in F4 → Seasonal & Activity); respeccing War Plan Tactics costs <b>Marks of Wisdom</b> (not Gold)."
+        )
+        hg_lbl = QLabel(hg_txt)
+        hg_lbl.setWordWrap(True)
+        hg_lbl.setStyleSheet("font-size: 11.5px; color: #f2e4ce;")
+        hgl.addWidget(hg_lbl)
+        sbl.addWidget(hg_card)
+
         sbl.addStretch(1)
         tabs.addTab(_scroll_page(sb_in), tr("tab_blessings", self.lang).replace("&", "&&"))
 
@@ -2099,11 +2273,15 @@ class ControlCenterDialog(QDialog):
         hk_txt = (
             f"<b>F2</b>: Üzerindeki eşyayı tara (Shift basılıyken karşılaştır)  •  "
             f"<b>{html.escape(self.triage_hotkey)}</b>: Otomatik Taramayı Aç/Kapat  •  "
-            f"<b>F4</b>: Yetenek Ağacı  •  <b>F5</b>: Paragon & Glyph"
+            f"<b>F4</b>: Yetenek Ağacı  •  <b>F5</b>: Paragon & Glyph  •  "
+            f"<b>{html.escape(self.next_skill_hotkey)}</b>: +1 Yetenek Puanı (Alt-Tab'sız)  •  "
+            f"<b>{html.escape(self.trade_hotkey)}</b>: 1-Tık Pazar Fiyat Bak (diablo.trade)"
             if self.lang == "tr"
             else f"<b>F2</b>: Scan hovered item (hold Shift for Compare View)  •  "
             f"<b>{html.escape(self.triage_hotkey)}</b>: Toggle Auto-Scan on Hover  •  "
-            f"<b>F4</b>: Skill Tree  •  <b>F5</b>: Paragon & Glyph"
+            f"<b>F4</b>: Skill Tree  •  <b>F5</b>: Paragon & Glyph  •  "
+            f"<b>{html.escape(self.next_skill_hotkey)}</b>: +1 Skill Point (no Alt-Tab)  •  "
+            f"<b>{html.escape(self.trade_hotkey)}</b>: 1-Click Trade Search (diablo.trade)"
         )
         hkl = QLabel(hk_txt)
         hkl.setWordWrap(True)
@@ -2156,3 +2334,31 @@ class ControlCenterDialog(QDialog):
         elif self.active_build is not None:
             self.ledger.clear_build(self.active_build.id, character=self.active_character)
         self._build_ui()
+
+    def _on_boss_mat_changed(self, key: str, value: int) -> None:
+        self.progress.set_boss_mat_count(key, value)
+        self._refresh_boss_calc_summary()
+
+    def _refresh_boss_calc_summary(self) -> None:
+        if not hasattr(self, "_boss_calc_out"):
+            return
+        counts = {k: sp.value() for k, sp in self._boss_mat_spins.items()}
+        summ = calculate_boss_runs(counts)
+        lair_bits = " • ".join(f"{boss}: <b>{runs}</b>" for boss, runs in summ.lair_runs_by_boss.items())
+        if self.lang == "tr":
+            html_out = (
+                f"<b>Solo Lair Turları ({summ.total_lair_runs}):</b> {lair_bits}<br>"
+                f"<b>Tahmini Pinnacle Turları ({summ.total_pinnacle_runs}):</b> "
+                f"Duriel <b>{summ.estimated_duriel_runs}</b> • Andariel <b>{summ.estimated_andariel_runs}</b> • "
+                f"Doğrudan Anahtar <b>{summ.direct_pinnacle_runs}</b><br>"
+                f"<span style='color:#5fe39d;'><b>4 Kişilik Parti Rotasyonu (×4):</b> Toplam <b>{summ.party_4p_equivalent_runs}</b> Boss kesimi!</span>"
+            )
+        else:
+            html_out = (
+                f"<b>Solo Lair Runs ({summ.total_lair_runs}):</b> {lair_bits}<br>"
+                f"<b>Estimated Pinnacle Runs ({summ.total_pinnacle_runs}):</b> "
+                f"Duriel <b>{summ.estimated_duriel_runs}</b> • Andariel <b>{summ.estimated_andariel_runs}</b> • "
+                f"Direct Keys <b>{summ.direct_pinnacle_runs}</b><br>"
+                f"<span style='color:#5fe39d;'><b>4-Player Party Rotation (×4):</b> <b>{summ.party_4p_equivalent_runs}</b> total Boss kills!</span>"
+            )
+        self._boss_calc_out.setText(html_out)

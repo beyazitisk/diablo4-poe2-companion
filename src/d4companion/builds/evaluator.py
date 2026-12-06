@@ -21,7 +21,9 @@ from d4companion.models import Affix, Item
 from d4companion.parsing.affix_catalog import AFFIX_CATALOG
 from d4companion.state.codex_tracker import CodexTracker, CodexUpgradeInfo
 
+from .alt_matcher import AltBuildMatch, find_alt_build_matches
 from .schema import AffixPriority, AspectTarget, BuildProfile, SlotRules, UniqueTarget
+from .sigil_and_horadric import evaluate_nightmare_sigil, horadric_guard_notes, is_nightmare_sigil
 from .trade_advisor import TradeAlert, evaluate_trade_value
 
 Verdict = Literal["KEEP", "ENCHANT", "ASPECT", "SALVAGE", "IGNORE", "UNKNOWN"]
@@ -118,6 +120,7 @@ class EvaluationResult:
     upgrade_comparison: UpgradeComparison | None = None
     trade_alert: TradeAlert | None = None
     codex_upgrade: CodexUpgradeInfo | None = None
+    alt_build_matches: list[AltBuildMatch] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -148,6 +151,8 @@ class EvaluationResult:
             lines.append(f"  $ [{self.trade_alert.headline}] {self.trade_alert.reason}")
         if self.codex_upgrade is not None and self.codex_upgrade.is_upgrade:
             lines.append(f"  ^ {self.codex_upgrade.format_message()}")
+        for am in self.alt_build_matches:
+            lines.append(f"  ★ Alt/Meta Match: {am.build_name} ({am.class_name}) [{am.verdict}] — {am.reason}")
         for m in self.matched_affixes:
             ga = " [GA]" if m.is_greater_affix else ""
             val = _fmt_value(m.value, m.is_percent, m.is_multiplicative)
@@ -678,8 +683,10 @@ def evaluate_item(
     dlc_config: DlcConfig | None = None,
     lang: str = "en",
     codex_tracker: CodexTracker | None = None,
+    other_builds: list[BuildProfile] | None = None,
 ) -> EvaluationResult:
     """Evaluate a parsed Diablo IV Item against a BuildProfile with transparent reasoning."""
+    eff_dlc = dlc_config if dlc_config is not None else DlcConfig.from_bool(owns_dlc)
     res = _evaluate_item_core(
         item=item,
         build=build,
@@ -687,12 +694,34 @@ def evaluate_item(
         equipped_scanned_at=equipped_scanned_at,
         duplicate_resist_notes=duplicate_resist_notes,
         owns_dlc=owns_dlc,
-        dlc_config=dlc_config,
+        dlc_config=eff_dlc,
         lang=lang,
     )
+    # Season 16 / Lord of Hatred Horadric Cube & Talisman trap warnings
+    for note in horadric_guard_notes(item, lang=lang):
+        if note not in res.reasons:
+            res.reasons.append(note)
+
     # Cross-build High Trade Value check (especially critical when verdict is SALVAGE!)
     if res.verdict in ("SALVAGE", "ENCHANT", "ASPECT", "KEEP") and not item.is_equipped:
         res.trade_alert = evaluate_trade_value(item, lang=lang)
+
+    # Multi-Build & Meta Alt Drop Matcher ("Which Build Uses This?")
+    if (
+        not item.is_equipped
+        and item.slot not in ("gem", "unknown", "nightmare_sigil")
+        and (
+            res.verdict in ("SALVAGE", "UNKNOWN")
+            or (item.rarity in ("unique", "mythic") and res.unique_match is None)
+        )
+    ):
+        res.alt_build_matches = find_alt_build_matches(
+            item=item,
+            active_build_id=build.id,
+            other_builds=other_builds,
+            dlc_config=eff_dlc,
+            lang=lang,
+        )
 
     # Codex of Power Roll Upgrade check (when item carries an Aspect with a numeric value)
     if (
@@ -739,6 +768,10 @@ def _evaluate_item_core(
                 else "Gems are not evaluated against armor/weapon slot rules."
             ],
         )
+
+    # 1a. Nightmare Dungeon Sigil evaluator (fast S/A-tier layouts & bonus mods vs cancer mods)
+    if is_nightmare_sigil(item):
+        return evaluate_nightmare_sigil(item, build, lang=lang)
 
     # 1b. Lord of Hatred Talisman / Seal / Charm
     if item.slot in ("talisman", "seal", "charm"):

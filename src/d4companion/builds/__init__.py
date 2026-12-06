@@ -1,5 +1,13 @@
+from .alt_matcher import AltBuildMatch, find_alt_build_matches, lookup_meta_unique_match
 from .audit import CharacterAuditReport, FarmTarget, SlotAuditEntry, audit_character
-from .cap_checker import CapCheckReport, check_torment_caps, estimate_stats_from_ledger
+from .cap_checker import (
+    BreakpointFinding,
+    BreakpointReport,
+    CapCheckReport,
+    check_torment_caps,
+    estimate_stats_from_ledger,
+    evaluate_combat_breakpoints,
+)
 from .evaluator import (
     AffixFinding,
     CraftingStep,
@@ -36,6 +44,7 @@ from .schema import (
     UniqueTarget,
     generate_smart_skill_order,
 )
+from .sigil_and_horadric import evaluate_nightmare_sigil, horadric_guard_notes, is_nightmare_sigil
 from .skill_combos import ComboStep, SkillComboRecommendation, recommend_skill_combo
 from .trade_advisor import TradeAlert, evaluate_trade_value
 
@@ -45,7 +54,10 @@ __all__ = [
     "ActivityTreeSpec",
     "AffixFinding",
     "AffixPriority",
+    "AltBuildMatch",
     "AspectTarget",
+    "BreakpointFinding",
+    "BreakpointReport",
     "BuildProfile",
     "CapCheckReport",
     "CharacterAuditReport",
@@ -78,14 +90,20 @@ __all__ = [
     "check_torment_caps",
     "compare_items",
     "estimate_stats_from_ledger",
+    "evaluate_combat_breakpoints",
     "evaluate_item",
+    "evaluate_nightmare_sigil",
     "evaluate_trade_value",
     "export_d4lf_yaml",
     "export_filter_checklist",
     "extract_build_source_url",
+    "find_alt_build_matches",
     "generate_smart_skill_order",
+    "horadric_guard_notes",
     "import_build",
+    "is_nightmare_sigil",
     "load_build_profile",
+    "lookup_meta_unique_match",
     "parse_build_text",
     "recommend_skill_combo",
 ]

@@ -214,6 +214,9 @@ def build_poe2_overview_page(cc: ControlCenterDialog) -> QWidget:
     )
     vl.addLayout(kpi_row)
 
+    # Live Session Farm & Loot Stats Dashboard
+    vl.addWidget(cc._build_session_stats_card())
+
     # Permanent Campaign Bonuses Card
     cb_card = QFrame()
     cb_card.setObjectName("card")
@@ -1075,12 +1078,14 @@ def build_poe2_settings_page(cc: ControlCenterDialog) -> QWidget:
         "<b>Ctrl+C</b>: Hızlı eşya / Waystone değerlendir  •  "
         "<b>Ctrl+Alt+C</b>: Tam Prefix/Suffix yuvası & Mod Tier (T1–T10) analizi  •  "
         "<b>F2</b>: Panodaki son eşyayı yeniden aç  •  "
-        "<b>F4</b>: Yetenek Taşları & Spirit  •  <b>F5</b>: Pasifler, Ascendancy & Atlas"
+        "<b>F4</b>: Yetenek Taşları & Spirit  •  <b>F5</b>: Pasifler, Ascendancy & Atlas  •  "
+        f"<b>{html.escape(cc.trade_hotkey)}</b>: Akıllı Ticaret Araması (pathofexile.com/trade2)"
         if tr_mode
         else "<b>Ctrl+C</b>: Instant item / Waystone evaluation  •  "
         "<b>Ctrl+Alt+C</b>: Exact Prefix/Suffix slots & Mod Tiers (T1–T10)  •  "
         "<b>F2</b>: Re-evaluate clipboard item  •  "
-        "<b>F4</b>: Skill Gems & Spirit  •  <b>F5</b>: Passives, Ascendancy & Atlas"
+        "<b>F4</b>: Skill Gems & Spirit  •  <b>F5</b>: Passives, Ascendancy & Atlas  •  "
+        f"<b>{html.escape(cc.trade_hotkey)}</b>: Smart Trade Search (pathofexile.com/trade2)"
     )
     hk.setWordWrap(True)
     c3l.addWidget(hk)

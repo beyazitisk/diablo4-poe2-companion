@@ -8,9 +8,17 @@ from d4companion.paths import get_runtime_root
 
 _DEFAULT_PROGRESS_PATH = get_runtime_root() / "character_progress.json"
 
+DEFAULT_WAR_PLAN_ORDER: tuple[str, ...] = (
+    "Helltide",
+    "Nightmare Dungeon",
+    "Tree of Whispers",
+    "The Pit",
+    "Lair Boss",
+)
+
 
 class ProgressStore:
-    """Persists Skill Tree checkmarks, Paragon board progress, Pit Glyph levels, and Beginner Setup Checklist."""
+    """Persists Skill Tree checkmarks, Paragon board progress, Pit Glyph levels, War Plan sequence, and Boss Mats."""
 
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or _DEFAULT_PROGRESS_PATH
@@ -21,6 +29,10 @@ class ProgressStore:
             "poe2_campaign_bonuses": [],
             "poe2_milestones": [],
             "poe2_builds": {},
+            "war_plan_sequence": [
+                {"activity": name, "done": False} for name in DEFAULT_WAR_PLAN_ORDER
+            ],
+            "boss_mat_counts": {},
         }
         self._load()
 
@@ -36,6 +48,18 @@ class ProgressStore:
                 self._data["poe2_campaign_bonuses"] = list(raw.get("poe2_campaign_bonuses") or [])
                 self._data["poe2_milestones"] = list(raw.get("poe2_milestones") or [])
                 self._data["poe2_builds"] = dict(raw.get("poe2_builds") or {})
+                raw_wp = raw.get("war_plan_sequence")
+                if isinstance(raw_wp, list) and raw_wp:
+                    self._data["war_plan_sequence"] = [
+                        {"activity": str(s.get("activity") or ""), "done": bool(s.get("done"))}
+                        for s in raw_wp
+                        if isinstance(s, dict) and s.get("activity")
+                    ]
+                raw_bm = raw.get("boss_mat_counts")
+                if isinstance(raw_bm, dict):
+                    self._data["boss_mat_counts"] = {
+                        str(k): max(0, int(v)) for k, v in raw_bm.items()
+                    }
         except Exception:
             pass
 
@@ -292,4 +316,59 @@ class ProgressStore:
 
     def reset_poe2_nodes(self, build_id: str) -> None:
         self._poe2_build_entry(build_id)["checked_nodes"] = []
+        self._save()
+
+    # --- Season 16 War Plan Strict-Order Sequence Tracker ---
+    def get_war_plan_sequence(self) -> list[dict[str, Any]]:
+        seq = self._data.get("war_plan_sequence")
+        if not isinstance(seq, list) or not seq:
+            seq = [{"activity": name, "done": False} for name in DEFAULT_WAR_PLAN_ORDER]
+            self._data["war_plan_sequence"] = seq
+        return [dict(item) for item in seq]
+
+    def set_war_plan_sequence(self, steps: list[dict[str, Any]]) -> None:
+        cleaned = [
+            {"activity": str(s.get("activity") or "").strip(), "done": bool(s.get("done"))}
+            for s in steps
+            if str(s.get("activity") or "").strip()
+        ]
+        if cleaned:
+            self._data["war_plan_sequence"] = cleaned
+            self._save()
+
+    def advance_war_plan_step(self, index: int, done: bool) -> bool:
+        """Toggle a War Plan step while strictly enforcing sequential order (step i requires i-1 done)."""
+        seq = self.get_war_plan_sequence()
+        if index < 0 or index >= len(seq):
+            return False
+        if done:
+            # Strict order check: every previous step must already be completed!
+            if index > 0 and not all(bool(seq[j].get("done")) for j in range(index)):
+                return False
+            seq[index]["done"] = True
+        else:
+            # Unchecking step i also unchecks subsequent steps to keep sequence valid
+            for j in range(index, len(seq)):
+                seq[j]["done"] = False
+        self._data["war_plan_sequence"] = seq
+        self._save()
+        return True
+
+    def reset_war_plan_sequence(self) -> None:
+        seq = self.get_war_plan_sequence()
+        for s in seq:
+            s["done"] = False
+        self._data["war_plan_sequence"] = seq
+        self._save()
+
+    # --- Boss Materials & Lair Run Calculator Persistence ---
+    def get_boss_mat_counts(self) -> dict[str, int]:
+        raw = self._data.get("boss_mat_counts")
+        if not isinstance(raw, dict):
+            return {}
+        return {str(k): max(0, int(v)) for k, v in raw.items()}
+
+    def set_boss_mat_count(self, key: str, count: int) -> None:
+        counts = self._data.setdefault("boss_mat_counts", {})
+        counts[str(key)] = max(0, int(count))
         self._save()

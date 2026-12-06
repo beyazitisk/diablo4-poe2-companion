@@ -4,6 +4,7 @@ import argparse
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
@@ -18,14 +19,18 @@ from d4companion.live import (
     HoverIdleWatcher,
     LocalImportBridge,
     Win32HotkeyListener,
+    build_d4_trade_url,
+    build_poe2_trade_url,
     capture_screen,
     compute_crop_fingerprint,
     detect_foreground_game,
     enable_dpi_awareness,
     fetch_world_event_status,
+    format_d4_trade_summary,
     is_diablo_foreground,
     play_triage_chime,
 )
+from d4companion.models import Item
 from d4companion.overlay.control_center import ControlCenterDialog
 from d4companion.overlay.overlay_window import OverlayCard
 from d4companion.overlay.paragon_helper import ParagonHelperWindow
@@ -47,7 +52,15 @@ from d4companion.poe2 import (
     parse_poe2_clipboard,
 )
 from d4companion.poe2.clipboard_watcher import Poe2ClipboardWatcher
-from d4companion.state import CodexTracker, GearLedger, ProgressStore, TownChecklist, UserSettings
+from d4companion.poe2.models import Poe2Item
+from d4companion.state import (
+    CodexTracker,
+    GearLedger,
+    ProgressStore,
+    SessionTracker,
+    TownChecklist,
+    UserSettings,
+)
 
 _DEFAULT_BUILDS_DIR = get_builds_dir()
 _DEFAULT_POE2_BUILDS_DIR = get_poe2_builds_dir()
@@ -99,6 +112,8 @@ class _ScanSignals(QObject):
     triage_hotkey_pressed = Signal()
     skill_hotkey_pressed = Signal()
     paragon_hotkey_pressed = Signal()
+    next_skill_hotkey_pressed = Signal()
+    trade_hotkey_pressed = Signal()
     triage_triggered = Signal()
     bridge_build_imported = Signal(object)  # ImportResult from localhost bookmarklet bridge (D4)
     bridge_poe2_imported = Signal(object)  # Poe2ImportResult from localhost bookmarklet bridge (PoE 2)
@@ -122,6 +137,8 @@ class CompanionController:
         triage_hotkey: str = "F3",
         skill_hotkey: str = "F4",
         paragon_hotkey: str = "F5",
+        next_skill_hotkey: str = "F6",
+        trade_hotkey: str = "F7",
         diablo_only: bool = True,
         hide_ms: int = 6500,
         debug_captures: bool = False,
@@ -140,6 +157,8 @@ class CompanionController:
         self.triage_hotkey_spec = triage_hotkey
         self.skill_hotkey_spec = skill_hotkey
         self.paragon_hotkey_spec = paragon_hotkey
+        self.next_skill_hotkey_spec = next_skill_hotkey
+        self.trade_hotkey_spec = trade_hotkey
         self.diablo_only = diablo_only
         self.hide_ms = hide_ms
         self.debug_captures = debug_captures
@@ -187,6 +206,9 @@ class CompanionController:
         self.codex = CodexTracker()
         self.progress = ProgressStore()
         self.town_checklist = TownChecklist()
+        self.session = SessionTracker()
+        self._last_scanned_d4_item: Item | None = None
+        self._last_scanned_poe2_item: Poe2Item | None = None
         self.builds = discover_builds(builds_dir)
         self._base_build: BuildProfile | None = None
         self.active_stage: str | None = initial_stage
@@ -222,7 +244,11 @@ class CompanionController:
         )
 
         self.signals = _ScanSignals()
-        self.overlay = OverlayCard(hotkey_label=hotkey, lang=self.lang)
+        self.overlay = OverlayCard(
+            hotkey_label=hotkey,
+            lang=self.lang,
+            trade_hotkey_label=trade_hotkey,
+        )
         self.skill_helper = SkillTreeHelperWindow(
             progress=self.progress,
             dlc_config=self.dlc_config,
@@ -243,6 +269,8 @@ class CompanionController:
         self.signals.triage_hotkey_pressed.connect(self._on_triage_hotkey)
         self.signals.skill_hotkey_pressed.connect(self._on_f4_hotkey)
         self.signals.paragon_hotkey_pressed.connect(self._on_f5_hotkey)
+        self.signals.next_skill_hotkey_pressed.connect(self._on_f6_hotkey)
+        self.signals.trade_hotkey_pressed.connect(self._on_f7_hotkey)
         self.signals.triage_triggered.connect(lambda: self.trigger_scan(is_triage=True))
         self.signals.bridge_build_imported.connect(self._on_bridge_imported)
         self.signals.bridge_poe2_imported.connect(self._on_bridge_poe2_imported)
@@ -276,6 +304,16 @@ class CompanionController:
             hotkey_spec=triage_hotkey,
             on_trigger=self.signals.triage_hotkey_pressed.emit,
             hotkey_id=4,
+        )
+        self.next_skill_hotkey_listener = Win32HotkeyListener(
+            hotkey_spec=next_skill_hotkey,
+            on_trigger=self.signals.next_skill_hotkey_pressed.emit,
+            hotkey_id=5,
+        )
+        self.trade_hotkey_listener = Win32HotkeyListener(
+            hotkey_spec=trade_hotkey,
+            on_trigger=self.signals.trade_hotkey_pressed.emit,
+            hotkey_id=6,
         )
         self.hover_watcher = HoverIdleWatcher(
             on_idle_hover=self.signals.triage_triggered.emit,
@@ -368,10 +406,14 @@ class CompanionController:
         act_cc.triggered.connect(lambda: self.open_control_center(initial_page=0))
         m.addAction(act_cc)
 
-        # 2. Scan Hovered Item (F2)
+        # 2. Scan Hovered Item (F2) + Price-Check Last Item (F7)
         act_scan = QAction(tr("tray_scan_now", lang, hotkey=self.hotkey_spec), m)
         act_scan.triggered.connect(lambda: self.trigger_scan(ignore_fg_gate=True, is_triage=False))
         m.addAction(act_scan)
+
+        act_trade = QAction(tr("tray_price_check", lang, hotkey=self.trade_hotkey_spec), m)
+        act_trade.triggered.connect(self.open_last_item_trade_search)
+        m.addAction(act_trade)
 
         # 3. In-Game Panels submenu (adapts cleanly to Diablo IV vs Path of Exile 2)
         panels_menu = m.addMenu(tr("tray_overlays", lang))
@@ -402,6 +444,10 @@ class CompanionController:
             act_pg = QAction(tr("tray_paragon_helper", lang, hotkey=self.paragon_hotkey_spec), panels_menu)
             act_pg.triggered.connect(self.toggle_paragon_helper)
             panels_menu.addAction(act_pg)
+
+            act_nxt_sk = QAction(tr("tray_next_skill", lang, hotkey=self.next_skill_hotkey_spec), panels_menu)
+            act_nxt_sk.triggered.connect(self._on_f6_hotkey)
+            panels_menu.addAction(act_nxt_sk)
 
         panels_menu.addSeparator()
         act_hide = QAction(tr("tray_hide_overlay", lang), panels_menu)
@@ -617,6 +663,9 @@ class CompanionController:
             bridge_port=self.bridge_port,
             bridge_running=self.local_bridge.is_running,
             triage_hotkey=self.triage_hotkey_spec,
+            next_skill_hotkey=self.next_skill_hotkey_spec,
+            trade_hotkey=self.trade_hotkey_spec,
+            session=self.session,
             game_mode=self.game_mode,
             effective_game=self.effective_game,
             poe2_builds_dir=self.poe2_builds_dir,
@@ -651,6 +700,8 @@ class CompanionController:
             on_scan_stats_c=self.scan_character_stats_live,
             on_open_skills=self.toggle_skill_helper,
             on_open_paragon=self.toggle_paragon_helper,
+            on_price_check_last=self.open_last_item_trade_search,
+            on_reset_session=self.session.reset,
         )
         dlg.setModal(False)
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
@@ -677,6 +728,74 @@ class CompanionController:
             self.toggle_poe2_passive_helper()
         else:
             self.toggle_paragon_helper()
+
+    def _on_f6_hotkey(self) -> None:
+        if self.effective_game == "poe2":
+            return
+        done_step, next_step, combo_txt = self.skill_helper.mark_next_step_from_hotkey(
+            self.active_build,
+            self.dlc_config,
+            self.lang,
+        )
+        title = tr("notice_skill_f6_title", self.lang, hotkey=self.next_skill_hotkey_spec)
+        if done_step is None:
+            self.overlay.show_notice(title, tr("notice_skill_f6_done_all", self.lang), duration_ms=2400)
+            return
+        nxt_part = (
+            (f"Sıradaki: {next_step.action_title(self.lang)}" if self.lang == "tr" else f"Next: {next_step.action_title(self.lang)}")
+            if next_step is not None
+            else tr("skill_all_done_title", self.lang)
+        )
+        combo_part = f" • {combo_txt}" if combo_txt else ""
+        self.overlay.show_notice(
+            title,
+            f"✓ {done_step.action_title(self.lang)} → {nxt_part}{combo_part}",
+            duration_ms=3200,
+        )
+
+    def _on_f7_hotkey(self) -> None:
+        self.open_last_item_trade_search()
+
+    def open_last_item_trade_search(self) -> None:
+        if self.effective_game == "poe2":
+            if self._last_scanned_poe2_item is None:
+                self.overlay.show_notice(
+                    tr("notice_trade_opened", self.lang, hotkey=self.trade_hotkey_spec),
+                    tr("notice_no_last_item", self.lang, hotkey=self.trade_hotkey_spec),
+                    duration_ms=2600,
+                )
+                return
+            url, kept = build_poe2_trade_url(self._last_scanned_poe2_item, league=self.poe2_league)
+            webbrowser.open(url)
+            self.overlay.show_notice(
+                tr("notice_trade_opened", self.lang, hotkey=self.trade_hotkey_spec),
+                (
+                    f"{self._last_scanned_poe2_item.name} • {len(kept)} değerli mod filtrelendi ({self.poe2_league})"
+                    if self.lang == "tr"
+                    else f"{self._last_scanned_poe2_item.name} • {len(kept)} valuable mods kept ({self.poe2_league})"
+                ),
+                duration_ms=3000,
+            )
+            return
+
+        if self._last_scanned_d4_item is None:
+            self.overlay.show_notice(
+                tr("notice_trade_opened", self.lang, hotkey=self.trade_hotkey_spec),
+                tr("notice_no_last_item", self.lang, hotkey=self.trade_hotkey_spec),
+                duration_ms=2600,
+            )
+            return
+        url = build_d4_trade_url(self._last_scanned_d4_item)
+        summary = format_d4_trade_summary(self._last_scanned_d4_item)
+        cb = QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(summary)
+        webbrowser.open(url)
+        self.overlay.show_notice(
+            tr("notice_trade_opened", self.lang, hotkey=self.trade_hotkey_spec),
+            f"diablo.trade → {summary}",
+            duration_ms=3200,
+        )
 
     def toggle_poe2_gem_helper(self) -> None:
         if self.poe2_gem_helper.isVisible():
@@ -777,6 +896,7 @@ class CompanionController:
     def _on_poe2_clipboard_item(self, raw_text: str) -> None:
         t0 = time.perf_counter()
         item = parse_poe2_clipboard(raw_text)
+        self._last_scanned_poe2_item = item
         ev = evaluate_poe2_item(
             item,
             build=self.active_poe2_build,
@@ -784,6 +904,16 @@ class CompanionController:
             league=self.poe2_league,
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        t_url, _ = build_poe2_trade_url(item, league=self.poe2_league)
+        self.session.record_scan(
+            game="poe2",
+            item_name=item.name or item.base_type,
+            slot=item.slot,
+            verdict=ev.verdict,
+            headline=ev.headline,
+            trade_url=t_url,
+            is_trade_alert=ev.trade_alert is not None,
+        )
         if self.triage_sound and ev.verdict in ("KEEP", "CRAFT", "TRADE", "WAYSTONE_DANGER"):
             play_triage_chime("KEEP" if ev.verdict != "WAYSTONE_DANGER" else "ENCHANT")
         self.overlay.show_poe2_evaluation(ev, elapsed_ms=elapsed_ms, duration_ms=max(self.hide_ms, 7500))
@@ -1078,6 +1208,8 @@ class CompanionController:
         self.triage_hotkey_listener.start()
         self.skill_hotkey_listener.start()
         self.paragon_hotkey_listener.start()
+        self.next_skill_hotkey_listener.start()
+        self.trade_hotkey_listener.start()
         self.poe2_clipboard_watcher.start()
         if self.bridge_enabled:
             self.local_bridge.start()
@@ -1166,6 +1298,11 @@ class CompanionController:
                     return
                 self._last_triage_fp = fp
 
+            other_builds = [
+                prof
+                for _p, prof in self.builds
+                if self.active_build is None or prof.id != self.active_build.id
+            ]
             res = scanner.scan_image(
                 frame.image_bgr,
                 mode="fullscreen",
@@ -1177,6 +1314,7 @@ class CompanionController:
                 character=self.active_character,
                 dlc_config=self.dlc_config,
                 lang=self.lang,
+                other_builds=other_builds,
             )
             res.total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -1214,6 +1352,21 @@ class CompanionController:
             return
 
         if res.is_compare_view and len(res.evaluations) == 2 and not is_triage:
+            cand_idx = 1 if (res.items[0].is_equipped and not res.items[1].is_equipped) else 0
+            self._last_scanned_d4_item = res.items[cand_idx]
+            cand_ev = res.evaluations[cand_idx]
+            self.session.record_scan(
+                game="d4",
+                item_name=cand_ev.item_name,
+                slot=cand_ev.slot,
+                verdict=cand_ev.verdict,
+                headline=cand_ev.headline,
+                trade_url=build_d4_trade_url(self._last_scanned_d4_item)
+                if cand_ev.slot not in ("gem", "unknown", "nightmare_sigil")
+                else None,
+                is_trade_alert=cand_ev.trade_alert is not None,
+                alt_match_label=cand_ev.alt_build_matches[0].build_name if cand_ev.alt_build_matches else "",
+            )
             eq_tag = tr("tag_equipped", self.lang)
             new_tag = tr("tag_new_item", self.lang)
             left_tag = eq_tag if res.items[0].is_equipped else new_tag
@@ -1235,12 +1388,29 @@ class CompanionController:
 
         if res.primary_evaluation is not None:
             ev = res.primary_evaluation
+            self._last_scanned_d4_item = res.items[0]
             self.town_checklist.record_evaluation(ev)
+            self.session.record_scan(
+                game="d4",
+                item_name=ev.item_name,
+                slot=ev.slot,
+                verdict=ev.verdict,
+                headline=ev.headline,
+                trade_url=build_d4_trade_url(res.items[0])
+                if ev.slot not in ("gem", "unknown", "nightmare_sigil")
+                else None,
+                is_trade_alert=ev.trade_alert is not None,
+                alt_match_label=ev.alt_build_matches[0].build_name if ev.alt_build_matches else "",
+            )
             if is_triage:
                 if self.triage_sound:
                     chime_verdict = (
                         "KEEP"
-                        if (ev.trade_alert is not None or ev.codex_upgrade is not None)
+                        if (
+                            ev.trade_alert is not None
+                            or ev.codex_upgrade is not None
+                            or bool(ev.alt_build_matches)
+                        )
                         else ev.verdict
                     )
                     play_triage_chime(chime_verdict)
@@ -1291,6 +1461,8 @@ class CompanionController:
         self.triage_hotkey_listener.stop()
         self.skill_hotkey_listener.stop()
         self.paragon_hotkey_listener.stop()
+        self.next_skill_hotkey_listener.stop()
+        self.trade_hotkey_listener.stop()
         if self._control_center is not None:
             try:
                 self._control_center.close()
@@ -1321,6 +1493,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--triage-hotkey", default="F3", help="Global Auto-Scan (Town Triage) toggle hotkey (default: F3).")
     parser.add_argument("--skill-hotkey", default="F4", help="Global Skill Tree Helper toggle hotkey (default: F4).")
     parser.add_argument("--paragon-hotkey", default="F5", help="Global Paragon Helper toggle hotkey (default: F5).")
+    parser.add_argument("--next-skill-hotkey", default="F6", help="Global Mark Next Skill Point Done hotkey (default: F6).")
+    parser.add_argument("--trade-hotkey", default="F7", help="Global 1-Click Trade Price-Check hotkey (default: F7).")
     parser.add_argument("--any-window", action="store_true", help="Allow scanning even when Diablo IV is not focused.")
     parser.add_argument("--hide-ms", type=int, default=6500, help="Overlay auto-hide timeout in ms (default: 6500).")
     parser.add_argument("--debug-captures", action="store_true", help="Save captured screenshots to debug-captures/.")
@@ -1401,6 +1575,8 @@ def main(argv: list[str] | None = None) -> int:
         triage_hotkey=args.triage_hotkey,
         skill_hotkey=args.skill_hotkey,
         paragon_hotkey=args.paragon_hotkey,
+        next_skill_hotkey=args.next_skill_hotkey,
+        trade_hotkey=args.trade_hotkey,
         diablo_only=not args.any_window,
         hide_ms=args.hide_ms,
         debug_captures=args.debug_captures,

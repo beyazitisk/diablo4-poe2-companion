@@ -84,6 +84,7 @@ class TooltipScanner:
         owns_dlc: bool | None = None,
         dlc_config: DlcConfig | None = None,
         lang: str | None = None,
+        other_builds: list[BuildProfile] | None = None,
     ) -> ScanResult:
         t0 = time.perf_counter()
         det = detect_tooltips(
@@ -170,6 +171,7 @@ class TooltipScanner:
                             dlc_config=effective_dlc,
                             lang=effective_lang,
                             codex_tracker=active_codex,
+                            other_builds=other_builds,
                         )
                     else:
                         ev = evaluate_item(
@@ -178,6 +180,7 @@ class TooltipScanner:
                             dlc_config=effective_dlc,
                             lang=effective_lang,
                             codex_tracker=active_codex,
+                            other_builds=other_builds,
                         )
                     evaluations.append(ev)
             else:
@@ -227,6 +230,7 @@ class TooltipScanner:
                         dlc_config=effective_dlc,
                         lang=effective_lang,
                         codex_tracker=active_codex,
+                        other_builds=other_builds,
                     )
                     evaluations.append(ev)
                     if ev.upgrade_comparison is not None:
@@ -256,6 +260,7 @@ class TooltipScanner:
         owns_dlc: bool | None = None,
         dlc_config: DlcConfig | None = None,
         lang: str | None = None,
+        other_builds: list[BuildProfile] | None = None,
     ) -> ScanResult:
         path = Path(image_path)
         if not path.exists():
@@ -282,4 +287,5 @@ class TooltipScanner:
             owns_dlc=owns_dlc,
             dlc_config=dlc_config,
             lang=lang,
+            other_builds=other_builds,
         )

@@ -1,3 +1,4 @@
+from .boss_calculator import BOSS_MAT_SPECS, BossMatSpec, BossRunsSummary, calculate_boss_runs
 from .dlc_advisor import (
     BuildDlcAudit,
     DlcAlternativeAdvice,
@@ -28,6 +29,9 @@ from .season_blessings import (
 )
 
 __all__ = [
+    "BOSS_MAT_SPECS",
+    "BossMatSpec",
+    "BossRunsSummary",
     "BuildDlcAudit",
     "DlcAlternativeAdvice",
     "DlcConfig",
@@ -37,6 +41,7 @@ __all__ = [
     "analyze_build_dlc_gaps",
     "base_game_gem_fallback",
     "build_season_blessing_trees",
+    "calculate_boss_runs",
     "explain_runeword",
     "get_season_blessings_profiles",
     "get_system_dlc_guides",

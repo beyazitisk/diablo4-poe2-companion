@@ -1,0 +1,427 @@
+from __future__ import annotations
+
+import json
+import urllib.parse
+from pathlib import Path
+
+from PySide6.QtWidgets import QApplication
+
+from d4companion.builds import (
+    AffixPriority,
+    BuildProfile,
+    SkillAllocation,
+    SkillBuildSpec,
+    SlotRules,
+    UniqueTarget,
+    evaluate_combat_breakpoints,
+    evaluate_item,
+    evaluate_nightmare_sigil,
+    horadric_guard_notes,
+    is_nightmare_sigil,
+    lookup_meta_unique_match,
+)
+from d4companion.data import DlcConfig, calculate_boss_runs
+from d4companion.live import (
+    build_d4_trade_url,
+    build_poe2_trade_url,
+    format_d4_trade_summary,
+)
+from d4companion.models import Affix, Item
+from d4companion.overlay.control_center import ControlCenterDialog
+from d4companion.overlay.overlay_window import OverlayCard
+from d4companion.overlay.skill_tree_helper import SkillTreeHelperWindow
+from d4companion.parsing import CharacterStatsSnapshot, infer_slot
+from d4companion.poe2.models import Poe2Item, Poe2Mod
+from d4companion.state import GearLedger, ProgressStore, SessionTracker, TownChecklist
+
+
+def _ensure_qt() -> QApplication:
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+    return app  # type: ignore[return-value]
+
+
+def _make_sample_builds() -> tuple[BuildProfile, BuildProfile]:
+    rogue = BuildProfile(
+        id="rogue_dok",
+        name="Dance of Knives Rogue",
+        class_name="Rogue",
+        min_item_power=750,
+        slots={
+            "helm": SlotRules(
+                slot="helm",
+                min_rarity="legendary",
+                min_matches_keep=2,
+                preferred_uniques=[UniqueTarget(name="Cowl of the Nameless")],
+                affixes=[
+                    AffixPriority(key="dexterity", priority="core"),
+                    AffixPriority(key="cooldown_reduction", priority="core"),
+                    AffixPriority(key="maximum_life", priority="high"),
+                ],
+            ),
+            "ring": SlotRules(
+                slot="ring",
+                min_rarity="legendary",
+                min_matches_keep=2,
+                affixes=[
+                    AffixPriority(key="dexterity", priority="core"),
+                    AffixPriority(key="critical_strike_chance", priority="core"),
+                    AffixPriority(key="attack_speed", priority="high"),
+                ],
+            ),
+        },
+        skills=SkillBuildSpec(
+            skill_bar=["Puncture", "Dance of Knives", "Shadow Imbuement", "Dash", "Dark Shroud", "Shadow Clone"],
+            allocations=[
+                SkillAllocation(name="Puncture", points=1, max_points=5, cluster="Basic", kind="active"),
+                SkillAllocation(name="Dance of Knives", points=5, max_points=5, cluster="Agility", kind="active"),
+                SkillAllocation(name="Shadow Imbuement", points=1, max_points=5, cluster="Imbuement", kind="active"),
+                SkillAllocation(name="Dash", points=1, max_points=5, cluster="Agility", kind="active"),
+            ],
+        ),
+    )
+    barb = BuildProfile(
+        id="barb_ww",
+        name="Whirlwind Barbarian",
+        class_name="Barbarian",
+        min_item_power=750,
+        slots={
+            "helm": SlotRules(
+                slot="helm",
+                min_rarity="legendary",
+                min_matches_keep=2,
+                preferred_uniques=[UniqueTarget(name="Harlequin Crest")],
+                affixes=[
+                    AffixPriority(key="strength", priority="core"),
+                    AffixPriority(key="maximum_life", priority="core"),
+                    AffixPriority(key="cooldown_reduction", priority="high"),
+                ],
+            ),
+            "ring": SlotRules(
+                slot="ring",
+                min_rarity="legendary",
+                min_matches_keep=2,
+                affixes=[
+                    AffixPriority(key="strength", priority="core"),
+                    AffixPriority(key="critical_strike_chance", priority="core"),
+                    AffixPriority(key="maximum_life", priority="high"),
+                ],
+            ),
+        },
+    )
+    return rogue, barb
+
+
+# ---------------------------------------------------------------------------
+# Feature 1: Multi-Build & Season 16 Meta Alt Drop Matcher
+# ---------------------------------------------------------------------------
+def test_alt_build_matcher_and_meta_unique_alert() -> None:
+    rogue, barb = _make_sample_builds()
+
+    # Off-build Legendary Ring for Rogue (0 matches -> SALVAGE), but BiS KEEP for saved Barbarian alt
+    barb_ring = Item(
+        name="IRONBAND OF FURY",
+        item_type="Ancestral Legendary Ring",
+        rarity="legendary",
+        slot="ring",
+        item_power=800,
+        affixes=[
+            Affix(raw_text="+140 Strength", canonical_name="strength", display_name="Strength", value=140.0),
+            Affix(raw_text="+900 Maximum Life", canonical_name="maximum_life", display_name="Maximum Life", value=900.0),
+            Affix(raw_text="+4 Fury per Second", canonical_name="fury_per_second", display_name="Fury per Second", value=4.0),
+        ],
+    )
+    ev = evaluate_item(barb_ring, rogue, other_builds=[barb], lang="en")
+    assert ev.verdict == "SALVAGE"
+    assert len(ev.alt_build_matches) >= 1
+    assert ev.alt_build_matches[0].build_id == "barb_ww"
+    assert ev.alt_build_matches[0].verdict == "KEEP"
+
+    # Season 16 Meta Mythic Unique not in active build (even without other_builds!)
+    shako = Item(
+        name="HARLEQUIN CREST",
+        item_type="Mythic Unique Helm",
+        rarity="mythic",
+        slot="helm",
+        item_power=800,
+    )
+    meta = lookup_meta_unique_match(shako, lang="tr")
+    assert meta is not None
+    assert meta.is_meta_ref is True
+    assert "Harlequin Crest" in meta.build_name
+
+    ev_shako = evaluate_item(shako, rogue, other_builds=[], lang="en")
+    assert ev_shako.verdict == "SALVAGE"
+    assert any(m.is_meta_ref and "Harlequin Crest" in m.build_name for m in ev_shako.alt_build_matches)
+
+
+# ---------------------------------------------------------------------------
+# Feature 2: Nightmare Sigil Evaluator + Horadric Cube / Talisman Trap Guard
+# ---------------------------------------------------------------------------
+def test_nightmare_sigil_evaluator_and_horadric_guard() -> None:
+    rogue, _ = _make_sample_builds()
+    assert infer_slot("Nightmare Sigil") == "nightmare_sigil"
+
+    good_sigil = Item(
+        name="HOARFROST DEMISE",
+        item_type="Nightmare Sigil",
+        rarity="rare",
+        slot="nightmare_sigil",
+        raw_ocr_lines=[
+            "HOARFROST DEMISE",
+            "Nightmare Sigil",
+            "Dungeon Affixes",
+            "Treasure Breach",
+            "Horadric Strongroom",
+        ],
+    )
+    assert is_nightmare_sigil(good_sigil) is True
+    ev_good = evaluate_item(good_sigil, rogue, lang="en")
+    assert ev_good.verdict == "KEEP"
+    assert any("Treasure Breach" in r for r in ev_good.reasons)
+    assert any("Hoarfrost Demise" in r for r in ev_good.reasons)
+
+    bad_sigil = Item(
+        name="SLOW CRYPT",
+        item_type="Nightmare Sigil",
+        rarity="rare",
+        slot="nightmare_sigil",
+        raw_ocr_lines=[
+            "SLOW CRYPT",
+            "Nightmare Sigil",
+            "Lightning Storm",
+            "Resource Burn",
+            "Drifting Shade",
+        ],
+    )
+    ev_bad = evaluate_nightmare_sigil(bad_sigil, rogue, lang="tr")
+    assert ev_bad.verdict == "SALVAGE"
+    assert any("Lightning Storm" in r for r in ev_bad.reasons)
+
+    horadric_ring = Item(
+        name="HORADRIC BAND OF ECHOES",
+        item_type="Ancestral Legendary Ring",
+        rarity="legendary",
+        slot="ring",
+        item_power=800,
+        raw_ocr_lines=["HORADRIC BAND OF ECHOES", "Horadric Set Bonus"],
+    )
+    notes_en = horadric_guard_notes(horadric_ring, lang="en")
+    assert any("does NOT work on jewelry" in n for n in notes_en)
+    ev_hr = evaluate_item(horadric_ring, rogue, lang="tr")
+    assert any("Horadric Takı Bonusu" in r for r in ev_hr.reasons)
+
+
+# ---------------------------------------------------------------------------
+# Feature 3: 1-Click Pre-Filled Trade Price-Check (D4 + PoE 2)
+# ---------------------------------------------------------------------------
+def test_trade_links_d4_and_poe2_strip_dead_mods() -> None:
+    d4_item = Item(
+        name="VOIDGLOW LOOP",
+        item_type="Ancestral Legendary Ring",
+        rarity="legendary",
+        slot="ring",
+        item_power=800,
+        affixes=[
+            Affix(raw_text="+12% Critical Strike Chance", canonical_name="critical_strike_chance", display_name="Critical Strike Chance", value=12.0, is_percent=True, is_greater_affix=True, match_score=100.0),
+            Affix(raw_text="+14% Attack Speed", canonical_name="attack_speed", display_name="Attack Speed", value=14.0, is_percent=True, is_greater_affix=True, match_score=100.0),
+        ],
+    )
+    d4_url = build_d4_trade_url(d4_item)
+    assert d4_url.startswith("https://diablo.trade/listings/items?")
+    parsed = urllib.parse.parse_qs(urllib.parse.urlparse(d4_url).query)
+    assert parsed["equipment"] == ["Ring"]
+    assert parsed["minGreaterAffixes"] == ["2"]
+    assert "Critical Strike Chance" in parsed["search"][0]
+
+    summary = format_d4_trade_summary(d4_item)
+    assert "[2GA]" in summary and "VOIDGLOW LOOP" in summary
+
+    poe2_item = Poe2Item(
+        item_class="Helmets",
+        name="SOL CREST",
+        base_type="Expert Hunter Hood",
+        rarity="rare",
+        slot="helmet",
+        item_level=82,
+        evasion=340,
+        energy_shield=165,
+        explicits=[
+            Poe2Mod(raw_text="+112 to Maximum Life", canonical_key="maximum_life", display_name="Maximum Life", tier=1),
+            Poe2Mod(raw_text="+44% to Lightning Resistance", canonical_key="lightning_resistance", display_name="Lightning Resistance", tier=2),
+            Poe2Mod(raw_text="15% increased Light Radius", canonical_key="light_radius", display_name="Light Radius", tier=2),
+            Poe2Mod(raw_text="+8 to Accuracy", canonical_key="accuracy", display_name="Accuracy", tier=8),
+        ],
+    )
+    p2_url, kept = build_poe2_trade_url(poe2_item, league="Dawn of the Hunt")
+    assert "pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt?q=" in p2_url
+    assert len(kept) == 2  # Light Radius (dead) & T8 Accuracy stripped!
+    assert all("Light Radius" not in k for k in kept)
+    q_raw = urllib.parse.parse_qs(urllib.parse.urlparse(p2_url).query)["q"][0]
+    q_obj = json.loads(q_raw)
+    assert q_obj["query"]["filters"]["type_filters"]["filters"]["category"]["option"] == "armour.helmet"
+    assert q_obj["query"]["filters"]["misc_filters"]["filters"]["ilvl"]["min"] == 82
+
+
+# ---------------------------------------------------------------------------
+# Feature 4: Combat Breakpoints Checker ('C' Panel)
+# ---------------------------------------------------------------------------
+def test_combat_breakpoints_overcap_and_torment_life() -> None:
+    snap = CharacterStatsSnapshot(
+        armor=1050,
+        maximum_life=9500,
+        critical_strike_chance=106.5,
+        attack_speed_bonus=112.0,
+        cooldown_reduction=24.0,
+        movement_speed=208.0,
+    )
+    rep = evaluate_combat_breakpoints(snap, torment_tier=4, lang="en")
+    by_stat = {f.stat: f for f in rep.findings}
+    assert by_stat["Attack Speed (Cap 1)"].status == "overcap"
+    assert by_stat["Critical Strike Chance"].status == "overcap"
+    assert by_stat["Movement Speed"].status == "overcap"
+    assert by_stat["Cooldown Reduction"].status == "low"
+    assert by_stat["Maximum Life"].status == "low"
+    assert rep.has_warnings is True
+    lines = rep.format_lines(lang="tr")
+    assert any("Attack Speed" in ln for ln in lines)
+
+
+# ---------------------------------------------------------------------------
+# Feature 5: War Plan Strict Sequence + Boss Mats Calculator
+# ---------------------------------------------------------------------------
+def test_war_plan_strict_order_and_boss_mats_calculator(tmp_path: Path) -> None:
+    store = ProgressStore(tmp_path / "prog.json")
+    seq = store.get_war_plan_sequence()
+    assert len(seq) == 5
+    # Strict order: cannot mark step 2 before step 0!
+    assert store.advance_war_plan_step(2, True) is False
+    assert store.advance_war_plan_step(0, True) is True
+    assert store.advance_war_plan_step(1, True) is True
+    assert store.advance_war_plan_step(2, True) is True
+    # Unchecking step 1 automatically clears step 2 too
+    assert store.advance_war_plan_step(1, False) is True
+    seq_after = store.get_war_plan_sequence()
+    assert seq_after[0]["done"] is True
+    assert seq_after[1]["done"] is False
+    assert seq_after[2]["done"] is False
+
+    # Boss Mats persistence + exact solo & 4P rotation math
+    store.set_boss_mat_count("living_steel", 48)  # 4 Grigoire runs
+    store.set_boss_mat_count("malignant_hearts", 16)  # 4 Varshan runs -> min(4,4)//2 = 2 Duriel runs
+    store.set_boss_mat_count("exquisite_blood", 24)  # 2 Zir runs
+    store.set_boss_mat_count("distilled_fear", 24)  # 2 Beast runs -> min(2,2)//2 = 1 Andariel run
+    store.set_boss_mat_count("stygian_keys", 4)  # 2 direct pinnacle runs
+
+    reloaded = ProgressStore(tmp_path / "prog.json")
+    counts = reloaded.get_boss_mat_counts()
+    summ = calculate_boss_runs(counts)
+    assert summ.lair_runs_by_boss["Grigoire"] == 4
+    assert summ.lair_runs_by_boss["Echo of Varshan"] == 4
+    assert summ.total_lair_runs == 12
+    assert summ.estimated_duriel_runs == 2
+    assert summ.estimated_andariel_runs == 1
+    assert summ.direct_pinnacle_runs == 2
+    assert summ.total_pinnacle_runs == 5
+    assert summ.party_4p_equivalent_runs == (12 + 5) * 4
+
+
+# ---------------------------------------------------------------------------
+# Feature 6 & 7: SessionTracker, F6 Skill Advance (Closed F4), Overlay & UI
+# ---------------------------------------------------------------------------
+def test_session_tracker_f6_hotkey_and_ui_rendering(tmp_path: Path) -> None:
+    _ensure_qt()
+    rogue, barb = _make_sample_builds()
+    store = ProgressStore(tmp_path / "progress.json")
+    ledger = GearLedger(tmp_path / "gear.json")
+    town = TownChecklist()
+    session = SessionTracker()
+
+    # Record notable drops + salvage
+    session.record_scan(
+        game="d4",
+        item_name="HARLEQUIN CREST",
+        slot="helm",
+        verdict="SALVAGE",
+        headline="Off-build Unique",
+        trade_url="https://diablo.trade/listings/items?search=Harlequin+Crest",
+        is_trade_alert=True,
+        alt_match_label="Meta Unique: Harlequin Crest",
+    )
+    session.record_scan(
+        game="d4",
+        item_name="DOK RING",
+        slot="ring",
+        verdict="KEEP",
+        headline="3/3 affixes",
+        trade_url="https://diablo.trade/listings/items?equipment=Ring",
+    )
+    session.record_scan(
+        game="d4",
+        item_name="TRASH BOOTS",
+        slot="boots",
+        verdict="SALVAGE",
+        headline="0/3 affixes",
+    )
+    assert session.total_scanned == 3
+    assert session.kept_count == 1
+    assert session.trade_alerts_count == 1
+    assert session.alt_matches_count == 1
+    assert len(session.notable_drops) == 2
+
+    # Feature 7: F6 works even before F4 window has ever been opened!
+    helper = SkillTreeHelperWindow(progress=store, dlc_config=DlcConfig(), lang="en")
+    done1, next1, combo1 = helper.mark_next_step_from_hotkey(rogue, DlcConfig(), "en")
+    assert done1 is not None
+    assert done1.step == 1
+    assert next1 is not None
+    assert next1.step == 2
+    assert combo1 != ""
+    assert 1 in store.get_skill_steps_done(rogue.id, phase=helper._active_phase_key())
+
+    # War Plan strict sequence buttons inside F4 Tab 2
+    assert len(helper._wp_buttons) == 5
+    helper._on_click_warplan_step(3, True)  # Out of order -> blocked + warning shown
+    assert not helper._wp_warn_lbl.isHidden()
+    helper._on_click_warplan_step(0, True)  # Valid step 1 -> succeeds
+    assert helper._wp_warn_lbl.isHidden()
+    assert store.get_war_plan_sequence()[0]["done"] is True
+    helper.close()
+
+    # Overlay HTML includes Alt Match banner & F7 Trade Search footer
+    card = OverlayCard(hotkey_label="F2", lang="en", trade_hotkey_label="F7")
+    shako = Item(name="HARLEQUIN CREST", item_type="Mythic Unique Helm", rarity="mythic", slot="helm", item_power=800)
+    ev_shako = evaluate_item(shako, rogue, other_builds=[barb], lang="en")
+    html_out = card.render_evaluation_html(ev_shako, 42.0)
+    assert "ALT / META BUILD MATCH" in html_out
+    assert "Harlequin Crest" in html_out
+    assert "[F7] Trade Search" in html_out
+    card.close()
+
+    # Control Center renders Overview (Session Dashboard), Caps (Breakpoints), Guides (Boss Calc + Horadric Guard) cleanly
+    cc = ControlCenterDialog(
+        builds_dir=tmp_path,
+        active_build=rogue,
+        dlc_config=DlcConfig(vessel_of_hatred=True, lord_of_hatred=True),
+        progress=store,
+        ledger=ledger,
+        town_checklist=town,
+        session=session,
+        lang="en",
+    )
+    cc._apply_stats_snapshot(
+        CharacterStatsSnapshot(
+            armor=1000,
+            maximum_life=11000,
+            resistances={"Fire": 70.0, "Cold": 70.0, "Lightning": 70.0, "Poison": 70.0, "Shadow": 70.0},
+            attack_speed_bonus=108.0,
+            critical_strike_chance=82.0,
+        )
+    )
+    assert "Combat Breakpoints" in cc._cap_out.toPlainText()
+    assert "Attack Speed (Cap 1)" in cc._cap_out.toPlainText()
+    assert hasattr(cc, "_boss_mat_spins") and len(cc._boss_mat_spins) == 5
+    cc._boss_mat_spins["living_steel"].setValue(24)
+    assert "Grigoire: <b>2</b>" in cc._boss_calc_out.text()
+    cc.close()
