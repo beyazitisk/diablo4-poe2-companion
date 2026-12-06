@@ -880,3 +880,81 @@ def test_season_blessings_priorities_leveling_vs_endgame():
     assert len(trees_lvl) == 2
     assert trees_lvl[0].id == "Season16_Blessings_Leveling" and trees_lvl[0].category == "blessings"
     assert trees_lvl[1].id == "Season16_Blessings_Endgame"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="PySide6 Windows widget test")
+def test_control_center_is_non_modal_and_helpers_stay_interactive(tmp_path: Path):
+    import shutil
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    from d4companion.overlay.app import CompanionController
+
+    app = QApplication.instance() or QApplication([])
+
+    d4_dir = tmp_path / "d4_builds"
+    p2_dir = tmp_path / "poe2_builds"
+    d4_dir.mkdir()
+    p2_dir.mkdir()
+    shutil.copy(BUILDS_DIR / "barbarian_earthquake_berserker.yaml", d4_dir / "01_barb.yaml")
+    shutil.copy(ROOT / "builds" / "poe2" / "ranger_lightning_arrow_deadeye.yaml", p2_dir / "01_ranger.yaml")
+
+    ctrl = CompanionController(
+        app=app,
+        builds_dir=d4_dir,
+        poe2_builds_dir=p2_dir,
+        ledger_path=tmp_path / "gear.json",
+        settings_path=tmp_path / "settings.json",
+        lang="en",
+    )
+
+    # Opening Control Center must NOT block or enter an application-modal loop
+    ctrl.open_control_center(initial_page=0)
+    app.processEvents()
+    cc = ctrl._control_center
+    assert cc is not None and cc.isVisible()
+    assert not cc.isModal()
+    assert cc.windowModality() == Qt.WindowModality.NonModal
+    assert QApplication.activeModalWidget() is None
+
+    # Open Skill Helper & Paragon Helper while Control Center is open — both must remain fully interactive!
+    ctrl.toggle_skill_helper()
+    ctrl.toggle_paragon_helper()
+    app.processEvents()
+    assert ctrl.skill_helper.isVisible()
+    assert ctrl.paragon_helper.isVisible()
+
+    # Interact with Skill Helper slider, tab switch, and close while Control Center stays open
+    ctrl.skill_helper._opacity.setValue(72)
+    ctrl.skill_helper._tabs.setCurrentIndex(1)
+    app.processEvents()
+    assert ctrl.skill_helper.windowOpacity() == pytest.approx(0.72, abs=0.02)
+    assert ctrl.skill_helper._tabs.currentIndex() == 1
+    assert ctrl.skill_helper.close()
+    app.processEvents()
+    assert not ctrl.skill_helper.isVisible()
+    assert cc.isVisible()
+
+    # Interact with Paragon Helper slider and close while Control Center stays open
+    ctrl.paragon_helper._opacity.setValue(80)
+    app.processEvents()
+    assert ctrl.paragon_helper.windowOpacity() == pytest.approx(0.80, abs=0.02)
+    assert ctrl.paragon_helper.close()
+    app.processEvents()
+    assert not ctrl.paragon_helper.isVisible()
+    assert cc.isVisible()
+
+    # Re-opening Control Center reuses the existing non-modal window and switches page cleanly
+    ctrl.open_control_center(initial_page=1)
+    app.processEvents()
+    assert ctrl._control_center is cc
+    assert cc._current_page == 1
+
+    # Closing Control Center clears the controller reference cleanly
+    cc.close()
+    app.processEvents()
+    assert ctrl._control_center is None
+
+    ctrl._event_timer.stop()
+    ctrl._game_detect_timer.stop()
+    ctrl.tray.hide()

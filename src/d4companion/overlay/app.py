@@ -559,6 +559,27 @@ class CompanionController:
             self.poe2_passive_helper.set_context(self.active_poe2_build, self.lang)
 
     def open_control_center(self, initial_page: int = 0) -> None:
+        existing = self._control_center
+        if existing is not None:
+            try:
+                existing.active_build = self.active_build
+                existing.active_poe2_build = self.active_poe2_build
+                existing.dlc_config = self.dlc_config
+                existing.lang = self.lang
+                existing.game_mode = self.game_mode
+                existing.effective_game = self.effective_game
+                existing.triage_enabled = self.triage_enabled
+                existing.debug_captures = self.debug_captures
+                existing.active_character = self.active_character
+                existing._current_page = max(0, min(5, initial_page))
+                existing._build_ui()
+                existing.showNormal()
+                existing.raise_()
+                existing.activateWindow()
+                return
+            except RuntimeError:
+                self._control_center = None
+
         dlg = ControlCenterDialog(
             builds_dir=self.builds_dir,
             active_build=self.active_build,
@@ -614,10 +635,19 @@ class CompanionController:
             on_open_skills=self.toggle_skill_helper,
             on_open_paragon=self.toggle_paragon_helper,
         )
+        dlg.setModal(False)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self._control_center = dlg
-        dlg.exec()
-        self._control_center = None
-        self._rebuild_tray_menu()
+        dlg.finished.connect(self._on_control_center_closed)
+        dlg.destroyed.connect(self._on_control_center_closed)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def _on_control_center_closed(self, *_args) -> None:
+        if self._control_center is not None:
+            self._control_center = None
+            self._rebuild_tray_menu()
 
     def _on_f4_hotkey(self) -> None:
         if self.effective_game == "poe2":
@@ -638,6 +668,7 @@ class CompanionController:
             self.poe2_gem_helper.set_context(self.active_poe2_build, self.lang)
             self.poe2_gem_helper.show()
             self.poe2_gem_helper.raise_()
+            self.poe2_gem_helper.activateWindow()
 
     def toggle_poe2_passive_helper(self) -> None:
         if self.poe2_passive_helper.isVisible():
@@ -646,6 +677,7 @@ class CompanionController:
             self.poe2_passive_helper.set_context(self.active_poe2_build, self.lang)
             self.poe2_passive_helper.show()
             self.poe2_passive_helper.raise_()
+            self.poe2_passive_helper.activateWindow()
 
     def _poll_foreground_game(self) -> None:
         if self.game_mode != "auto":
@@ -751,6 +783,7 @@ class CompanionController:
             self.skill_helper.set_context(self.active_build, self.dlc_config, self.lang)
             self.skill_helper.show()
             self.skill_helper.raise_()
+            self.skill_helper.activateWindow()
 
     def toggle_paragon_helper(self) -> None:
         if self.paragon_helper.isVisible():
@@ -759,6 +792,7 @@ class CompanionController:
             self.paragon_helper.set_context(self.active_build, self.lang)
             self.paragon_helper.show()
             self.paragon_helper.raise_()
+            self.paragon_helper.activateWindow()
 
     def _set_active_build(self, profile: BuildProfile) -> None:
         self.builds = discover_builds(self.builds_dir)
@@ -1208,6 +1242,12 @@ class CompanionController:
         self.triage_hotkey_listener.stop()
         self.skill_hotkey_listener.stop()
         self.paragon_hotkey_listener.stop()
+        if self._control_center is not None:
+            try:
+                self._control_center.close()
+            except RuntimeError:
+                pass
+            self._control_center = None
         self.skill_helper.hide()
         self.paragon_helper.hide()
         self.poe2_gem_helper.hide()

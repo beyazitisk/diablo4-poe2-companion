@@ -406,7 +406,15 @@ class ControlCenterDialog(QDialog):
         on_open_paragon: Callable[[], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
-        super().__init__(parent)
+        super().__init__(
+            parent,
+            Qt.WindowType.Window
+            | Qt.WindowType.WindowMinimizeButtonHint
+            | Qt.WindowType.WindowMaximizeButtonHint
+            | Qt.WindowType.WindowCloseButtonHint,
+        )
+        self.setModal(False)
+        self.setWindowModality(Qt.WindowModality.NonModal)
         self.builds_dir = builds_dir
         self.active_build = active_build
         self.dlc_config = dlc_config
