@@ -23,6 +23,7 @@ WS_EX_TRANSPARENT = 0x00000020
 WS_EX_TOPMOST = 0x00000008
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_NOACTIVATE = 0x08000000
+WDA_EXCLUDEFROMCAPTURE = 0x00000011  # Windows 10 2004+ / 11: hide overlay from screen capture (prevents self-OCR!)
 
 
 def get_foreground_window() -> WindowInfo | None:
@@ -140,7 +141,7 @@ def get_system_dpi_scale() -> float:
 
 
 def apply_clickthrough_overlay_flags(hwnd: int) -> None:
-    """Apply Win32 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW."""
+    """Apply Win32 click-through topmost styles + exclude overlay from screen capture (no self-OCR)."""
     if sys.platform != "win32" or not hwnd:
         return
     user32 = ctypes.windll.user32
@@ -156,3 +157,7 @@ def apply_clickthrough_overlay_flags(hwnd: int) -> None:
         | WS_EX_NOACTIVATE
     )
     set_long(hwnd, GWL_EXSTYLE, new_style)
+    try:
+        user32.SetWindowDisplayAffinity(wintypes.HWND(hwnd), wintypes.DWORD(WDA_EXCLUDEFROMCAPTURE))
+    except Exception:
+        pass

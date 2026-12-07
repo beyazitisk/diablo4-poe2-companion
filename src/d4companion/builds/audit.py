@@ -113,105 +113,120 @@ def audit_character(
             )
         return adapt_drop_source_for_dlc(lookup_unique_source(uname, explicit_src), eff_dlc, lang=lang)
 
+    def _expand_display_slots(slot_name: str) -> list[str]:
+        """Expand twin equipment slots so dual-wield 1H weapons, twin Rings, and Barbarian 2H weapons all appear."""
+        sl = slot_name.lower()
+        cls_low = (build.class_name or "").lower()
+        if sl == "ring":
+            return ["ring_1", "ring_2"]
+        if sl == "one_handed_weapon":
+            is_dual = (
+                cls_low in ("rogue", "barbarian")
+                or "offhand" not in build.slots
+                or "one_handed_weapon_2" in equipped_map
+            )
+            return ["one_handed_weapon_1", "one_handed_weapon_2"] if is_dual else ["one_handed_weapon_1"]
+        if sl == "two_handed_weapon":
+            if cls_low == "barbarian" or (
+                "two_handed_bludgeoning" in equipped_map and "two_handed_slashing" in equipped_map
+            ):
+                return ["two_handed_bludgeoning", "two_handed_slashing"]
+            return ["two_handed_weapon"]
+        return [slot_name]
+
+    seen_farm_keys: set[tuple[str, str, str]] = set()
+
+    def _add_farm_target(slot_k: str, kind: Literal["unique", "aspect"], name: str, source: str) -> None:
+        fkey = (slot_k, kind, name.lower())
+        if fkey not in seen_farm_keys:
+            seen_farm_keys.add(fkey)
+            farm_targets.append(FarmTarget(slot=slot_k, kind=kind, name=name, source=source))
+
     for slot_name, rules in build.slots.items():
-        recs = ledger.get_equipped_list(build.id, slot_name, character=character)
-        rec = recs[0] if recs else None
-        if rec is None:
-            # Slot hasn't been scanned yet — still surface target uniques/aspects to farm
-            for u in rules.preferred_uniques:
-                farm_targets.append(
-                    FarmTarget(
-                        slot=slot_name,
-                        kind="unique",
-                        name=u.name,
-                        source=_resolve_unique_src(u.name, u.source),
+        display_slots = _expand_display_slots(slot_name)
+        for idx_sub, disp_slot in enumerate(display_slots):
+            rec = equipped_map.get(disp_slot)
+            if rec is None and idx_sub == 0:
+                # Backwards compatibility: check canonical slot key if stored without _1 suffix
+                rec = equipped_map.get(slot_name)
+                if rec is None and len(display_slots) == 1 and slot_name == "two_handed_weapon":
+                    rec = equipped_map.get("two_handed_bludgeoning") or equipped_map.get("two_handed_slashing")
+
+            if rec is None:
+                # Slot hasn't been scanned yet — still surface target uniques/aspects to farm
+                for u in rules.preferred_uniques:
+                    _add_farm_target(slot_name, "unique", u.name, _resolve_unique_src(u.name, u.source))
+                slot_entries.append(
+                    SlotAuditEntry(
+                        slot=disp_slot,
+                        health="NOT_SCANNED",
+                        target_matches_needed=rules.min_matches_keep,
+                        summary="Henüz taranmadı." if lang == "tr" else "Not scanned yet.",
                     )
                 )
+                continue
+
+            item = rec.item
+            ev = evaluate_item(item, build, dlc_config=eff_dlc, lang=lang)
+            matched_n = len(ev.matched_affixes)
+            total_n = len(item.affixes)
+            needed = rules.min_matches_keep
+
+            if ev.verdict == "KEEP" and (ev.unique_match or matched_n >= needed):
+                health: SlotHealth = "STRONG"
+            elif ev.verdict == "ENCHANT" or matched_n == max(1, needed - 1):
+                health = "NEEDS_WORK"
+            else:
+                health = "WEAK"
+
+            # Missing target Unique?
+            if rules.preferred_uniques and not ev.unique_match:
+                for u in rules.preferred_uniques:
+                    _add_farm_target(slot_name, "unique", u.name, _resolve_unique_src(u.name, u.source))
+
+            # Missing target Aspect (on non-unique slot or when unique not equipped)?
+            if not ev.unique_match and rules.preferred_aspects and not ev.aspect_match:
+                a = rules.preferred_aspects[0]
+                _add_farm_target(slot_name, "aspect", a.name, lookup_aspect_source(a.name, a.source))
+
+            # Unfinished crafting alerts
+            slot_alerts: list[str] = []
+            for step in ev.crafting_plan[:2]:
+                sl_disp = slot_label(disp_slot, lang)
+                act_disp = action_label(step.action, lang)
+                alert = f"{sl_disp} ({item.name}): [{act_disp}] {step.detail}"
+                slot_alerts.append(alert)
+                all_crafting_alerts.append(alert)
+
             slot_entries.append(
                 SlotAuditEntry(
-                    slot=slot_name,
-                    health="NOT_SCANNED",
-                    target_matches_needed=rules.min_matches_keep,
-                    summary="Henüz taranmadı." if lang == "tr" else "Not scanned yet.",
-                )
-            )
-            continue
-
-        item = rec.item
-        ev = evaluate_item(item, build, dlc_config=eff_dlc, lang=lang)
-        matched_n = len(ev.matched_affixes)
-        total_n = len(item.affixes)
-        needed = rules.min_matches_keep
-
-        if ev.verdict == "KEEP" and (ev.unique_match or matched_n >= needed):
-            health: SlotHealth = "STRONG"
-        elif ev.verdict == "ENCHANT" or matched_n == max(1, needed - 1):
-            health = "NEEDS_WORK"
-        else:
-            health = "WEAK"
-
-        # Missing target Unique?
-        if rules.preferred_uniques and not ev.unique_match:
-            for u in rules.preferred_uniques:
-                farm_targets.append(
-                    FarmTarget(
-                        slot=slot_name,
-                        kind="unique",
-                        name=u.name,
-                        source=_resolve_unique_src(u.name, u.source),
-                    )
-                )
-
-        # Missing target Aspect (on non-unique slot or when unique not equipped)?
-        if not ev.unique_match and rules.preferred_aspects and not ev.aspect_match:
-            a = rules.preferred_aspects[0]
-            farm_targets.append(
-                FarmTarget(
-                    slot=slot_name,
-                    kind="aspect",
-                    name=a.name,
-                    source=lookup_aspect_source(a.name, a.source),
+                    slot=disp_slot,
+                    health=health,
+                    equipped_name=item.name,
+                    scanned_age=rec.age_label(),
+                    matched_count=matched_n,
+                    total_affixes=total_n,
+                    target_matches_needed=needed,
+                    verdict=ev.verdict,
+                    summary=ev.headline,
+                    crafting_alerts=slot_alerts,
+                    evaluation=ev,
                 )
             )
 
-        # Unfinished crafting alerts
-        slot_alerts: list[str] = []
-        for step in ev.crafting_plan[:2]:
-            sl_disp = slot_label(slot_name, lang)
-            act_disp = action_label(step.action, lang)
-            alert = f"{sl_disp} ({item.name}): [{act_disp}] {step.detail}"
-            slot_alerts.append(alert)
-            all_crafting_alerts.append(alert)
-
-        slot_entries.append(
-            SlotAuditEntry(
-                slot=slot_name,
-                health=health,
-                equipped_name=item.name,
-                scanned_age=rec.age_label(),
-                matched_count=matched_n,
-                total_affixes=total_n,
-                target_matches_needed=needed,
-                verdict=ev.verdict,
-                summary=ev.headline,
-                crafting_alerts=slot_alerts,
-                evaluation=ev,
-            )
-        )
-
-        # Score slot for Obol gambling recommendation (lower ratio = bigger upgrade opportunity!)
-        if not ev.unique_match:
-            ratio = matched_n / max(1.0, float(needed))
-            if item.rarity in ("common", "magic"):
-                ratio -= 0.5
-            tip = lookup_slot_farm_tip(slot_name, lang=lang)
-            reason = (
-                f"Şu an {matched_n}/{total_n} hedef stat var ({item.name}). Öneri: {tip}."
-                if lang == "tr"
-                else f"Currently {matched_n}/{total_n} build affixes ({item.name}, {item.rarity}). Try: {tip}."
-            )
-            if weakest_gamble_candidate is None or ratio < weakest_gamble_candidate[0]:
-                weakest_gamble_candidate = (ratio, slot_name, reason)
+            # Score slot for Obol gambling recommendation (lower ratio = bigger upgrade opportunity!)
+            if not ev.unique_match:
+                ratio = matched_n / max(1.0, float(needed))
+                if item.rarity in ("common", "magic"):
+                    ratio -= 0.5
+                tip = lookup_slot_farm_tip(slot_name, lang=lang)
+                reason = (
+                    f"Şu an {matched_n}/{total_n} hedef stat var ({item.name}). Öneri: {tip}."
+                    if lang == "tr"
+                    else f"Currently {matched_n}/{total_n} build affixes ({item.name}, {item.rarity}). Try: {tip}."
+                )
+                if weakest_gamble_candidate is None or ratio < weakest_gamble_candidate[0]:
+                    weakest_gamble_candidate = (ratio, slot_name, reason)
 
     best_slot = weakest_gamble_candidate[1] if weakest_gamble_candidate else None
     best_reason = weakest_gamble_candidate[2] if weakest_gamble_candidate else (
@@ -220,12 +235,13 @@ def audit_character(
         else "Scan your equipped gear (hover each piece and press F2) to unlock personalized Obol recommendations."
     )
 
+    scanned_n = sum(1 for e in slot_entries if e.health != "NOT_SCANNED")
     return CharacterAuditReport(
         build_id=build.id,
         build_name=build.name,
         stage=build.stage_label,
-        scanned_slots=len(equipped_map),
-        total_slots=len(build.slots),
+        scanned_slots=scanned_n,
+        total_slots=len(slot_entries),
         slot_entries=slot_entries,
         farm_targets=farm_targets,
         best_obol_slot=best_slot,

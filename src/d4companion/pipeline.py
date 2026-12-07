@@ -126,8 +126,12 @@ class TooltipScanner:
         equipped_recorded = False
         if active_ledger is not None:
             build_key = active_build.id if active_build is not None else "default"
+            # Pass cursor_pos only on single-tooltip scans so Shift-Compare (2 tooltips) never mis-tags coordinates
+            eq_cursor = cursor_pos if len(items) == 1 else None
             for it in items:
-                if active_ledger.record_if_equipped(build_key, it, character=active_char):
+                if active_ledger.record_if_equipped(
+                    build_key, it, character=active_char, cursor_pos=eq_cursor
+                ):
                     equipped_recorded = True
 
         evaluations: list[EvaluationResult] = []

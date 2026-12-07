@@ -568,3 +568,96 @@ def test_maxroll_slot_mapping_covers_rogue_crossbow_and_all_class_weapon_slots()
 
     # Markup cleanup removes {u}...{/u} tags cleanly
     assert _strip_d4_markup("Deal bonus damage to {u}Vulnerable{/u} enemies") == "Deal bonus damage to Vulnerable enemies"
+
+
+def test_dual_wield_cursor_slot_tracking_and_audit_twin_slots(tmp_path: Path) -> None:
+    from d4companion.builds import audit_character
+
+    rogue = BuildProfile(
+        id="rogue_dual",
+        name="Shadow Rogue",
+        class_name="Rogue",
+        min_item_power=750,
+        slots={
+            "one_handed_weapon": SlotRules(
+                slot="one_handed_weapon",
+                min_rarity="legendary",
+                min_matches_keep=2,
+                affixes=[
+                    AffixPriority(key="dexterity", priority="core"),
+                    AffixPriority(key="maximum_life", priority="core"),
+                ],
+            ),
+            "ring": SlotRules(
+                slot="ring",
+                min_rarity="legendary",
+                min_matches_keep=2,
+                affixes=[
+                    AffixPriority(key="dexterity", priority="core"),
+                    AffixPriority(key="critical_strike_chance", priority="core"),
+                ],
+            ),
+        },
+    )
+    ledger = GearLedger(tmp_path / "gear.json")
+
+    # 1. Scan RIGHT hand first (x=1850), then LEFT hand (x=1779) — even with IDENTICAL names!
+    right_sword = Item(
+        name="ETNA'S LOST DAGGER",
+        item_type="Legendary Dagger",
+        rarity="legendary",
+        slot="one_handed_weapon",
+        item_power=850,
+        is_equipped=True,
+        affixes=[Affix(raw_text="+120 Dexterity", canonical_name="dexterity", display_name="Dexterity", value=120.0)],
+    )
+    left_sword = Item(
+        name="ETNA'S LOST DAGGER",
+        item_type="Legendary Dagger",
+        rarity="legendary",
+        slot="one_handed_weapon",
+        item_power=850,
+        is_equipped=True,
+        affixes=[Affix(raw_text="+140 Dexterity", canonical_name="dexterity", display_name="Dexterity", value=140.0)],
+    )
+    ledger.record_equipped(rogue.id, right_sword, cursor_pos=(1850, 620))
+    ledger.record_equipped(rogue.id, left_sword, cursor_pos=(1779, 615))
+
+    eq_weps = ledger.get_all_equipped(rogue.id)
+    assert "one_handed_weapon_1" in eq_weps and "one_handed_weapon_2" in eq_weps
+    # Main hand (slot 1) is the left-most cursor (140 Dex), Dual hand (slot 2) is the right-most (120 Dex)
+    assert eq_weps["one_handed_weapon_1"].item.affixes[0].value == 140.0
+    assert eq_weps["one_handed_weapon_2"].item.affixes[0].value == 120.0
+
+    # 2. Replacing RIGHT hand with a new sword only updates one_handed_weapon_2 (never clobbers Left Hand!)
+    new_right = Item(
+        name="TOXIC BONEBLADE",
+        item_type="Legendary Sword",
+        rarity="legendary",
+        slot="one_handed_weapon",
+        item_power=850,
+        is_equipped=True,
+        affixes=[Affix(raw_text="+133 Dexterity", canonical_name="dexterity", display_name="Dexterity", value=133.0)],
+    )
+    ledger.record_equipped(rogue.id, new_right, cursor_pos=(1858, 613))
+    eq_after = ledger.get_all_equipped(rogue.id)
+    assert eq_after["one_handed_weapon_1"].item.name == "ETNA'S LOST DAGGER"
+    assert eq_after["one_handed_weapon_2"].item.name == "TOXIC BONEBLADE"
+
+    # 3. Twin Rings separated vertically (y=313 upper, y=429 lower)
+    r_low = Item(name="LOWER RING", item_type="Legendary Ring", rarity="legendary", slot="ring", item_power=800, is_equipped=True)
+    r_up = Item(name="UPPER RING", item_type="Legendary Ring", rarity="legendary", slot="ring", item_power=850, is_equipped=True)
+    ledger.record_equipped(rogue.id, r_low, cursor_pos=(1881, 429))
+    ledger.record_equipped(rogue.id, r_up, cursor_pos=(1860, 313))
+    eq_rings = ledger.get_all_equipped(rogue.id)
+    assert eq_rings["ring_1"].item.name == "UPPER RING"
+    assert eq_rings["ring_2"].item.name == "LOWER RING"
+
+    # 4. Character Audit displays BOTH 1H weapon rows AND BOTH ring rows with exact 4 / 4 count!
+    rep = audit_character(rogue, ledger, lang="en")
+    entry_slots = [e.slot for e in rep.slot_entries]
+    assert entry_slots == ["one_handed_weapon_1", "one_handed_weapon_2", "ring_1", "ring_2"]
+    assert rep.scanned_slots == 4
+    assert rep.total_slots == 4
+    assert rep.slot_entries[0].equipped_name == "ETNA'S LOST DAGGER"
+    assert rep.slot_entries[1].equipped_name == "TOXIC BONEBLADE"

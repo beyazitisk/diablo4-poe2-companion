@@ -36,8 +36,17 @@ def canonical_slot_key(storage_slot: str) -> str:
     return _SUBSLOT_TO_CANONICAL.get(storage_slot.lower(), storage_slot.lower())
 
 
-def resolve_storage_slot(item: Item, existing_bucket: dict[str, Any]) -> str:
-    """Resolve storage sub-slot for twin equipment (Ring 1/2, 1H Weapon 1/2, 2H Bludgeoning/Slashing)."""
+def resolve_storage_slot(
+    item: Item,
+    existing_bucket: dict[str, Any],
+    cursor_pos: tuple[int, int] | None = None,
+) -> str:
+    """Resolve storage sub-slot for twin equipment (Ring 1/2, 1H Weapon 1/2, 2H Bludgeoning/Slashing).
+
+    When `cursor_pos` is supplied (live screen scans), uses physical slot icon proximity
+    (horizontal separation for Left/Right 1H weapons; vertical separation for Ring 1/Ring 2)
+    so dual-wielding never overwrites the other hand even for same-named items.
+    """
     slot = item.slot.lower()
     if slot == "two_handed_weapon":
         itype = (item.item_type or "").lower()
@@ -51,6 +60,35 @@ def resolve_storage_slot(item: Item, existing_bucket: dict[str, Any]) -> str:
         s1, s2 = _TWIN_SUBSLOTS[slot]
         r1 = existing_bucket.get(s1)
         r2 = existing_bucket.get(s2)
+
+        def _rec_pos(rec: dict[str, Any] | None) -> tuple[int, int] | None:
+            if not isinstance(rec, dict):
+                return None
+            cp = rec.get("cursor_pos")
+            if isinstance(cp, (list, tuple)) and len(cp) == 2:
+                try:
+                    return (int(cp[0]), int(cp[1]))
+                except (TypeError, ValueError):
+                    return None
+            return None
+
+        if cursor_pos is not None:
+            cx, cy = int(cursor_pos[0]), int(cursor_pos[1])
+            p1 = _rec_pos(r1)
+            p2 = _rec_pos(r2)
+            # 1H weapons sit side-by-side (separated horizontally ~60-80px); Rings stack vertically (~100-120px)
+            sep_thresh = 35 if slot == "one_handed_weapon" else 45
+
+            def _axis_dist(p: tuple[int, int]) -> int:
+                return abs(cx - p[0]) if slot == "one_handed_weapon" else abs(cy - p[1])
+
+            if p1 is not None and p2 is not None:
+                return s1 if _axis_dist(p1) <= _axis_dist(p2) else s2
+            if p1 is not None and r2 is None:
+                return s1 if _axis_dist(p1) < sep_thresh else s2
+            if p2 is not None and r1 is None:
+                return s2 if _axis_dist(p2) < sep_thresh else s1
+
         name_up = item.name.upper()
         if r1 is None or (isinstance(r1.get("item"), dict) and str(r1["item"].get("name", "")).upper() == name_up):
             return s1
@@ -236,6 +274,7 @@ class GearLedger:
         item: Item,
         character: str = "Default",
         sub_slot: str | None = None,
+        cursor_pos: tuple[int, int] | None = None,
     ) -> bool:
         """Save an equipped gear item into the ledger for its slot (supports twin slots & characters)."""
         if not item.slot or item.slot in ("gem", "unknown"):
@@ -243,20 +282,45 @@ class GearLedger:
         now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
         bkey = self._bucket_key(build_id, character)
         build_bucket = self._data.setdefault(bkey, {})
-        storage_key = sub_slot or resolve_storage_slot(item, build_bucket)
-        build_bucket[storage_key] = {
+        storage_key = sub_slot or resolve_storage_slot(item, build_bucket, cursor_pos=cursor_pos)
+        entry: dict[str, Any] = {
             "slot": storage_key,
             "canonical_slot": item.slot,
             "scanned_at": now_iso,
             "item": item.to_dict(),
         }
+        if cursor_pos is not None:
+            entry["cursor_pos"] = [int(cursor_pos[0]), int(cursor_pos[1])]
+        build_bucket[storage_key] = entry
+
+        # Keep physical ordering canonical when both twin slots have recorded cursor positions:
+        # 1H Weapon 1 = Left/Main Hand (smaller X), 1H Weapon 2 = Right/Dual Hand (larger X)
+        # Ring 1 = Upper Ring (smaller Y), Ring 2 = Lower Ring (larger Y)
+        slot_low = item.slot.lower()
+        if sub_slot is None and slot_low in ("one_handed_weapon", "ring"):
+            s1, s2 = _TWIN_SUBSLOTS[slot_low]
+            e1, e2 = build_bucket.get(s1), build_bucket.get(s2)
+            if isinstance(e1, dict) and isinstance(e2, dict):
+                p1, p2 = e1.get("cursor_pos"), e2.get("cursor_pos")
+                if isinstance(p1, list) and isinstance(p2, list) and len(p1) == 2 and len(p2) == 2:
+                    axis = 0 if slot_low == "one_handed_weapon" else 1
+                    if int(p1[axis]) > int(p2[axis]):
+                        e1["slot"], e2["slot"] = s2, s1
+                        build_bucket[s1], build_bucket[s2] = e2, e1
+
         self.save()
         return True
 
-    def record_if_equipped(self, build_id: str, item: Item, character: str = "Default") -> bool:
+    def record_if_equipped(
+        self,
+        build_id: str,
+        item: Item,
+        character: str = "Default",
+        cursor_pos: tuple[int, int] | None = None,
+    ) -> bool:
         if not item.is_equipped:
             return False
-        return self.record_equipped(build_id, item, character=character)
+        return self.record_equipped(build_id, item, character=character, cursor_pos=cursor_pos)
 
     def get_equipped_list(
         self,
