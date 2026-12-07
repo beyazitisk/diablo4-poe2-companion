@@ -543,3 +543,28 @@ def test_persistent_user_data_migration_and_rebuild_safety(tmp_path: Path) -> No
     assert '"language": "en"' in (persistent_root / "user_settings.json").read_text(encoding="utf-8")
     assert (persistent_root / "builds" / "rogue_dok.yaml").exists()
     assert not (persistent_root / "builds" / "starter_barb.yaml").exists()
+
+
+def test_maxroll_slot_mapping_covers_rogue_crossbow_and_all_class_weapon_slots() -> None:
+    from d4companion.builds.maxroll_importer import _resolve_slot_key, _strip_d4_markup
+
+    # Rogue 2H Ranged Crossbow / Bow (Maxroll bodySlot '10')
+    assert _resolve_slot_key("10", "", item_key="2HCrossbow_Legendary_Generic_001") == "two_handed_weapon"
+    assert _resolve_slot_key("10", "", item_key="2HBow_Unique_Rogue_001") == "two_handed_weapon"
+
+    # Mainhand slot '7' (Sorcerer/Druid/Necro/Spiritborn/Paladin/Warlock): 2H Staff/Quarterstaff vs 1H Wand
+    assert _resolve_slot_key("7", "", item_key="2HStaff_Legendary_Generic_001") == "two_handed_weapon"
+    assert _resolve_slot_key("7", "", item_key="Quarterstaff_Unique_Spiritborn_001") == "two_handed_weapon"
+    assert _resolve_slot_key("7", "", item_key="1HWand_Legendary_Generic_001") == "one_handed_weapon"
+
+    # Offhand slot '6' (Focus / Totem / Shield) vs Dual-Wield 1H Dagger
+    assert _resolve_slot_key("6", "", item_key="Focus_Legendary_Generic_001") == "offhand"
+    assert _resolve_slot_key("6", "", item_key="OffHandTotem_Legendary_Generic_001") == "offhand"
+    assert _resolve_slot_key("6", "", item_key="1HDagger_Legendary_Generic_001") == "one_handed_weapon"
+
+    # Dual-Wield Offhand slot '12' with Shield -> offhand, Dagger -> one_handed_weapon
+    assert _resolve_slot_key("12", "", item_key="Shield_Unique_Paladin_001") == "offhand"
+    assert _resolve_slot_key("12", "", item_key="1HDagger_Legendary_Generic_005") == "one_handed_weapon"
+
+    # Markup cleanup removes {u}...{/u} tags cleanly
+    assert _strip_d4_markup("Deal bonus damage to {u}Vulnerable{/u} enemies") == "Deal bonus damage to Vulnerable enemies"

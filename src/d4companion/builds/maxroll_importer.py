@@ -21,14 +21,17 @@ _HEADERS = {
     "Accept": "application/json,text/html,*/*",
 }
 
-# Maxroll D4Planner slot IDs -> canonical d4companion slots
+# Maxroll D4Planner bodySlot IDs -> canonical d4companion slots (covers ALL 8 classes!)
 _MAXROLL_SLOT_MAP: dict[str, str] = {
     "4": "helm",
     "5": "chest",
-    "8": "two_handed_weapon",
-    "9": "two_handed_weapon",
-    "11": "one_handed_weapon",
-    "12": "one_handed_weapon",
+    "6": "offhand",             # Offhand / Focus / Totem / Shield (or dual-wield/2H resolved by item type)
+    "7": "one_handed_weapon",   # Mainhand (1H or 2H Staff/Scythe/Glaive/Quarterstaff resolved by item type)
+    "8": "two_handed_weapon",   # Barbarian 2H Bludgeoning
+    "9": "two_handed_weapon",   # Barbarian 2H Slashing
+    "10": "two_handed_weapon",  # Rogue 2H Ranged (Bow / Crossbow)
+    "11": "one_handed_weapon",  # Dual-Wield Mainhand (Barbarian / Rogue / etc.)
+    "12": "one_handed_weapon",  # Dual-Wield Offhand (or Shield resolved by item type)
     "13": "gloves",
     "14": "pants",
     "15": "boots",
@@ -37,8 +40,47 @@ _MAXROLL_SLOT_MAP: dict[str, str] = {
     "18": "amulet",
 }
 
-_OFFHAND_TYPES = {"shield", "focus", "totem", "offhand"}
-_TWO_HAND_TYPES = {"mace2h", "sword2h", "axe2h", "polearm", "staff", "bow", "crossbow", "glaive", "quarterstaff"}
+_OFFHAND_TYPES = {
+    "shield",
+    "focus",
+    "totem",
+    "offhand",
+    "offhandtotem",
+    "focusbookoffhand",
+    "amazon_shield",
+    "shieldhth",
+}
+_TWO_HAND_TYPES = {
+    "mace2h",
+    "mace2hdruid",
+    "sword2h",
+    "axe2h",
+    "scythe2h",
+    "crossbow2h",
+    "polearm",
+    "staff",
+    "staffdruid",
+    "staffsorcerer",
+    "bow",
+    "crossbow",
+    "glaive",
+    "quarterstaff",
+}
+_ONE_HAND_KEY_TOKENS = ("1h", "dagger", "wand", "flail", "sword", "axe", "mace", "scythe", "spear")
+_TWO_HAND_KEY_TOKENS = (
+    "2h",
+    "bow",
+    "crossbow",
+    "staff",
+    "polearm",
+    "glaive",
+    "quarterstaff",
+    "mace2h",
+    "sword2h",
+    "axe2h",
+    "scythe2h",
+)
+_OFFHAND_KEY_TOKENS = ("shield", "focus", "totem", "offhand", "book")
 
 _RESOURCE_PARAM_NAMES = {
     0: "Mana",
@@ -56,8 +98,8 @@ def _cache_path() -> Path:
 
 
 def _strip_d4_markup(text: str) -> str:
-    """Clean Maxroll/Diablo template tokens like '{c_important}Basic{/c}', '[{value}|%|]'."""
-    s = re.sub(r"\{/?c(?:_[^}]*)?\}", "", text)
+    """Clean Maxroll/Diablo template tokens like '{c_important}Basic{/c}', '{u}Vulnerable{/u}', '[{value}|%|]'."""
+    s = re.sub(r"\{/?(?:c(?:_[^}]*)?|u|if:[^}]*|icon:[^}]*)\}", "", text)
     s = re.sub(r"\[\{?[^]]*\]", "", s)
     s = re.sub(r"\{value\d*\}", "", s)
     s = re.sub(r"^\s*[+xX%\-\s]+(?=[A-Za-z])", "", s)
@@ -124,7 +166,7 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
     if not force_refresh and cp.exists():
         try:
             cached = json.loads(cp.read_text(encoding="utf-8"))
-            if isinstance(cached, dict) and cached.get("version") == 5 and cached.get("nids"):
+            if isinstance(cached, dict) and cached.get("version") == 6 and cached.get("nids"):
                 return cached
         except Exception:
             pass
@@ -414,7 +456,7 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
         war_plans_seasonal = list(war_plans_base)
 
     distilled = {
-        "version": 5,
+        "version": 6,
         "classes": classes,
         "nids": nids,
         "items": items_lookup,
@@ -596,15 +638,25 @@ def _pick_best_profile(profiles: list[dict[str, Any]], active_idx: Any = None) -
     return non_empty[0]
 
 
-def _resolve_slot_key(slot_id: str, item_type: str) -> str | None:
+def _resolve_slot_key(slot_id: str, item_type: str, item_key: str = "") -> str | None:
     if slot_id not in _MAXROLL_SLOT_MAP:
         return None
     base = _MAXROLL_SLOT_MAP[slot_id]
-    tl = item_type.lower()
-    if tl in _OFFHAND_TYPES:
-        return "offhand"
-    if tl in _TWO_HAND_TYPES:
+    # Fixed non-weapon armor / jewelry slots never need item_type overrides
+    if base not in ("one_handed_weapon", "two_handed_weapon", "offhand"):
+        return base
+
+    tl = (item_type or "").lower().strip()
+    kl = (item_key or "").lower().strip()
+
+    if tl in _OFFHAND_TYPES or any(tok in kl for tok in _OFFHAND_KEY_TOKENS):
+        # Distinguish "1HDaggerOffHand" vs true Offhand Focus/Totem/Shield
+        if "dagger" not in kl:
+            return "offhand"
+    if tl in _TWO_HAND_TYPES or any(tok in kl for tok in _TWO_HAND_KEY_TOKENS):
         return "two_handed_weapon"
+    if slot_id == "6" and any(tok in kl for tok in _ONE_HAND_KEY_TOKENS):
+        return "one_handed_weapon"
     return base
 
 
@@ -1285,7 +1337,7 @@ def import_maxroll_url(
             continue
         item_key = str(it.get("id") or "")
         item_meta = items_lu.get(item_key) or {}
-        slot = _resolve_slot_key(str(slot_id), item_meta.get("type", ""))
+        slot = _resolve_slot_key(str(slot_id), item_meta.get("type", ""), item_key=item_key)
         if not slot:
             continue
 
@@ -1320,19 +1372,28 @@ def import_maxroll_url(
             if info and info.get("label"):
                 bucket["tempers"].append(info["label"])
 
-        # Legendary Aspects
+        # Legendary Aspects (plus optional Season 16 Horadric bonus aspect in notes if present)
         for asp in it.get("aspects") or []:
             nid = str(asp.get("nid", ""))
             info = nids.get(nid)
             if info and info.get("name"):
                 aname = info["name"]
+                clean_phrases = [
+                    p for p in (_strip_d4_markup(str(x)) for x in (info.get("phrases") or [aname])) if p
+                ] or [aname]
                 bucket["aspects"].append(
                     {
                         "name": aname,
-                        "match_phrases": info.get("phrases") or [aname],
+                        "match_phrases": clean_phrases,
                         "source": lookup_aspect_source(aname),
                     }
                 )
+        hor = it.get("horadric")
+        if isinstance(hor, dict) and hor.get("nid") is not None:
+            hinfo = nids.get(str(hor["nid"]))
+            if hinfo and hinfo.get("name"):
+                hnote = f"Horadric Bonus: {hinfo['name']}"
+                bucket["notes"] = f"{bucket['notes']} | {hnote}".strip(" |") if bucket["notes"] else hnote
 
         # Sockets (Gems & Runes)
         for sock_key in it.get("sockets") or []:
@@ -1373,6 +1434,8 @@ def import_maxroll_url(
             slot_obj["recommended_tempers"] = list(dict.fromkeys(cfg["tempers"]))[:3]
         if cfg["gems"]:
             slot_obj["recommended_gems"] = list(dict.fromkeys(cfg["gems"]))[:2]
+        if cfg["notes"]:
+            slot_obj["notes"] = cfg["notes"]
         out_slots[slot] = slot_obj
 
     skills_dict = _extract_maxroll_skills(chosen, class_name, lu)
