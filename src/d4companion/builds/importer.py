@@ -18,6 +18,11 @@ from d4companion.parsing.affix_catalog import GEM_NAMES, match_affix_label, slug
 from .d4builds_importer import dump_js_rendered_dom, import_d4builds_url, is_d4builds_url, parse_d4builds_dom
 from .loader import load_build_profile
 from .maxroll_importer import import_maxroll_url, is_maxroll_url
+from .mobalytics_importer import (
+    enrich_build_dict_from_mobalytics_dom_or_text,
+    is_mobalytics_url,
+    parse_mobalytics_html,
+)
 from .schema import BuildProfile
 
 _SOURCE_URL_RE = re.compile(r"https?://[^\s'\"<>)\]]+", re.I)
@@ -605,6 +610,14 @@ def _extract_from_local_html(html_text: str, filename_stem: str) -> tuple[dict[s
             d4_data["description"] = f"Imported from local saved HTML ({filename_stem})"
             return d4_data, d4_warns, None
 
+    if "userGeneratedDocumentBySlug" in html_text or (
+        "__PRELOADED_STATE__" in html_text and "mobalytics" in html_text.lower()
+    ):
+        m_data, m_warns, m_err = parse_mobalytics_html(html_text, url=f"local:{filename_stem}")
+        if m_data and not m_err:
+            m_data["description"] = f"Imported from local saved Mobalytics HTML ({filename_stem})"
+            return m_data, m_warns, None
+
     m_title = re.search(r"<title[^>]*>(.*?)</title>", html_text, re.I | re.S)
     page_title = (
         html_lib.unescape(re.sub(r"\s+", " ", m_title.group(1))).strip()
@@ -619,7 +632,9 @@ def _extract_from_local_html(html_text: str, filename_stem: str) -> tuple[dict[s
     cleaned = re.sub(r"\n{2,}", "\n", cleaned)
 
     data, warnings = parse_build_text(cleaned, default_name=page_title or filename_stem)
-    if not data.get("slots"):
+    if "mobalytics" in html_text.lower():
+        data = enrich_build_dict_from_mobalytics_dom_or_text(data, text=cleaned, html_text=html_text)
+    if not data.get("slots") and not data.get("skills") and not data.get("paragon"):
         return (
             None,
             warnings,
@@ -697,14 +712,14 @@ def import_build(
         # 1c. Mobalytics & generic URLs (try standard HTTP first, never bypass Cloudflare/CAPTCHA)
         else:
             source_kind = "url"
-            if "mobalytics.gg" in raw.lower():
+            if "mobalytics.gg" in raw.lower() or is_mobalytics_url(raw):
                 return ImportResult(
                     success=False,
                     source_kind="url",
                     error=(
                         "Mobalytics protects pages with Cloudflare anti-bot verification (automated bypass is disabled). "
-                        "Fast 2-step workaround: open the guide in your normal browser, press Ctrl+A then Ctrl+C "
-                        "(or Save Page Ctrl+S as .html), and import it right here!"
+                        "Use the 1-Click Browser Bookmarklet on the open Mobalytics tab (or Save Page Ctrl+S as .html, "
+                        "or Ctrl+A then Ctrl+C) to import Gear, Skills, Specialization & 21x21 Paragon Boards!"
                     ),
                 )
             req = urllib.request.Request(

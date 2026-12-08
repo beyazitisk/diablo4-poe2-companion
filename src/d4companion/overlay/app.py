@@ -1169,10 +1169,17 @@ class CompanionController:
         if not res.success or res.profile is None:
             return
         self._set_active_build(res.profile)
+        parts = [f"{len(res.profile.slots)} slot"]
+        if res.profile.skills is not None:
+            sk_cnt = len(res.profile.skills.allocations) or len(res.profile.skills.skill_bar)
+            if sk_cnt:
+                parts.append(f"{sk_cnt} skill")
+        if res.profile.paragon is not None and res.profile.paragon.boards:
+            parts.append(f"{len(res.profile.paragon.boards)} paragon")
         self.overlay.show_notice(
             tr("notice_bridge_imported", self.lang),
-            f"{res.profile.name} ({len(res.profile.slots)} slot)",
-            duration_ms=3400,
+            f"{res.profile.name} ({', '.join(parts)})",
+            duration_ms=3600,
         )
         if self._control_center is not None:
             self._control_center.active_build = res.profile

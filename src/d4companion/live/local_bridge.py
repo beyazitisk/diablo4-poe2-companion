@@ -6,15 +6,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from d4companion.builds import ImportResult, import_build
+from d4companion.builds import ImportResult, import_build, parse_build_text
 from d4companion.builds.d4builds_importer import parse_d4builds_dom
 from d4companion.builds.loader import load_build_profile
 from d4companion.builds.maxroll_importer import is_maxroll_url
+from d4companion.builds.mobalytics_importer import (
+    enrich_build_dict_from_mobalytics_dom_or_text,
+    extract_mobalytics_preloaded_state,
+    is_mobalytics_url,
+    parse_mobalytics_state,
+    state_matches_url_slug,
+)
 from d4companion.paths import get_poe2_builds_dir
 from d4companion.poe2.importers import Poe2ImportResult, import_poe2_build, is_poe2_url
 
 DEFAULT_BRIDGE_PORT = 18444
-_MAX_BODY_BYTES = 8 * 1024 * 1024  # 8 MB cap
+_MAX_BODY_BYTES = 24 * 1024 * 1024  # 24 MB cap (holds Mobalytics __PRELOADED_STATE__ + DOM)
 
 
 def generate_bookmarklet_js(port: int = DEFAULT_BRIDGE_PORT) -> str:
@@ -25,18 +32,29 @@ def generate_bookmarklet_js(port: int = DEFAULT_BRIDGE_PORT) -> str:
         f"const u='http://127.0.0.1:{int(port)}/import-build';"
         "const t=document.title||'Imported Build';"
         "const txt=(document.body&&document.body.innerText)||'';"
-        "const isD4B=location.hostname.includes('d4builds.gg');"
-        "const h=isD4B?document.documentElement.outerHTML:'';"
+        "const hn=location.hostname;"
+        "const isD4B=hn.includes('d4builds.gg');"
+        "const isMob=hn.includes('mobalytics.gg');"
+        "let st=null;"
+        "if(isMob){try{st=window.__PRELOADED_STATE__||null;}catch(_){st=null;}}"
+        "let h=(isD4B||isMob)?document.documentElement.outerHTML:'';"
+        "if(h.length>6000000){h=h.replace(/<svg[\\s\\S]*?<\\/svg>/gi,'');}"
+        "const av=(isMob&&document.querySelector('[role=\"tab\"][aria-selected=\"true\"][data-key]')?.getAttribute('data-key'))||'';"
         "const toast=m=>{const d=document.createElement('div');"
         "d.textContent=m;d.style.cssText='position:fixed;top:18px;right:18px;z-index:2147483647;"
         "background:#171412;color:#ecc77d;border:1px solid #cfa254;padding:10px 16px;border-radius:8px;"
         "font:600 13px Segoe UI,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.6)';"
-        "document.body.appendChild(d);setTimeout(()=>d.remove(),4000);};"
+        "document.body.appendChild(d);setTimeout(()=>d.remove(),4500);};"
         "try{"
-        "const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},"
-        "body:JSON.stringify({url:location.href,title:t,text:txt,html:h})});"
+        "let body;"
+        "try{body=JSON.stringify({url:location.href,title:t,text:txt,html:h,state:st,active_variant_id:av});}"
+        "catch(_){body=JSON.stringify({url:location.href,title:t,text:txt,html:h,active_variant_id:av});}"
+        "const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body});"
         "const j=await r.json();"
-        "if(j.ok){toast('SanctumForge: Imported '+j.name+' ('+j.slots+' slots)!');}"
+        "if(j.ok){"
+        "const pts=[j.slots+' slots',j.skills?j.skills+' skills':'',j.paragon?j.paragon+' paragon':''].filter(Boolean).join(', ');"
+        "toast('SanctumForge: Imported '+j.name+' ('+pts+')!');"
+        "}"
         "else{toast('SanctumForge Error: '+(j.error||'Failed'));}"
         "}catch(e){"
         "try{await navigator.clipboard.writeText(txt);toast('SanctumForge offline - copied page text! Paste in app.');}"
@@ -56,6 +74,8 @@ def import_from_bridge_payload(
     title = str(payload.get("title") or "").strip()
     text = str(payload.get("text") or "").strip()
     raw_html = str(payload.get("html") or "").strip()
+    raw_state = payload.get("state") if isinstance(payload.get("state"), dict) else None
+    active_vid = str(payload.get("active_variant_id") or "").strip()
 
     # Clean site suffix from browser tab title
     clean_title = title
@@ -90,8 +110,76 @@ def import_from_bridge_payload(
                 warnings=warns,
             )
 
-    # 3. Visible text from Mobalytics / Icy Veins / Wowhead / any guide tab
+    # 3. Mobalytics structured state (__PRELOADED_STATE__) captured from user's open browser tab
+    moba_state = raw_state
+    if moba_state is None and raw_html and (
+        is_mobalytics_url(url)
+        or "userGeneratedDocumentBySlug" in raw_html
+        or "__PRELOADED_STATE__" in raw_html
+    ):
+        moba_state = extract_mobalytics_preloaded_state(raw_html)
+
+    moba_spa_stale = False
+    if moba_state is not None and (is_mobalytics_url(url) or "mobalytics.gg" in url.lower() or "buildVariants" in json.dumps(moba_state)[:200000]):
+        if state_matches_url_slug(moba_state, url):
+            import yaml
+
+            data, warns, err = parse_mobalytics_state(
+                state=moba_state,
+                url=url,
+                override_name=None,
+                active_variant_id=active_vid,
+                html_text=raw_html,
+                fallback_text=text,
+            )
+            if data and not err:
+                if data.get("name") == "Mobalytics Imported Build" and override:
+                    data["name"] = override
+                out_dir = Path(builds_dir)
+                out_dir.mkdir(parents=True, exist_ok=True)
+                out_path = out_dir / f"{data['id']}.yaml"
+                out_path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+                return ImportResult(
+                    success=True,
+                    profile=load_build_profile(out_path),
+                    output_path=out_path,
+                    source_kind="mobalytics",
+                    warnings=warns,
+                )
+        else:
+            moba_spa_stale = True
+
+    # 4. Visible text from Mobalytics (text-only / old bookmarklet / SPA nav) / Icy Veins / Wowhead / any guide tab
     if text:
+        if is_mobalytics_url(url) or "mobalytics.gg" in url.lower():
+            import yaml
+
+            data, warns = parse_build_text(text, default_name=override or "Mobalytics Imported Build")
+            data = enrich_build_dict_from_mobalytics_dom_or_text(data, text=text, html_text=raw_html)
+            if url:
+                data["description"] = f"Imported from Mobalytics: {url}"
+            if moba_spa_stale:
+                warns.append(
+                    "Mobalytics preloaded state belonged to a previous page (SPA navigation). "
+                    "Refresh the build page (F5) and click the bookmarklet again for full 21x21 Paragon coordinates."
+                )
+            elif moba_state is None:
+                warns.append(
+                    "Bookmarklet sent text-only payload. Re-copy the updated 1-Click Bookmarklet in SanctumForge "
+                    "to capture full Mobalytics Skill Tree & 21x21 Paragon board coordinates."
+                )
+            if data.get("slots") or data.get("skills") or data.get("paragon"):
+                out_dir = Path(builds_dir)
+                out_dir.mkdir(parents=True, exist_ok=True)
+                out_path = out_dir / f"{data['id']}.yaml"
+                out_path.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+                return ImportResult(
+                    success=True,
+                    profile=load_build_profile(out_path),
+                    output_path=out_path,
+                    source_kind="mobalytics",
+                    warnings=warns,
+                )
         return import_build(text, builds_dir=builds_dir, override_name=override)
 
     return ImportResult(success=False, error="Browser sent empty page payload.")
@@ -228,6 +316,10 @@ class LocalImportBridge:
                                 bridge_ref.on_imported(res)
                             except Exception:
                                 pass
+                        sk_cnt = 0
+                        if res.profile.skills is not None:
+                            sk_cnt = len(res.profile.skills.allocations) or len(res.profile.skills.skill_bar)
+                        par_cnt = len(res.profile.paragon.boards) if res.profile.paragon is not None else 0
                         self._send_json(
                             200,
                             {
@@ -235,6 +327,8 @@ class LocalImportBridge:
                                 "id": res.profile.id,
                                 "name": res.profile.name,
                                 "slots": len(res.profile.slots),
+                                "skills": sk_cnt,
+                                "paragon": par_cnt,
                             },
                         )
                     else:

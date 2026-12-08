@@ -22,6 +22,12 @@ from .evaluator import (
 from .exporter import export_d4lf_yaml, export_filter_checklist
 from .importer import ImportResult, extract_build_source_url, import_build, parse_build_text
 from .loader import load_build_profile
+from .mobalytics_importer import (
+    extract_mobalytics_preloaded_state,
+    is_mobalytics_url,
+    parse_mobalytics_html,
+    parse_mobalytics_state,
+)
 from .schema import (
     BUILD_SCHEMA_VERSION,
     ActivityNodeAlloc,
@@ -97,13 +103,17 @@ __all__ = [
     "export_d4lf_yaml",
     "export_filter_checklist",
     "extract_build_source_url",
+    "extract_mobalytics_preloaded_state",
     "find_alt_build_matches",
     "generate_smart_skill_order",
     "horadric_guard_notes",
     "import_build",
+    "is_mobalytics_url",
     "is_nightmare_sigil",
     "load_build_profile",
     "lookup_meta_unique_match",
     "parse_build_text",
+    "parse_mobalytics_html",
+    "parse_mobalytics_state",
     "recommend_skill_combo",
 ]
