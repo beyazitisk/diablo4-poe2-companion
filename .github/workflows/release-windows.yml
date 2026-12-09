@@ -1,0 +1,92 @@
+name: Build & Publish Windows Portable EXE
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install SanctumForge dependencies & PyInstaller
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[onnx]" pyinstaller
+
+      - name: Build portable SanctumForge.exe
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm d4companion.spec
+          Copy-Item "USER_GUIDE_TR.md" "dist\SanctumForge\KULLANMA_KILAVUZU_TR.md"
+          Copy-Item "USER_GUIDE_EN.md" "dist\SanctumForge\USER_GUIDE_EN.md"
+          if (-not (Test-Path "dist\SanctumForge\SanctumForge.exe")) {
+            throw "SanctumForge.exe not found!"
+          }
+          if (-not (Test-Path "dist\SanctumForge\_internal\rapidocr_onnxruntime\config.yaml")) {
+            throw "RapidOCR config.yaml missing from frozen bundle!"
+          }
+          if (-not (Test-Path "dist\SanctumForge\_internal\d4companion\data\paragon_layouts.json")) {
+            throw "paragon_layouts.json missing from frozen bundle!"
+          }
+
+      - name: Package ZIP archive
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\SanctumForge" -DestinationPath "SanctumForge-Windows-Portable.zip" -Force
+          Get-Item "SanctumForge-Windows-Portable.zip" | Select-Object Name, Length
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $notes = @"
+          ## SanctumForge $tag — Taşınabilir Windows Sürümü (Kurulum / Python Gerekmez)
+
+          ### Hızlı Kurulum (30 Saniye)
+          1. Aşağıdaki **`SanctumForge-Windows-Portable.zip`** dosyasını indir ve bir klasöre çıkar.
+          2. Klasör içindeki **`SanctumForge.exe`** dosyasına çift tıkla (saat yanında **`D4`** simgesi açılır).
+          3. Diablo IV ayarlarından **`Windowed (Fullscreen)`**, **`Advanced Tooltip Information`** ve **`Advanced Tooltip Compare`** seçeneklerini aç.
+
+          ### Öne Çıkan Diablo IV Özellikleri
+          - **Esnek & Semantik Loot Motoru:** `Rahat / Dengeli / Sıkı` katılık modu, `~ Yararlı` stat puanlaması, Mythic Unique ve Yükseltme koruması.
+          - **%100 Temel Oyun (DLC'siz) Otomatik Uyarlayıcı:** VoH/LoH kapalıyken DLC Unique'lerini, Rune'ları, Horadric notlarını ve Mercenary/Talisman kalabalığını otomatik Temel Oyuna uyarlar.
+          - **Sade 3 Bloklu Kompakt Kart & Manuel `F2`:** `F2` ile aç (süre dolup kapanmaz) → Aynı eşyada 2. `F2` ile Detay Kartı → 3. `F2` veya boş alanda `F2` ile kapat.
+          - **Çanta Temizleme (`F3`):** İmleç yanında tek satırlık renkli rozet (`✓ SAKLA`, `↻ ENCHANT`, `✕ PARÇALA`) + sadece iyi eşyalarda uyarı sesi.
+          - **Oyun Üstü Şeffaf Paragon Overlay (2-Nokta Tıkla-Hizala):** Manuel ölçekleme yok — oyundaki 2 noktaya tıkla, 80 gerçek D4 tahta silueti milimetrik otursun + tek tık `▶🎯 Sonraki & Hizala`.
+          - **2. Monitör Sabitleme:** Kontrol Merkezi / `F4` / `F5` pencereleri 2. monitörde açılır; oyun içi `F2` kartı ve şeffaf Paragon overlay hep **Monitör 1'de** kalır.
+          - **Özelleştirilebilir Kısayollar + Mini Durum Şeridi + Maxroll & Mobalytics 1-Tık Yer İmi Aktarımı.**
+          - **Kalıcı Kullanıcı Verisi:** Buildlerin ve ayarların `%LOCALAPPDATA%\SanctumForge` içinde saklanır — yeni sürüm indirince silinmez.
+
+          > Detaylı rehber ZIP içindeki `KULLANMA_KILAVUZU_TR.md` ve `USER_GUIDE_EN.md` dosyalarındadır.
+          > %100 Salt Okunur (Read-Only) — bellek okuma, DLL enjeksiyonu veya otomatik tıklama yoktur.
+          "@
+          $notes | Out-File -FilePath "release_notes.md" -Encoding utf8
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag "SanctumForge-Windows-Portable.zip" --clobber
+            gh release edit $tag --notes-file "release_notes.md" --title "SanctumForge $tag (Windows EXE)"
+          } else {
+            gh release create $tag "SanctumForge-Windows-Portable.zip" --title "SanctumForge $tag (Windows EXE)" --notes-file "release_notes.md"
+          }
