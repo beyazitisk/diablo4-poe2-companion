@@ -41,7 +41,7 @@ d4companion-builds = "d4companion.overlay.build_manager:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-d4companion = ["data/*.yaml"]
+d4companion = ["data/*.yaml", "data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

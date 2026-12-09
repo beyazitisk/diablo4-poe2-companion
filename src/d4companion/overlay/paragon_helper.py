@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QGuiApplication, QPainter
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -13,124 +13,130 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSlider,
     QSpinBox,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
 
-from d4companion.builds import BuildProfile, ParagonBoardSpec
+from d4companion.builds import (
+    BuildProfile,
+    ParagonBoardSpec,
+    ParagonBoardViewModel,
+    build_paragon_board_view,
+)
+from d4companion.builds.paragon_planner import PARAGON_GRID_SIZE, direction_label, rotate_index_to_xy
 from d4companion.i18n import tr
+from d4companion.overlay.paragon_game_overlay import (
+    ParagonGameOverlayController,
+    draw_paragon_board,
+)
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.state import ProgressStore
 
-_GRID_SIZE = 21
+_GRID_SIZE = PARAGON_GRID_SIZE
 
 
 def rotate_grid_coord(index: int, rotation_deg: int) -> tuple[int, int]:
     """Convert flat 21x21 board index into rotated (x, y) coordinates (clockwise 0/90/180/270)."""
-    x = index % _GRID_SIZE
-    y = index // _GRID_SIZE
-    steps = (rotation_deg // 90) % 4
-    for _ in range(steps):
-        x, y = (_GRID_SIZE - 1) - y, x
-    return x, y
+    return rotate_index_to_xy(index, rotation_deg)
 
 
 class ParagonMiniMapWidget(QWidget):
-    """Lightweight read-only 21x21 Paragon board visual path map rendered with QPainter."""
+    """Interactive 21x21 Paragon board map with real board silhouettes, path lines, Ctrl+Click waypoints, and hover tooltips."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._board: ParagonBoardSpec | None = None
-        self.setMinimumSize(290, 290)
-        self.setMaximumSize(360, 360)
+        self._vm: ParagonBoardViewModel | None = None
+        self._class_name: str = ""
+        self._lang: str = "en"
+        self._show_waypoints: bool = True
+        self._hover_xy: tuple[int, int] | None = None
+        self._last_geom: tuple[float, float, float] = (14.0, 14.0, 16.0)
+        self.setMouseTracking(True)
+        self.setMinimumSize(360, 360)
+        self.setMaximumSize(520, 520)
 
-    def set_board(self, board: ParagonBoardSpec | None) -> None:
+    def set_board(
+        self,
+        board: ParagonBoardSpec | None,
+        *,
+        class_name: str = "",
+        lang: str = "en",
+        vm: ParagonBoardViewModel | None = None,
+    ) -> None:
         self._board = board
+        self._class_name = class_name
+        self._lang = lang
+        if board is None:
+            self._vm = None
+        elif vm is not None:
+            self._vm = vm
+        else:
+            self._vm = build_paragon_board_view(board, class_name=class_name, lang=lang)
+        self._hover_xy = None
+        self.update()
+
+    def set_show_waypoints(self, enabled: bool) -> None:
+        self._show_waypoints = enabled
         self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = self.rect()
-        p.fillRect(rect, QColor("#12100e"))
-        p.setPen(QPen(QColor("#3e342a"), 1))
-        p.drawRoundedRect(rect.adjusted(1, 1, -2, -2), 6, 6)
-
-        if self._board is None:
-            p.setPen(QColor("#8c8276"))
-            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "No Paragon Board")
-            return
-
-        pad = 12
-        side = min(rect.width(), rect.height()) - 2 * pad
-        cell = side / float(_GRID_SIZE)
-        ox = (rect.width() - side) / 2.0
-        oy = (rect.height() - side) / 2.0
-        rot = self._board.rotation
-
-        alloc_coords = {rotate_grid_coord(i, rot) for i in self._board.allocated_indices}
-        rare_coords = {rotate_grid_coord(i, rot) for i in self._board.rare_indices}
-        gate_coords = {rotate_grid_coord(i, rot) for i in self._board.gate_indices}
-        sock_coord = rotate_grid_coord(self._board.socket_index, rot) if self._board.socket_index is not None else None
-        leg_coord = (
-            rotate_grid_coord(self._board.legendary_index, rot) if self._board.legendary_index is not None else None
+        self._last_geom = draw_paragon_board(
+            p,
+            QRectF(self.rect()),
+            self._vm,
+            overlay_mode=False,
+            locked=True,
+            show_waypoints=self._show_waypoints,
+            hover_xy=self._hover_xy,
+            lang=self._lang,
         )
-
-        # Draw faint Glyph radius (4 cells Manhattan/box around socket)
-        if sock_coord is not None:
-            sx, sy = sock_coord
-            rx = ox + (sx - 4) * cell
-            ry = oy + (sy - 4) * cell
-            rw = 9 * cell
-            p.setPen(QPen(QColor(217, 56, 41, 95), 1, Qt.PenStyle.DashLine))
-            p.setBrush(QColor(217, 56, 41, 22))
-            p.drawRect(int(rx), int(ry), int(rw), int(rw))
-
-        # Draw faint 21x21 grid dots
-        p.setPen(Qt.PenStyle.NoPen)
-        for gy in range(_GRID_SIZE):
-            for gx in range(_GRID_SIZE):
-                cx = ox + (gx + 0.5) * cell
-                cy = oy + (gy + 0.5) * cell
-                coord = (gx, gy)
-                if coord == sock_coord:
-                    p.setBrush(QColor("#e74c3c"))
-                    r = cell * 0.48
-                    p.drawEllipse(int(cx - r), int(cy - r), int(2 * r), int(2 * r))
-                elif coord == leg_coord:
-                    col = QColor("#ff9f1a") if coord in alloc_coords else QColor("#7a5219")
-                    p.setBrush(col)
-                    r = cell * 0.45
-                    p.drawRect(int(cx - r), int(cy - r), int(2 * r), int(2 * r))
-                elif coord in gate_coords:
-                    col = QColor("#2ecc71") if coord in alloc_coords else QColor("#2a543c")
-                    p.setBrush(col)
-                    r = cell * 0.36
-                    p.drawRect(int(cx - r), int(cy - r), int(2 * r), int(2 * r))
-                elif coord in rare_coords:
-                    col = QColor("#5dade2") if coord in alloc_coords else QColor("#294152")
-                    p.setBrush(col)
-                    r = cell * 0.38
-                    p.drawEllipse(int(cx - r), int(cy - r), int(2 * r), int(2 * r))
-                elif coord in alloc_coords:
-                    p.setBrush(QColor("#e8c474"))
-                    r = cell * 0.30
-                    p.drawEllipse(int(cx - r), int(cy - r), int(2 * r), int(2 * r))
-                else:
-                    p.setBrush(QColor("#24201c"))
-                    r = max(1.2, cell * 0.13)
-                    p.drawEllipse(int(cx - r), int(cy - r), int(2 * r), int(2 * r))
         p.end()
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._vm is None:
+            return
+        ox, oy, cell = self._last_geom
+        if cell <= 0:
+            return
+        pos = event.position()
+        gx = int((pos.x() - ox) // cell)
+        gy = int((pos.y() - oy) // cell)
+        if 0 <= gx < _GRID_SIZE and 0 <= gy < _GRID_SIZE:
+            coord = (gx, gy)
+            if coord != self._hover_xy:
+                self._hover_xy = coord
+                self.update()
+            tip = self._vm.describe_tile(gx, gy, lang=self._lang)
+            if tip:
+                QToolTip.showText(event.globalPosition().toPoint(), tip, self)
+            else:
+                QToolTip.hideText()
+        else:
+            if self._hover_xy is not None:
+                self._hover_xy = None
+                self.update()
+            QToolTip.hideText()
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        if self._hover_xy is not None:
+            self._hover_xy = None
+            self.update()
+        QToolTip.hideText()
+        super().leaveEvent(event)
 
 
 class ParagonHelperWindow(QWidget):
-    """Always-on-top dockable Paragon Board Stepper, 21x21 Mini-Map & Pit Glyph Tracker (hotkey F5)."""
+    """Always-on-top dockable Paragon Board Stepper, Interactive 21x21 Map, Ctrl+Click Route, Live Game Overlay & Pit Glyph Tracker (hotkey F5)."""
 
     def __init__(
         self,
         progress: ProgressStore,
         lang: str = "en",
         on_layout_changed: Callable[[dict[str, int]], None] | None = None,
+        on_game_overlay_layout_changed: Callable[[dict[str, int]], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(
@@ -148,8 +154,17 @@ class ParagonHelperWindow(QWidget):
         self._build: BuildProfile | None = None
         self._board_idx: int = 0
 
+        # Live transparent click-through board overlay projected directly onto Diablo IV
+        self.game_overlay = ParagonGameOverlayController(
+            progress=progress,
+            lang=lang,
+            on_layout_changed=on_game_overlay_layout_changed,
+            on_board_changed=self._on_game_overlay_board_changed,
+            on_closed=self._sync_overlay_toggle_btn,
+        )
+
         self.setWindowTitle(tr("paragon_helper_title", self.lang))
-        self.resize(450, 760)
+        self.resize(500, 840)
         self.setStyleSheet(DESKTOP_THEME_QSS)
 
         root = QVBoxLayout(self)
@@ -173,14 +188,20 @@ class ParagonHelperWindow(QWidget):
         hdr.addWidget(self._opacity)
         root.addLayout(hdr)
 
+        # Hero Action: Project Transparent Click-Through Board Overlay directly onto Diablo IV!
+        self._btn_project_overlay = QPushButton(tr("paragon_launch_overlay", self.lang))
+        self._btn_project_overlay.setMinimumHeight(36)
+        self._btn_project_overlay.clicked.connect(self.toggle_game_overlay)
+        root.addWidget(self._btn_project_overlay)
+
         # Ctrl+Click Pro Tip Banner
         tip_frame = QFrame()
         tip_frame.setObjectName("okCard")
         tl = QVBoxLayout(tip_frame)
-        tl.setContentsMargins(10, 7, 10, 7)
+        tl.setContentsMargins(10, 6, 10, 6)
         self._tip_lbl = QLabel(tr("ctrl_click_tip", self.lang))
         self._tip_lbl.setWordWrap(True)
-        self._tip_lbl.setStyleSheet("color: #b7f5d0; font-size: 11.5px;")
+        self._tip_lbl.setStyleSheet("color: #b7f5d0; font-size: 11px;")
         tl.addWidget(self._tip_lbl)
         root.addWidget(tip_frame)
 
@@ -220,16 +241,24 @@ class ParagonHelperWindow(QWidget):
         self._board_meta_lbl.setStyleSheet("font-size: 12px; color: #efe8de;")
         il.addWidget(self._board_meta_lbl)
 
+        opts_row = QHBoxLayout()
         self._cb_done = QCheckBox(tr("mark_board_done", self.lang))
         self._cb_done.toggled.connect(self._on_board_done_toggled)
-        il.addWidget(self._cb_done)
+        opts_row.addWidget(self._cb_done)
+        opts_row.addStretch(1)
+        self._cb_waypoints = QCheckBox(tr("paragon_show_waypoints", self.lang))
+        self._cb_waypoints.setChecked(True)
+        self._cb_waypoints.toggled.connect(self._on_waypoints_toggled)
+        opts_row.addWidget(self._cb_waypoints)
+        il.addLayout(opts_row)
         self._body_layout.addWidget(self._info_card)
 
-        # Visual 21x21 Mini-Map Card
+        # Visual Interactive 21x21 Board Map Card
         map_card = QFrame()
         map_card.setObjectName("card")
         ml = QVBoxLayout(map_card)
         ml.setContentsMargins(10, 10, 10, 10)
+        ml.setSpacing(6)
         ml.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         self._minimap = ParagonMiniMapWidget()
         ml.addWidget(self._minimap, alignment=Qt.AlignmentFlag.AlignHCenter)
@@ -238,7 +267,27 @@ class ParagonHelperWindow(QWidget):
         self._legend_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._legend_lbl.setStyleSheet("font-size: 10.5px; color: #a89e92;")
         ml.addWidget(self._legend_lbl)
+
+        self._hover_hint_lbl = QLabel(tr("paragon_hover_hint", self.lang))
+        self._hover_hint_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._hover_hint_lbl.setStyleSheet("font-size: 10px; color: #7f766b;")
+        ml.addWidget(self._hover_hint_lbl)
         self._body_layout.addWidget(map_card)
+
+        # Fast Ctrl+Click Waypoint Route Card
+        self._route_card = QFrame()
+        self._route_card.setObjectName("card")
+        rl = QVBoxLayout(self._route_card)
+        rl.setContentsMargins(12, 9, 12, 9)
+        rl.setSpacing(4)
+        self._route_hdr = QLabel(f"<b>{tr('paragon_route_title', self.lang)}</b>")
+        self._route_hdr.setStyleSheet("color: #f5c26b; font-size: 12px;")
+        rl.addWidget(self._route_hdr)
+        self._route_lbl = QLabel("")
+        self._route_lbl.setWordWrap(True)
+        self._route_lbl.setStyleSheet("font-size: 11.5px; color: #e8dfd2; line-height: 1.35;")
+        rl.addWidget(self._route_lbl)
+        self._body_layout.addWidget(self._route_card)
 
         # Pit Glyph Leveling Tracker Card
         self._glyph_card = QFrame()
@@ -263,14 +312,58 @@ class ParagonHelperWindow(QWidget):
         self._footer_lbl.setStyleSheet("font-size: 10.5px; color: #7c7267;")
         root.addWidget(self._footer_lbl)
         self._update_legend()
+        self._sync_overlay_toggle_btn()
+
+    def _sync_overlay_toggle_btn(self) -> None:
+        active = self.game_overlay.is_active()
+        has_boards = bool(self._boards())
+        self._btn_project_overlay.setEnabled(has_boards)
+        if active:
+            self._btn_project_overlay.setText(tr("paragon_overlay_active", self.lang))
+            self._btn_project_overlay.setStyleSheet(
+                "QPushButton { background: #1d4a31; color: #b7f5d0; border: 1.5px solid #39b56a; "
+                "border-radius: 7px; font-weight: 700; font-size: 12.5px; }"
+                "QPushButton:hover { background: #245c3d; }"
+            )
+        else:
+            self._btn_project_overlay.setText(tr("paragon_launch_overlay", self.lang))
+            self._btn_project_overlay.setStyleSheet(
+                "QPushButton { background: #4a3514; color: #ffe39e; border: 1.5px solid #d9a74a; "
+                "border-radius: 7px; font-weight: 700; font-size: 12.5px; }"
+                "QPushButton:hover { background: #5e4419; }"
+                "QPushButton:disabled { background: #26221e; color: #6e665e; border-color: #3a342e; }"
+            )
+
+    def toggle_game_overlay(self) -> None:
+        if self.game_overlay.is_active():
+            self.game_overlay.hide_overlay()
+        else:
+            if not self._boards():
+                return
+            self.game_overlay.set_context(self._build, self.lang, board_idx=self._board_idx)
+            self.game_overlay.show_overlay()
+        self._sync_overlay_toggle_btn()
+
+    def hide_game_overlay(self) -> None:
+        if self.game_overlay.is_active():
+            self.game_overlay.hide_overlay()
+        self._sync_overlay_toggle_btn()
+
+    def _on_game_overlay_board_changed(self, new_idx: int) -> None:
+        if new_idx != self._board_idx:
+            self._board_idx = new_idx
+            self._render_current_board(sync_overlay=False)
+
+    def _on_waypoints_toggled(self, checked: bool) -> None:
+        self._minimap.set_show_waypoints(checked)
 
     def _update_legend(self) -> None:
         self._legend_lbl.setText(
-            f"<span style='color:#e8c474;'>&#9679;</span> {tr('legend_path', self.lang)} &nbsp; "
-            f"<span style='color:#e74c3c;'>&#9679;</span> {tr('legend_socket', self.lang)} &nbsp; "
+            f"<span style='color:#ffe082;'>&#9679;</span> {tr('legend_path', self.lang)} &nbsp; "
+            f"<span style='color:#ff5252;'>&#9679;</span> {tr('legend_socket', self.lang)} &nbsp; "
             f"<span style='color:#ff9f1a;'>&#9632;</span> {tr('legend_legendary', self.lang)} &nbsp; "
-            f"<span style='color:#5dade2;'>&#9679;</span> {tr('legend_rare', self.lang)} &nbsp; "
-            f"<span style='color:#2ecc71;'>&#9632;</span> {tr('legend_gate', self.lang)}"
+            f"<span style='color:#4cc9ff;'>&#9679;</span> {tr('legend_rare', self.lang)} &nbsp; "
+            f"<span style='color:#2ecc71;'>&#9670;</span> {tr('legend_gate', self.lang)}"
         )
 
     def set_context(self, build: BuildProfile | None, lang: str) -> None:
@@ -284,10 +377,16 @@ class ParagonHelperWindow(QWidget):
         self._btn_next.setText(f"{tr('next_btn', self.lang)} >")
         self._tip_lbl.setText(tr("ctrl_click_tip", self.lang))
         self._cb_done.setText(tr("mark_board_done", self.lang))
+        self._cb_waypoints.setText(tr("paragon_show_waypoints", self.lang))
+        self._hover_hint_lbl.setText(tr("paragon_hover_hint", self.lang))
+        self._route_hdr.setText(f"<b>{tr('paragon_route_title', self.lang)}</b>")
         self._glyph_hdr.setText(f"<b>{tr('glyph_tracker', self.lang)}</b>")
         self._footer_lbl.setText(tr("paragon_footer", self.lang, hotkey="F5"))
         self._update_legend()
         self._render()
+        if self.game_overlay.is_active():
+            self.game_overlay.set_context(build, lang, board_idx=self._board_idx)
+        self._sync_overlay_toggle_btn()
 
     def _prev_board(self) -> None:
         if self._board_idx > 0:
@@ -309,22 +408,17 @@ class ParagonHelperWindow(QWidget):
         self._render_current_board()
         self._render_glyph_tracker()
 
-    def _render_current_board(self) -> None:
+    def _render_current_board(self, *, sync_overlay: bool = True) -> None:
         boards = self._boards()
         if not boards or self._build is None:
             self._board_pos_lbl.setText("No Paragon Data" if self.lang == "en" else "Paragon Verisi Yok")
             self._btn_prev.setEnabled(False)
             self._btn_next.setEnabled(False)
             self._cb_done.setVisible(False)
+            self._route_card.setVisible(False)
             self._minimap.set_board(None)
-            msg = (
-                "Bu build dosyasında Paragon verisi bulunmuyor.\n"
-                "Build Manager'dan bir Maxroll rehberi aktarırsan tüm 5 tahta, döndürme açıları, Glyph'ler ve 21x21 yol haritası otomatik gelir!"
-                if self.lang == "tr"
-                else "This build profile has no Paragon data yet.\n"
-                "Import any Maxroll build URL in Build Manager to auto-extract all 5 boards, rotations, Glyphs, and 21x21 path maps!"
-            )
-            self._board_meta_lbl.setText(msg)
+            self._board_meta_lbl.setText(tr("no_paragon_msg", self.lang))
+            self._sync_overlay_toggle_btn()
             return
 
         self._board_idx = max(0, min(self._board_idx, len(boards) - 1))
@@ -332,6 +426,8 @@ class ParagonHelperWindow(QWidget):
         self._btn_prev.setEnabled(self._board_idx > 0)
         self._btn_next.setEnabled(self._board_idx < len(boards) - 1)
         self._cb_done.setVisible(True)
+
+        vm = build_paragon_board_view(b, class_name=self._build.class_name, lang=self.lang)
 
         self._board_pos_lbl.setText(
             f"{tr('board_of', self.lang, i=self._board_idx + 1, n=len(boards))}: {b.name}"
@@ -342,18 +438,35 @@ class ParagonHelperWindow(QWidget):
             f"<b style='color:#f5e6c8; font-size:13.5px;'>{b.name}</b> &nbsp; "
             f"<span style='background:#332818; color:#fde3a7; padding:2px 6px;'>{rot_txt}</span>"
         ]
+        # Entry -> Exit Gate direction callout (immediately tells player where the board enters & exits!)
+        flow_bits: list[str] = []
+        if vm.entry_xy in vm.gate_dirs:
+            dl = direction_label(vm.gate_dirs[vm.entry_xy], self.lang)
+            flow_bits.append(f"{'Giriş' if self.lang == 'tr' else 'Entry'}: <b style='color:#8be0ac;'>{dl}</b>")
+        elif vm.start_xy is not None:
+            flow_bits.append(f"{'Başlangıç' if self.lang == 'tr' else 'Origin'}: <b style='color:#f5e6c8;'>Start</b>")
+        if vm.exit_gates:
+            ex_str = ", ".join(direction_label(vm.gate_dirs.get(g), self.lang) for g in vm.exit_gates)
+            flow_bits.append(f"{'Çıkış' if self.lang == 'tr' else 'Exit'}: <b style='color:#2ecc71;'>{ex_str}</b>")
+        if flow_bits:
+            lines.append(" &nbsp;→&nbsp; ".join(flow_bits))
+
         if b.glyph:
             lines.append(
                 f"{tr('socket_glyph', self.lang)}: <b style='color:#ff8a80;'>{b.glyph}</b> "
                 f"({tr('target_lv', self.lang, lv=b.glyph_target_level)})"
             )
-        if b.legendary_node:
+        leg_disp = vm.legendary_name or b.legendary_node
+        if leg_disp and (vm.legendary_xy is None or vm.legendary_xy in vm.allocated):
             lines.append(
-                f"{tr('legendary_node', self.lang)}: <b style='color:#ffba52;'>{b.legendary_node}</b>"
+                f"{tr('legendary_node', self.lang)}: <b style='color:#ffba52;'>{leg_disp}</b>"
             )
-        if b.rare_nodes:
+        rare_list = b.rare_nodes or [
+            rname for rxy, rname in vm.rare_names_xy.items() if rxy in vm.allocated
+        ]
+        if rare_list:
             lines.append(
-                f"{tr('rare_nodes', self.lang)}: <span style='color:#7cc4f5;'>{', '.join(b.rare_nodes)}</span>"
+                f"{tr('rare_nodes', self.lang)}: <span style='color:#7cc4f5;'>{', '.join(dict.fromkeys(rare_list))}</span>"
             )
         lines.append(
             f"<span style='color:#9c9285; font-size:11px;'>{tr('nodes_allocated', self.lang, n=len(b.allocated_indices))}</span>"
@@ -365,7 +478,30 @@ class ParagonHelperWindow(QWidget):
         self._cb_done.setChecked(b.index in completed)
         self._cb_done.blockSignals(False)
 
-        self._minimap.set_board(b)
+        self._minimap.set_board(b, class_name=self._build.class_name, lang=self.lang, vm=vm)
+
+        # Render numbered Ctrl+Click waypoint summary
+        if vm.waypoints:
+            self._route_card.setVisible(True)
+            wp_lines = []
+            for wp in vm.waypoints:
+                col = (
+                    "#ff8a80"
+                    if wp.kind == "socket"
+                    else (
+                        "#ffba52"
+                        if wp.kind == "legendary"
+                        else ("#5fe39d" if wp.kind == "exit_gate" else ("#7cc4f5" if wp.kind == "rare" else "#e8c474"))
+                    )
+                )
+                wp_lines.append(f"<b style='color:{col};'>#{wp.order}</b> {wp.label}")
+            self._route_lbl.setText(" &nbsp;→&nbsp; ".join(wp_lines))
+        else:
+            self._route_card.setVisible(False)
+
+        if sync_overlay and self.game_overlay.is_active():
+            self.game_overlay.set_board_index(self._board_idx)
+        self._sync_overlay_toggle_btn()
 
     def _on_board_done_toggled(self, checked: bool) -> None:
         boards = self._boards()
@@ -373,6 +509,8 @@ class ParagonHelperWindow(QWidget):
             return
         b = boards[self._board_idx]
         self.progress.set_board_completed(self._build.id, b.index, checked)
+        if self.game_overlay.is_active():
+            self.game_overlay.set_board_index(self._board_idx)
 
     def _render_glyph_tracker(self) -> None:
         while self._glyph_rows_container.count():
@@ -444,8 +582,8 @@ class ParagonHelperWindow(QWidget):
         return {
             "x": int(self.x()),
             "y": int(self.y()),
-            "w": max(360, int(self.width())),
-            "h": max(460, int(self.height())),
+            "w": max(420, int(self.width())),
+            "h": max(520, int(self.height())),
             "opacity": int(self._opacity.value()),
         }
 
@@ -454,8 +592,8 @@ class ParagonHelperWindow(QWidget):
             return
         self._applying_layout = True
         try:
-            w = max(360, min(1200, int(layout.get("w", 450))))
-            h = max(460, min(1300, int(layout.get("h", 760))))
+            w = max(420, min(1200, int(layout.get("w", 500))))
+            h = max(520, min(1300, int(layout.get("h", 840))))
             op = max(55, min(100, int(layout.get("opacity", 94))))
             self._opacity.setValue(op)
             self.setWindowOpacity(op / 100.0)

@@ -161,3 +161,40 @@ def apply_clickthrough_overlay_flags(hwnd: int) -> None:
         user32.SetWindowDisplayAffinity(wintypes.HWND(hwnd), wintypes.DWORD(WDA_EXCLUDEFROMCAPTURE))
     except Exception:
         pass
+
+
+def set_window_click_through(hwnd: int, enabled: bool, *, exclude_from_capture: bool = True) -> None:
+    """Dynamically toggle Win32 click-through (WS_EX_TRANSPARENT) on an overlay window.
+
+    When enabled=True, mouse hovers and clicks pass straight through into Diablo IV.
+    When enabled=False, the window is interactive for drag-to-align / resize.
+    """
+    if sys.platform != "win32" or not hwnd:
+        return
+    user32 = ctypes.windll.user32
+    get_long = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+    set_long = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+    style = int(get_long(hwnd, GWL_EXSTYLE))
+    if enabled:
+        new_style = style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+    else:
+        new_style = (style | WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW) & ~(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)
+    if new_style != style:
+        set_long(hwnd, GWL_EXSTYLE, new_style)
+        try:
+            user32.SetWindowPos(
+                wintypes.HWND(hwnd),
+                wintypes.HWND(0),
+                0,
+                0,
+                0,
+                0,
+                0x0002 | 0x0001 | 0x0004 | 0x0020,  # SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED
+            )
+        except Exception:
+            pass
+    if exclude_from_capture:
+        try:
+            user32.SetWindowDisplayAffinity(wintypes.HWND(hwnd), wintypes.DWORD(WDA_EXCLUDEFROMCAPTURE))
+        except Exception:
+            pass

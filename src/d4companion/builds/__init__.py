@@ -28,6 +28,13 @@ from .mobalytics_importer import (
     parse_mobalytics_html,
     parse_mobalytics_state,
 )
+from .paragon_planner import (
+    ParagonBoardViewModel,
+    ParagonWaypoint,
+    build_paragon_board_view,
+    lookup_paragon_board_layout,
+    rotate_index_to_xy,
+)
 from .schema import (
     BUILD_SCHEMA_VERSION,
     ActivityNodeAlloc,
@@ -75,7 +82,9 @@ __all__ = [
     "ImportResult",
     "MercenarySpec",
     "ParagonBoardSpec",
+    "ParagonBoardViewModel",
     "ParagonBuildSpec",
+    "ParagonWaypoint",
     "SkillAllocation",
     "SkillBuildSpec",
     "SkillComboRecommendation",
@@ -93,6 +102,7 @@ __all__ = [
     "UpgradeStatus",
     "Verdict",
     "audit_character",
+    "build_paragon_board_view",
     "check_torment_caps",
     "compare_items",
     "estimate_stats_from_ledger",
@@ -112,8 +122,10 @@ __all__ = [
     "is_nightmare_sigil",
     "load_build_profile",
     "lookup_meta_unique_match",
+    "lookup_paragon_board_layout",
     "parse_build_text",
     "parse_mobalytics_html",
     "parse_mobalytics_state",
     "recommend_skill_combo",
+    "rotate_index_to_xy",
 ]

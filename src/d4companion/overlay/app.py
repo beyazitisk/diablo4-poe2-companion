@@ -265,9 +265,11 @@ class CompanionController:
             progress=self.progress,
             lang=self.lang,
             on_layout_changed=lambda lo: self._save_window_layout("paragon_helper", lo),
+            on_game_overlay_layout_changed=lambda lo: self._save_window_layout("paragon_game_overlay", lo),
         )
         self.skill_helper.apply_saved_layout(self.settings.window_layouts.get("skill_helper"))
         self.paragon_helper.apply_saved_layout(self.settings.window_layouts.get("paragon_helper"))
+        self.paragon_helper.game_overlay.apply_saved_layout(self.settings.window_layouts.get("paragon_game_overlay"))
         self.poe2_gem_helper = Poe2GemSpiritHelperWindow(progress=self.progress, lang=self.lang)
         self.poe2_passive_helper = Poe2PassiveAtlasHelperWindow(progress=self.progress, lang=self.lang)
 
@@ -451,6 +453,10 @@ class CompanionController:
             act_pg.triggered.connect(self.toggle_paragon_helper)
             panels_menu.addAction(act_pg)
 
+            act_pg_ov = QAction(tr("tray_paragon_game_overlay", lang), panels_menu)
+            act_pg_ov.triggered.connect(self.toggle_paragon_game_overlay)
+            panels_menu.addAction(act_pg_ov)
+
             act_nxt_sk = QAction(tr("tray_next_skill", lang, hotkey=self.next_skill_hotkey_spec), panels_menu)
             act_nxt_sk.triggered.connect(self._on_f6_hotkey)
             panels_menu.addAction(act_nxt_sk)
@@ -628,7 +634,7 @@ class CompanionController:
     def _refresh_helpers(self) -> None:
         if self.skill_helper.isVisible():
             self.skill_helper.set_context(self.active_build, self.dlc_config, self.lang)
-        if self.paragon_helper.isVisible():
+        if self.paragon_helper.isVisible() or self.paragon_helper.game_overlay.is_active():
             self.paragon_helper.set_context(self.active_build, self.lang)
         if self.poe2_gem_helper.isVisible():
             self.poe2_gem_helper.set_context(self.active_poe2_build, self.lang)
@@ -965,6 +971,13 @@ class CompanionController:
             self.paragon_helper.show()
             self.paragon_helper.raise_()
             self.paragon_helper.activateWindow()
+
+    def toggle_paragon_game_overlay(self) -> None:
+        if self.paragon_helper.game_overlay.is_active():
+            self.paragon_helper.hide_game_overlay()
+        else:
+            self.paragon_helper.set_context(self.active_build, self.lang)
+            self.paragon_helper.toggle_game_overlay()
 
     def _save_window_layout(self, key: str, layout: dict[str, int]) -> None:
         self.settings.window_layouts[key] = dict(layout)
@@ -1556,6 +1569,7 @@ class CompanionController:
                 pass
             self._control_center = None
         self.skill_helper.hide()
+        self.paragon_helper.hide_game_overlay()
         self.paragon_helper.hide()
         self.poe2_gem_helper.hide()
         self.poe2_passive_helper.hide()
