@@ -40,3 +40,26 @@ def test_end_to_end_fullscreen_detect_plus_winrt_ocr():
         for affix in item["affixes"]:
             val_token = affix.split()[0].lstrip("+x")
             assert val_token in ocr.full_text, f"Missing '{val_token}' from {item['file']} OCR:\n{ocr.full_text}"
+
+
+def test_rapidocr_config_resolution_and_pyinstaller_spec_bundling():
+    from d4companion.ocr.rapidocr_backend import _find_rapidocr_config_path
+
+    # Spec must bundle rapidocr_onnxruntime data files (config.yaml + models/*.onnx) for frozen builds
+    spec_text = (ROOT / "d4companion.spec").read_text(encoding="utf-8")
+    assert 'collect_data_files("rapidocr_onnxruntime")' in spec_text
+
+    cfg = _find_rapidocr_config_path()
+    assert cfg is not None and cfg.is_file()
+    assert (cfg.parent / "models" / "ch_PP-OCRv4_det_infer.onnx").is_file()
+
+    # RapidOcrBackend must initialize cleanly and recognize text on a real tooltip crop
+    backend = create_ocr_backend("rapidocr")
+    if TEST_IMAGES.exists():
+        sample = TEST_IMAGES / "item-01 (1).png"
+        if sample.exists():
+            img = cv2.imread(str(sample))
+            assert img is not None
+            res = backend.recognize(img)
+            assert res.lines, "RapidOCR returned zero lines on sample tooltip"
+            assert "item power" in res.full_text.lower() or len(res.full_text) > 20

@@ -5,11 +5,27 @@ from pathlib import Path
 
 import numpy as np
 
-from d4companion.paths import get_models_dir
+from d4companion.paths import get_bundle_root, get_models_dir
 
 from .base import BBox, OcrLine, OcrResult
 
-_DEFAULT_MODELS_DIR = get_models_dir()
+
+def _find_rapidocr_config_path() -> Path | None:
+    """Locate rapidocr_onnxruntime's config.yaml in both dev installs and frozen PyInstaller bundles."""
+    candidates: list[Path] = []
+    try:
+        import rapidocr_onnxruntime
+
+        candidates.append(Path(rapidocr_onnxruntime.__file__).resolve().parent / "config.yaml")
+    except Exception:
+        pass
+    bundle = get_bundle_root()
+    candidates.append(bundle / "rapidocr_onnxruntime" / "config.yaml")
+    candidates.append(bundle / "_internal" / "rapidocr_onnxruntime" / "config.yaml")
+    for p in candidates:
+        if p.is_file():
+            return p
+    return None
 
 
 class RapidOcrBackend:
@@ -31,8 +47,15 @@ class RapidOcrBackend:
                 "rapidocr-onnxruntime is not installed. Install with: pip install -e '.[onnx]'"
             ) from exc
 
-        model_path = Path(rec_model_path) if rec_model_path else _DEFAULT_MODELS_DIR / "d4_rec_v3.onnx"
-        keys_path = Path(rec_keys_path) if rec_keys_path else _DEFAULT_MODELS_DIR / "en_dict.txt"
+        models_dir = get_models_dir()
+        bundle_models_dir = get_bundle_root() / "models"
+        model_path = Path(rec_model_path) if rec_model_path else models_dir / "d4_rec_v3.onnx"
+        keys_path = Path(rec_keys_path) if rec_keys_path else models_dir / "en_dict.txt"
+        if not (model_path.exists() and keys_path.exists()) and not rec_model_path:
+            alt_m = bundle_models_dir / "d4_rec_v3.onnx"
+            alt_k = bundle_models_dir / "en_dict.txt"
+            if alt_m.exists() and alt_k.exists():
+                model_path, keys_path = alt_m, alt_k
 
         kwargs: dict = {
             "use_cls": False,
@@ -40,6 +63,20 @@ class RapidOcrBackend:
             "intra_op_num_threads": intra_op_num_threads,
             "inter_op_num_threads": 1,
         }
+        cfg_path = _find_rapidocr_config_path()
+        if cfg_path is not None:
+            kwargs["config_path"] = str(cfg_path)
+            rapid_models = cfg_path.parent / "models"
+            det_onnx = rapid_models / "ch_PP-OCRv4_det_infer.onnx"
+            cls_onnx = rapid_models / "ch_ppocr_mobile_v2.0_cls_infer.onnx"
+            rec_default_onnx = rapid_models / "ch_PP-OCRv4_rec_infer.onnx"
+            if det_onnx.is_file():
+                kwargs["det_model_path"] = str(det_onnx)
+            if cls_onnx.is_file():
+                kwargs["cls_model_path"] = str(cls_onnx)
+            if rec_default_onnx.is_file():
+                kwargs["rec_model_path"] = str(rec_default_onnx)
+
         self._warnings: list[str] = []
         if model_path.exists() and keys_path.exists():
             kwargs["rec_model_path"] = str(model_path)

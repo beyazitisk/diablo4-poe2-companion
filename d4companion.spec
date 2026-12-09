@@ -10,6 +10,7 @@ Output folder:
 """
 
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files
 
 ROOT = Path(SPECPATH)
 
@@ -21,7 +22,7 @@ datas = [
     (str(ROOT / "src" / "d4companion" / "data" / "paragon_layouts.json"), "d4companion/data"),
     (str(ROOT / "builds"), "builds"),
     (str(ROOT / "models"), "models"),
-]
+] + collect_data_files("rapidocr_onnxruntime")
 
 hiddenimports = [
     "winrt.windows.foundation",
