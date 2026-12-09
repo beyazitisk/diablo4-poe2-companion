@@ -21,6 +21,8 @@ class UserSettings:
     active_poe2_build_id: str = ""
     vessel_of_hatred: bool = False
     lord_of_hatred: bool = False
+    loot_strictness: str = "balanced"  # "relaxed" | "balanced" | "strict"
+    overlay_compact_mode: bool = True
     torment_tier: int = 1
     onboarding_seen: bool = False
     active_character: str = "Default"
@@ -69,6 +71,9 @@ class UserSettings:
             last_g = str(raw.get("last_active_game", "d4")).strip().lower()
             if last_g not in ("d4", "poe2"):
                 last_g = "d4"
+            strictness = str(raw.get("loot_strictness", "balanced")).strip().lower()
+            if strictness not in ("relaxed", "balanced", "strict"):
+                strictness = "balanced"
             raw_layouts = raw.get("window_layouts")
             clean_layouts: dict[str, dict[str, int]] = {}
             if isinstance(raw_layouts, dict):
@@ -92,6 +97,8 @@ class UserSettings:
                 active_poe2_build_id=str(raw.get("active_poe2_build_id", "")).strip(),
                 vessel_of_hatred=bool(raw.get("vessel_of_hatred", False)),
                 lord_of_hatred=bool(raw.get("lord_of_hatred", False)),
+                loot_strictness=strictness,
+                overlay_compact_mode=bool(raw.get("overlay_compact_mode", True)),
                 torment_tier=max(0, min(4, int(raw.get("torment_tier", 1)))),
                 onboarding_seen=bool(raw.get("onboarding_seen", False)),
                 active_character=str(raw.get("active_character", "Default")).strip() or "Default",

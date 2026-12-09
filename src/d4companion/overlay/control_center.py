@@ -58,7 +58,9 @@ from d4companion.builds import (
 from d4companion.builds.cap_checker import RESIST_ELEMENTS
 from d4companion.data import (
     BOSS_MAT_SPECS,
+    DlcBuildAdaptation,
     DlcConfig,
+    adapt_build_for_dlc,
     adapt_drop_source_for_dlc,
     analyze_build_dlc_gaps,
     calculate_boss_runs,
@@ -366,6 +368,9 @@ class ControlCenterDialog(QDialog):
         lang: str = "en",
         torment_tier: int = 1,
         engine_name: str = "winrt",
+        loot_strictness: str = "balanced",
+        overlay_compact_mode: bool = True,
+        dlc_adaptation: DlcBuildAdaptation | None = None,
         diablo_only: bool = True,
         triage_enabled: bool = False,
         triage_sound: bool = True,
@@ -404,6 +409,8 @@ class ControlCenterDialog(QDialog):
         on_toggle_loh: Callable[[bool], None] | None = None,
         on_set_language: Callable[[str], None] | None = None,
         on_set_engine: Callable[[str], None] | None = None,
+        on_set_strictness: Callable[[str], None] | None = None,
+        on_toggle_overlay_compact: Callable[[bool], None] | None = None,
         on_toggle_diablo_only: Callable[[bool], None] | None = None,
         on_toggle_triage: Callable[[bool], None] | None = None,
         on_toggle_triage_full_card: Callable[[bool], None] | None = None,
@@ -418,6 +425,7 @@ class ControlCenterDialog(QDialog):
         on_scan_stats_c: Callable[[], CharacterStatsSnapshot | None] | None = None,
         on_open_skills: Callable[[], None] | None = None,
         on_open_paragon: Callable[[], None] | None = None,
+        on_open_paragon_overlay: Callable[[], None] | None = None,
         on_price_check_last: Callable[[], None] | None = None,
         on_reset_session: Callable[[], None] | None = None,
         parent: QWidget | None = None,
@@ -440,6 +448,11 @@ class ControlCenterDialog(QDialog):
         self.lang = lang
         self.torment_tier = torment_tier
         self.engine_name = engine_name
+        self.loot_strictness = (
+            loot_strictness if loot_strictness in ("relaxed", "balanced", "strict") else "balanced"
+        )
+        self.overlay_compact_mode = bool(overlay_compact_mode)
+        self.dlc_adaptation = dlc_adaptation
         self.diablo_only = diablo_only
         self.triage_enabled = triage_enabled
         self.triage_sound = triage_sound
@@ -483,6 +496,8 @@ class ControlCenterDialog(QDialog):
         self._cb_toggle_loh = on_toggle_loh
         self._cb_set_language = on_set_language
         self._cb_set_engine = on_set_engine
+        self._cb_set_strictness = on_set_strictness
+        self._cb_toggle_overlay_compact = on_toggle_overlay_compact
         self._cb_toggle_diablo_only = on_toggle_diablo_only
         self._cb_toggle_triage = on_toggle_triage
         self._cb_toggle_triage_full_card = on_toggle_triage_full_card
@@ -497,6 +512,7 @@ class ControlCenterDialog(QDialog):
         self._cb_scan_stats_c = on_scan_stats_c
         self._cb_open_skills = on_open_skills
         self._cb_open_paragon = on_open_paragon
+        self._cb_open_paragon_overlay = on_open_paragon_overlay
         self._cb_price_check_last = on_price_check_last
         self._cb_reset_session = on_reset_session
 
@@ -601,15 +617,22 @@ class ControlCenterDialog(QDialog):
                 ]
             )
         else:
-            nav_keys = [
-                "nav_overview",
-                "nav_builds",
-                "nav_dlc",
-                "nav_town_caps",
-                "nav_guides",
-                "nav_settings",
-            ]
-            nav_labels = [tr(k, self.lang).replace("&", "&&") for k in nav_keys]
+            nav_labels = (
+                [
+                    "Build && Ekipman",
+                    "Yetenek && Paragon",
+                    "Ayarlar",
+                ]
+                if tr_mode
+                else [
+                    "Build && Gear",
+                    "Skills && Paragon",
+                    "Settings",
+                ]
+            )
+
+        if self._current_page >= len(nav_labels):
+            self._current_page = 0
 
         self._nav_buttons: list[QPushButton] = []
         for idx, lbl_txt in enumerate(nav_labels):
@@ -658,6 +681,13 @@ class ControlCenterDialog(QDialog):
                 b_pg = QPushButton(tr("btn_open_paragon", self.lang))
                 b_pg.clicked.connect(self._cb_open_paragon)
                 panel_box.addWidget(b_pg)
+            if self._cb_open_paragon_overlay is not None:
+                b_pgo = QPushButton(
+                    "🎯 Oyun Üstü Paragon" if tr_mode else "🎯 In-Game Paragon"
+                )
+                b_pgo.setObjectName("primaryBtn")
+                b_pgo.clicked.connect(self._cb_open_paragon_overlay)
+                panel_box.addWidget(b_pgo)
 
             ev = fetch_world_event_status(allow_network=False)
             ev_lbl = QLabel(ev.format_short(lang=self.lang))
@@ -728,11 +758,35 @@ class ControlCenterDialog(QDialog):
 
             tb_l.addStretch(1)
 
-            # Character profile switcher (multi-character GearLedger isolation)
-            char_lbl = QLabel(tr("char_profile_lbl", self.lang))
-            char_lbl.setStyleSheet("color: #9e9488; font-size: 11px;")
-            tb_l.addWidget(char_lbl)
+            # Loot Strictness selector right in the top bar for 1-click tuning
+            str_lbl = QLabel("Katılık:" if tr_mode else "Filter:")
+            str_lbl.setStyleSheet("color: #9e9488; font-size: 11px;")
+            tb_l.addWidget(str_lbl)
 
+            self._strictness_cb = QComboBox()
+            self._strictness_cb.setFixedWidth(96)
+            strict_items = (
+                [("Rahat", "relaxed"), ("Dengeli", "balanced"), ("Sıkı", "strict")]
+                if tr_mode
+                else [("Relaxed", "relaxed"), ("Balanced", "balanced"), ("Strict", "strict")]
+            )
+            sel_str_idx = 1
+            for s_i, (s_lbl, s_key) in enumerate(strict_items):
+                self._strictness_cb.addItem(s_lbl, s_key)
+                if s_key == self.loot_strictness:
+                    sel_str_idx = s_i
+            self._strictness_cb.setCurrentIndex(sel_str_idx)
+            self._strictness_cb.setToolTip(
+                "Eşya değerlendirme esnekliği: Rahat (leveling/esnek) • Dengeli (önerilen) • Sıkı (endgame BiS)"
+                if tr_mode
+                else "Loot strictness: Relaxed (leveling/flexible) • Balanced (recommended) • Strict (endgame BiS)"
+            )
+            self._strictness_cb.currentIndexChanged.connect(
+                lambda _i: self._on_strictness_pick(str(self._strictness_cb.currentData() or "balanced"))
+            )
+            tb_l.addWidget(self._strictness_cb)
+
+            # Character profile switcher (multi-character GearLedger isolation)
             char_cb = QComboBox()
             chars = list(self.ledger.list_characters())
             if self.active_character not in chars:
@@ -740,19 +794,33 @@ class ControlCenterDialog(QDialog):
             for ch in chars:
                 char_cb.addItem(ch, ch)
             char_cb.setCurrentText(self.active_character)
-            char_cb.setFixedWidth(100)
+            char_cb.setFixedWidth(92)
+            char_cb.setToolTip(tr("char_profile_lbl", self.lang))
             char_cb.currentTextChanged.connect(self._switch_character)
             tb_l.addWidget(char_cb)
 
             new_ch_btn = QPushButton("+")
             new_ch_btn.setToolTip(tr("btn_new_char", self.lang))
-            new_ch_btn.setFixedWidth(34)
+            new_ch_btn.setFixedWidth(30)
             new_ch_btn.setStyleSheet("padding: 4px 0px; font-weight: 800; font-size: 14px;")
             new_ch_btn.clicked.connect(self._create_character)
             tb_l.addWidget(new_ch_btn)
 
-            dlc_pill = QLabel(self.dlc_config.label(self.lang))
-            dlc_pill.setObjectName("pillGold")
+            # Crisp DLC Compatibility Badge (Base-Game / Adapted / DLC Blocked)
+            adapt_info = self._effective_dlc_adaptation()
+            badge_txt = adapt_info.badge_text if adapt_info is not None else self.dlc_config.label(self.lang)
+            dlc_pill = QLabel(badge_txt)
+            if adapt_info is not None and adapt_info.badge_kind in ("native_base", "dlc_owned"):
+                dlc_pill.setObjectName("pillGreen")
+            elif adapt_info is not None and adapt_info.badge_kind == "skill_blocked":
+                dlc_pill.setStyleSheet(
+                    "background: #421a16; border: 1px solid #c0392b; border-radius: 10px; "
+                    "color: #ffb8b0; font-size: 10.5px; font-weight: 700; padding: 3px 9px;"
+                )
+            else:
+                dlc_pill.setObjectName("pillGold")
+            if adapt_info is not None and adapt_info.changes:
+                dlc_pill.setToolTip("\n".join(f"• {c}" for c in adapt_info.changes))
             tb_l.addWidget(dlc_pill)
 
         # Instant TR / EN Switch Pill right in top bar
@@ -773,12 +841,10 @@ class ControlCenterDialog(QDialog):
             self._stack.addWidget(build_poe2_guides_page(self))
             self._stack.addWidget(build_poe2_settings_page(self))
         else:
-            self._stack.addWidget(self._page_overview())
-            self._stack.addWidget(self._page_builds())
-            self._stack.addWidget(self._page_dlc())
-            self._stack.addWidget(self._page_town_caps())
-            self._stack.addWidget(self._page_guides())
-            self._stack.addWidget(self._page_settings())
+            self._stack.addWidget(self._page_d4_build_and_gear())
+            self._stack.addWidget(self._page_d4_skills_and_paragon())
+            self._stack.addWidget(self._page_d4_settings_and_tools())
+        self._current_page = max(0, min(self._stack.count() - 1, self._current_page))
         self._stack.setCurrentIndex(self._current_page)
         right_col.addWidget(self._stack, 1)
 
@@ -805,11 +871,43 @@ class ControlCenterDialog(QDialog):
             self._cb_set_game_mode(mode)
         self._build_ui()
 
+    def _effective_dlc_adaptation(self) -> DlcBuildAdaptation | None:
+        if self.dlc_adaptation is not None and self.dlc_adaptation.dlc_config == self.dlc_config:
+            return self.dlc_adaptation
+        if self.active_build is None:
+            return None
+        _adapted, info = adapt_build_for_dlc(self.active_build, self.dlc_config, lang=self.lang)
+        return info
+
+    def _on_strictness_pick(self, mode: str) -> None:
+        clean = mode if mode in ("relaxed", "balanced", "strict") else "balanced"
+        if clean == self.loot_strictness:
+            return
+        self.loot_strictness = clean
+        if self._cb_set_strictness is not None:
+            self._cb_set_strictness(clean)
+        # Keep top bar and settings combo synchronized without tearing down dialog mid-signal
+        if hasattr(self, "_strictness_cb"):
+            idx = self._strictness_cb.findData(clean)
+            if idx >= 0 and self._strictness_cb.currentIndex() != idx:
+                self._strictness_cb.blockSignals(True)
+                self._strictness_cb.setCurrentIndex(idx)
+                self._strictness_cb.blockSignals(False)
+        if hasattr(self, "_settings_strictness_cb"):
+            idx = self._settings_strictness_cb.findData(clean)
+            if idx >= 0 and self._settings_strictness_cb.currentIndex() != idx:
+                self._settings_strictness_cb.blockSignals(True)
+                self._settings_strictness_cb.setCurrentIndex(idx)
+                self._settings_strictness_cb.blockSignals(False)
+
     def _switch_page(self, idx: int) -> None:
-        self._current_page = idx
-        self._stack.setCurrentIndex(idx)
-        if 0 <= idx < len(self._nav_buttons):
-            self._nav_buttons[idx].setChecked(True)
+        if self._stack.count() == 0:
+            return
+        safe_idx = max(0, min(self._stack.count() - 1, idx))
+        self._current_page = safe_idx
+        self._stack.setCurrentIndex(safe_idx)
+        if 0 <= safe_idx < len(self._nav_buttons):
+            self._nav_buttons[safe_idx].setChecked(True)
 
     def _switch_character(self, name: str) -> None:
         clean = (name or "Default").strip() or "Default"
@@ -862,15 +960,232 @@ class ControlCenterDialog(QDialog):
 
     def _toggle_voh_local(self, checked: bool) -> None:
         self.dlc_config = DlcConfig(vessel_of_hatred=checked, lord_of_hatred=self.dlc_config.lord_of_hatred)
+        self.dlc_adaptation = None
         if self._cb_toggle_voh is not None:
             self._cb_toggle_voh(checked)
         self._build_ui()
 
     def _toggle_loh_local(self, checked: bool) -> None:
         self.dlc_config = DlcConfig(vessel_of_hatred=self.dlc_config.vessel_of_hatred, lord_of_hatred=checked)
+        self.dlc_adaptation = None
         if self._cb_toggle_loh is not None:
             self._cb_toggle_loh(checked)
         self._build_ui()
+
+    # =========================================================================
+    # STREAMLINED 3-TAB D4 WORKSPACE WRAPPERS
+    # =========================================================================
+    def _page_d4_build_and_gear(self) -> QWidget:
+        """D4 Tab 0: Clean 2-subtab hub uniting Gear Audit + Build Importer/List."""
+        page = QWidget()
+        vl = QVBoxLayout(page)
+        vl.setContentsMargins(16, 12, 16, 14)
+        vl.setSpacing(8)
+
+        tabs = QTabWidget()
+        tabs.addTab(
+            self._page_overview(),
+            "Ekipman & Özet" if self.lang == "tr" else "Gear & Summary",
+        )
+        tabs.addTab(
+            self._page_builds(),
+            "Buildler & Aktarım" if self.lang == "tr" else "Builds & Importer",
+        )
+        self._d4_build_tabs = tabs
+        vl.addWidget(tabs, 1)
+        return page
+
+    def _page_d4_skills_and_paragon(self) -> QWidget:
+        """D4 Tab 1: Dedicated Skill Tree, Specialization & Paragon Board launchpad."""
+        inner = QWidget()
+        vl = QVBoxLayout(inner)
+        vl.setContentsMargins(22, 18, 22, 22)
+        vl.setSpacing(14)
+        tr_mode = self.lang == "tr"
+
+        title = QLabel("Yetenek Ağacı & Paragon" if tr_mode else "Skill Tree & Paragon")
+        title.setObjectName("pageTitle")
+        vl.addWidget(title)
+
+        # Action Launch Cards Row
+        act_row = QHBoxLayout()
+        act_row.setSpacing(12)
+
+        # Card A: Skill Tree Helper (F4)
+        c_sk = QFrame()
+        c_sk.setObjectName("card")
+        c_sk_l = QVBoxLayout(c_sk)
+        c_sk_l.setContentsMargins(16, 14, 16, 14)
+        c_sk_l.setSpacing(8)
+        sk_h = QLabel("Yetenek Ağacı Yardımcısı (F4)" if tr_mode else "Skill Tree Helper (F4)")
+        sk_h.setObjectName("sectionTitle")
+        c_sk_l.addWidget(sk_h)
+
+        sk_count = 0
+        bar_preview = "—"
+        if self.active_build and self.active_build.skills:
+            sk_count = len(self.active_build.skills.allocations)
+            if self.active_build.skills.skill_bar:
+                bar_preview = " • ".join(self.active_build.skills.skill_bar[:6])
+        sk_desc = QLabel(
+            f"<b>Aktif Bar:</b> {html.escape(bar_preview)}<br>"
+            f"<span style='color:#9e9488;'>{sk_count} yetenek adımı • F6 ile Alt-Tab yapmadan +1 puan işaretle</span>"
+            if tr_mode
+            else f"<b>Skill Bar:</b> {html.escape(bar_preview)}<br>"
+            f"<span style='color:#9e9488;'>{sk_count} skill steps • Press F6 in-game to mark +1 point without Alt-Tab</span>"
+        )
+        sk_desc.setWordWrap(True)
+        c_sk_l.addWidget(sk_desc)
+        btn_sk = QPushButton(tr("btn_open_skills", self.lang))
+        btn_sk.setObjectName("primaryBtn")
+        if self._cb_open_skills is not None:
+            btn_sk.clicked.connect(self._cb_open_skills)
+        else:
+            btn_sk.setEnabled(False)
+        c_sk_l.addWidget(btn_sk)
+        act_row.addWidget(c_sk, 1)
+
+        # Card B: Paragon Panel (F5) + Transparent In-Game Overlay
+        c_pg = QFrame()
+        c_pg.setObjectName("card")
+        c_pg_l = QVBoxLayout(c_pg)
+        c_pg_l.setContentsMargins(16, 14, 16, 14)
+        c_pg_l.setSpacing(8)
+        pg_h = QLabel("Paragon Tahtası & Oyun Üstü Çizim (F5)" if tr_mode else "Paragon Board & In-Game Overlay (F5)")
+        pg_h.setObjectName("sectionTitle")
+        c_pg_l.addWidget(pg_h)
+
+        board_cnt = len(self.active_build.paragon.boards) if (self.active_build and self.active_build.paragon) else 0
+        glyphs_txt = (
+            " → ".join(self.active_build.paragon.glyph_priority[:5])
+            if (self.active_build and self.active_build.paragon and self.active_build.paragon.glyph_priority)
+            else "—"
+        )
+        pg_desc = QLabel(
+            f"<b>{board_cnt} Paragon Tahtası</b> • <b>Glyph Sırası:</b> {html.escape(glyphs_txt)}<br>"
+            f"<span style='color:#9e9488;'>Şeffaf oyun üstü overlay ile doğrudan oyundaki Paragon tahtasının üzerine rota çizer.</span>"
+            if tr_mode
+            else f"<b>{board_cnt} Paragon Boards</b> • <b>Glyph Priority:</b> {html.escape(glyphs_txt)}<br>"
+            f"<span style='color:#9e9488;'>Draw the click-through waypoint path directly on top of your in-game Paragon board.</span>"
+        )
+        pg_desc.setWordWrap(True)
+        c_pg_l.addWidget(pg_desc)
+
+        pg_btns = QHBoxLayout()
+        pg_btns.setSpacing(8)
+        btn_pg = QPushButton(tr("btn_open_paragon", self.lang))
+        if self._cb_open_paragon is not None:
+            btn_pg.clicked.connect(self._cb_open_paragon)
+        else:
+            btn_pg.setEnabled(False)
+        pg_btns.addWidget(btn_pg)
+
+        btn_pgo = QPushButton(
+            "🎯 Oyun Üstü Şeffaf Overlay" if tr_mode else "🎯 In-Game Transparent Overlay"
+        )
+        btn_pgo.setObjectName("primaryBtn")
+        if self._cb_open_paragon_overlay is not None:
+            btn_pgo.clicked.connect(self._cb_open_paragon_overlay)
+        else:
+            btn_pgo.setEnabled(False)
+        pg_btns.addWidget(btn_pgo)
+        c_pg_l.addLayout(pg_btns)
+        act_row.addWidget(c_pg, 1)
+
+        vl.addLayout(act_row)
+
+        # Build Summary Details (Specialization + Skill Combo + Paragon Boards Table)
+        if self.active_build is not None:
+            combo_rec = recommend_skill_combo(self.active_build, lang=self.lang)
+            if combo_rec is not None and combo_rec.combo_steps:
+                c_cb = QFrame()
+                c_cb.setObjectName("card")
+                c_cb_l = QVBoxLayout(c_cb)
+                c_cb_l.setContentsMargins(16, 12, 16, 12)
+                c_cb_l.setSpacing(6)
+                cb_h = QLabel(tr("combo_preview_hdr", self.lang))
+                cb_h.setObjectName("sectionTitle")
+                c_cb_l.addWidget(cb_h)
+                chain = "  ➜  ".join(
+                    (f"[{s.keybind}] " if s.keybind else "") + s.skill for s in combo_rec.combo_steps
+                )
+                chain_lbl = QLabel(f"<b style='color:#ecc77d; font-size:13px;'>{html.escape(chain)}</b>")
+                chain_lbl.setWordWrap(True)
+                c_cb_l.addWidget(chain_lbl)
+                if combo_rec.synergy_tip:
+                    tip_l = QLabel(combo_rec.synergy_tip)
+                    tip_l.setWordWrap(True)
+                    tip_l.setStyleSheet("color: #c7d9ce; font-size: 11.5px;")
+                    c_cb_l.addWidget(tip_l)
+                vl.addWidget(c_cb)
+
+            if self.active_build.paragon and self.active_build.paragon.boards:
+                c_b = QFrame()
+                c_b.setObjectName("card")
+                c_b_l = QVBoxLayout(c_b)
+                c_b_l.setContentsMargins(16, 12, 16, 12)
+                c_b_l.setSpacing(8)
+                bh = QLabel("Paragon Tahtaları Özeti" if tr_mode else "Paragon Boards Summary")
+                bh.setObjectName("sectionTitle")
+                c_b_l.addWidget(bh)
+
+                boards = self.active_build.paragon.boards
+                tbl = QTableWidget(len(boards), 4)
+                tbl.setHorizontalHeaderLabels(
+                    ["#", "Tahta" if tr_mode else "Board", "Glyph", "Döndürme / Düğüm" if tr_mode else "Rotation / Nodes"]
+                )
+                tbl.verticalHeader().setVisible(False)
+                tbl.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+                tbl.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+                tbl.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+                tbl.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+                tbl.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+                tbl.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+                tbl.setMinimumHeight(min(260, 42 + len(boards) * 34))
+                for idx_b, brd in enumerate(boards):
+                    tbl.setItem(idx_b, 0, QTableWidgetItem(str(brd.index)))
+                    tbl.setItem(idx_b, 1, QTableWidgetItem(brd.name))
+                    tbl.setItem(idx_b, 2, QTableWidgetItem(brd.glyph or "—"))
+                    n_pts = len(brd.allocated_indices)
+                    tbl.setItem(idx_b, 3, QTableWidgetItem(f"{brd.rotation}° • {n_pts} pts"))
+                c_b_l.addWidget(tbl)
+                vl.addWidget(c_b)
+
+        vl.addStretch(1)
+        return _scroll_page(inner)
+
+    def _page_d4_settings_and_tools(self) -> QWidget:
+        """D4 Tab 2: Clean Settings + secondary 'Extra Tools' sub-tab (zero clutter on main nav!)."""
+        page = QWidget()
+        vl = QVBoxLayout(page)
+        vl.setContentsMargins(16, 12, 16, 14)
+        vl.setSpacing(8)
+        tr_mode = self.lang == "tr"
+
+        tabs = QTabWidget()
+        tabs.addTab(self._page_settings(), "Genel Ayarlar" if tr_mode else "General Settings")
+
+        # Secondary Tools container (Character Caps, Boss Mats, Town Checklist, DLC Matrix, Guides)
+        tools_wrap = QWidget()
+        tw_l = QVBoxLayout(tools_wrap)
+        tw_l.setContentsMargins(6, 6, 6, 6)
+        sub_tabs = QTabWidget()
+        sub_tabs.addTab(
+            self._page_town_caps(),
+            "Karakter Sınırları & Şehir" if tr_mode else "Character Caps & Town",
+        )
+        sub_tabs.addTab(
+            self._page_guides(),
+            "Boss Hesaplayıcı & Rehber" if tr_mode else "Boss Calc & Guides",
+        )
+        sub_tabs.addTab(
+            self._page_dlc(),
+            "DLC Alternatif Matrisi" if tr_mode else "DLC Alternatives Matrix",
+        )
+        tw_l.addWidget(sub_tabs, 1)
+        tabs.addTab(tools_wrap, "Ek Araçlar (Caps / Boss / DLC)" if tr_mode else "Extra Tools (Caps / Boss / DLC)")
+        vl.addWidget(tabs, 1)
+        return page
 
     # =========================================================================
     # PAGE 0: OVERVIEW & CHARACTER AUDIT
@@ -913,6 +1228,29 @@ class ControlCenterDialog(QDialog):
             lang=self.lang,
             character=self.active_character,
         )
+
+        # Automatic No-DLC Base-Game Adaptation Summary Banner (only when adapted or skill-blocked)
+        adapt_info = self._effective_dlc_adaptation()
+        if adapt_info is not None and (adapt_info.changes or adapt_info.blocked_items):
+            a_card = QFrame()
+            a_card.setObjectName("card")
+            if adapt_info.badge_kind == "skill_blocked":
+                a_card.setStyleSheet("QFrame#card { background-color: #2c1715; border: 1px solid #c0392b; border-radius: 8px; }")
+                a_col = "#ffb8b0"
+            else:
+                a_card.setStyleSheet("QFrame#card { background-color: #1f1b13; border: 1px solid #8a6d3b; border-radius: 8px; }")
+                a_col = "#f5d08a"
+            a_l = QVBoxLayout(a_card)
+            a_l.setContentsMargins(14, 10, 14, 10)
+            a_l.setSpacing(4)
+            ah = QLabel(f"<b style='color:{a_col}; font-size:12.5px;'>{html.escape(adapt_info.badge_text)}</b>")
+            a_l.addWidget(ah)
+            bullets = "<br>".join(f"&bull; {html.escape(c)}" for c in adapt_info.changes[:5])
+            ab = QLabel(bullets)
+            ab.setWordWrap(True)
+            ab.setStyleSheet("color: #dfd6c8; font-size: 11px;")
+            a_l.addWidget(ab)
+            vl.addWidget(a_card)
 
         # KPI Row
         kpi_row = QHBoxLayout()
@@ -2210,6 +2548,49 @@ class ControlCenterDialog(QDialog):
         erow.addWidget(eng_cb)
         erow.addStretch(1)
         c2l.addLayout(erow)
+
+        # Loot Evaluation Strictness (Relaxed / Balanced / Strict)
+        srow = QHBoxLayout()
+        srow.addWidget(
+            QLabel("Loot Değerlendirme Katılığı:" if self.lang == "tr" else "Loot Evaluation Strictness:")
+        )
+        self._settings_strictness_cb = QComboBox()
+        strict_opts = (
+            [
+                ("Rahat — Leveling / Esnek (daha fazla uyumlu eşya)", "relaxed"),
+                ("Dengeli — Önerilen (semantik + yararlı stat uyumu)", "balanced"),
+                ("Sıkı — Endgame BiS (sadece tam hedef statlar)", "strict"),
+            ]
+            if self.lang == "tr"
+            else [
+                ("Relaxed — Leveling / Flexible (more usable drops)", "relaxed"),
+                ("Balanced — Recommended (semantic + synergy matching)", "balanced"),
+                ("Strict — Endgame BiS (exact build affixes only)", "strict"),
+            ]
+        )
+        sel_s_idx = 1
+        for i_s, (lbl_s, key_s) in enumerate(strict_opts):
+            self._settings_strictness_cb.addItem(lbl_s, key_s)
+            if key_s == self.loot_strictness:
+                sel_s_idx = i_s
+        self._settings_strictness_cb.setCurrentIndex(sel_s_idx)
+        self._settings_strictness_cb.currentIndexChanged.connect(
+            lambda _i: self._on_strictness_pick(str(self._settings_strictness_cb.currentData() or "balanced"))
+        )
+        srow.addWidget(self._settings_strictness_cb)
+        srow.addStretch(1)
+        c2l.addLayout(srow)
+
+        cb_compact = QCheckBox(
+            "Kompakt Tarama Kartı (Sade 3 bloklu oyun içi kart — önerilen)"
+            if self.lang == "tr"
+            else "Compact Scan Card (Clean 3-block in-game card — recommended)"
+        )
+        cb_compact.setChecked(self.overlay_compact_mode)
+        cb_compact.toggled.connect(
+            lambda v: self._call_opt(self._cb_toggle_overlay_compact, v, "overlay_compact_mode")
+        )
+        c2l.addWidget(cb_compact)
 
         cb_fg = QCheckBox(tr("tray_diablo_only", self.lang))
         cb_fg.setChecked(self.diablo_only)

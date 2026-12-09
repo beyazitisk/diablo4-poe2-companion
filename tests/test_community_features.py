@@ -152,7 +152,7 @@ def test_alt_build_matcher_and_meta_unique_alert() -> None:
     assert "Harlequin Crest" in meta.build_name
 
     ev_shako = evaluate_item(shako, rogue, other_builds=[], lang="en")
-    assert ev_shako.verdict == "SALVAGE"
+    assert ev_shako.verdict == "KEEP"  # Mythic Uniques are never suggested for SALVAGE!
     assert any(m.is_meta_ref and "Harlequin Crest" in m.build_name for m in ev_shako.alt_build_matches)
 
 

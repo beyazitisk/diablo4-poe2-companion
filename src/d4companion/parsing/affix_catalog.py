@@ -111,7 +111,7 @@ AFFIX_CATALOG: tuple[CanonicalAffix, ...] = (
     CanonicalAffix("resource_generation", "Resource Generation"),
     CanonicalAffix("energy_regeneration", "Energy Regeneration"),
     CanonicalAffix("impairment_reduction", "Impairment Reduction"),
-    CanonicalAffix("to_all_skills", "to All Skills"),
+    CanonicalAffix("to_all_skills", "to All Skills", ("All Skills",)),
     CanonicalAffix("movement_speed", "Movement Speed"),
     CanonicalAffix("evade_cooldown_reduction", "Evade Cooldown Reduction"),
     CanonicalAffix("maximum_evade_charges", "Maximum Evade Charges"),
@@ -209,14 +209,14 @@ def fix_common_ocr_typos(text: str) -> str:
     s = re.sub(r"\bover\s*you\b", "over you", s, flags=re.I)
     s = re.sub(r"\bMarkas\b", "Mark as", s, flags=re.I)
     # Fix common Turkish-WinRT i/l/1 OCR swaps in English words
-    s = re.sub(r"\bAli\s+Stats\b", "All Stats", s)
+    s = re.sub(r"\bAli\s+(Stats|Skills|Resist|Damage)\b", r"All \1", s, flags=re.I)
     s = re.sub(r"\bto\s*A11\b", "to All", s, flags=re.I)
     s = re.sub(r"\bA11\s+(Skills|Stats|Resist|Damage)\b", r"All \1", s, flags=re.I)
     s = re.sub(r"\bSkilis\b", "Skills", s)
     s = re.sub(r"\bskilis\b", "skills", s)
     s = re.sub(r"\bSkili\b", "Skill", s)
     s = re.sub(r"\bskili\b", "skill", s)
-    s = re.sub(r"\bLife\s+on\s+Kili\b", "Life on Kill", s, flags=re.I)
+    s = re.sub(r"\bLife\s*on\s*Ki[l1i]{2}\b", "Life on Kill", s, flags=re.I)
     s = re.sub(r"\bDexterit\s*Y\b", "Dexterity", s, flags=re.I)
     s = re.sub(r"\bSeli\s+Value\b", "Sell Value", s)
     s = re.sub(r"\bitem\s+Power\b", "Item Power", s)

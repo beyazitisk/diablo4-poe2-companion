@@ -13,8 +13,8 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QGuiApplication, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-from d4companion.builds import BuildProfile, ImportResult, load_build_profile
-from d4companion.data import DlcConfig, is_leveling_build
+from d4companion.builds import BuildProfile, ImportResult, LootStrictness, load_build_profile
+from d4companion.data import DlcBuildAdaptation, DlcConfig, adapt_build_for_dlc, is_leveling_build
 from d4companion.i18n import tr
 from d4companion.live import (
     DEFAULT_BRIDGE_PORT,
@@ -192,6 +192,13 @@ class CompanionController:
 
         self.dlc_config = self.settings.dlc_config
         self.owns_dlc = self.dlc_config.any_dlc
+        self.loot_strictness: LootStrictness = (
+            self.settings.loot_strictness
+            if self.settings.loot_strictness in ("relaxed", "balanced", "strict")
+            else "balanced"
+        )  # type: ignore[assignment]
+        self.overlay_compact_mode = bool(self.settings.overlay_compact_mode)
+        self.dlc_adaptation: DlcBuildAdaptation | None = None
         self.lang = self.settings.language
         self.active_character = self.settings.active_character or "Default"
         self.triage_full_card = bool(self.settings.triage_full_card)
@@ -254,6 +261,7 @@ class CompanionController:
             hotkey_label=hotkey,
             lang=self.lang,
             trade_hotkey_label=trade_hotkey,
+            compact_mode=self.overlay_compact_mode,
         )
         self.skill_helper = SkillTreeHelperWindow(
             progress=self.progress,
@@ -351,12 +359,16 @@ class CompanionController:
     def _resolve_active_build(self) -> None:
         if self._base_build is None:
             self.active_build = None
+            self.dlc_adaptation = None
             return
         if self.active_stage and self.active_stage in self._base_build.stages:
-            self.active_build = self._base_build.with_stage(self.active_stage)
+            staged = self._base_build.with_stage(self.active_stage)
         else:
             self.active_stage = None
-            self.active_build = self._base_build
+            staged = self._base_build
+        adapted, adaptation = adapt_build_for_dlc(staged, self.dlc_config, lang=self.lang)
+        self.active_build = adapted
+        self.dlc_adaptation = adaptation
 
     def _get_scanner(self) -> TooltipScanner:
         with self._scanner_lock:
@@ -594,6 +606,31 @@ class CompanionController:
             e_grp.addAction(ae)
             eng_sub.addAction(ae)
 
+        str_sub = set_menu.addMenu("Loot Katılığı" if lang == "tr" else "Loot Strictness")
+        str_sub.setStyleSheet(DESKTOP_THEME_QSS)
+        st_grp = QActionGroup(str_sub)
+        st_grp.setExclusive(True)
+        str_choices = (
+            (("relaxed", "Rahat (Esnek)"), ("balanced", "Dengeli (Önerilen)"), ("strict", "Sıkı (Endgame)"))
+            if lang == "tr"
+            else (("relaxed", "Relaxed"), ("balanced", "Balanced (Recommended)"), ("strict", "Strict"))
+        )
+        for skey, slbl in str_choices:
+            as_act = QAction(slbl, str_sub, checkable=True)
+            as_act.setChecked(self.loot_strictness == skey)
+            as_act.triggered.connect(lambda _=False, k=skey: self._set_strictness(k))
+            st_grp.addAction(as_act)
+            str_sub.addAction(as_act)
+
+        act_cmp = QAction(
+            "Kompakt Tarama Kartı (Sade)" if lang == "tr" else "Compact Scan Card",
+            set_menu,
+            checkable=True,
+        )
+        act_cmp.setChecked(self.overlay_compact_mode)
+        act_cmp.toggled.connect(self._toggle_overlay_compact)
+        set_menu.addAction(act_cmp)
+
         set_menu.addSeparator()
         act_fg = QAction(tr("tray_diablo_only", lang), set_menu, checkable=True)
         act_fg.setChecked(self.diablo_only)
@@ -648,6 +685,9 @@ class CompanionController:
                 existing.active_build = self.active_build
                 existing.active_poe2_build = self.active_poe2_build
                 existing.dlc_config = self.dlc_config
+                existing.dlc_adaptation = self.dlc_adaptation
+                existing.loot_strictness = self.loot_strictness
+                existing.overlay_compact_mode = self.overlay_compact_mode
                 existing.lang = self.lang
                 existing.game_mode = self.game_mode
                 existing.effective_game = self.effective_game
@@ -674,6 +714,9 @@ class CompanionController:
             lang=self.lang,
             torment_tier=self.settings.torment_tier,
             engine_name=self.engine_name,
+            loot_strictness=self.loot_strictness,
+            overlay_compact_mode=self.overlay_compact_mode,
+            dlc_adaptation=self.dlc_adaptation,
             diablo_only=self.diablo_only,
             triage_enabled=self.triage_enabled,
             triage_sound=self.triage_sound,
@@ -712,6 +755,8 @@ class CompanionController:
             on_toggle_loh=self._toggle_loh,
             on_set_language=self._set_language,
             on_set_engine=self._set_engine,
+            on_set_strictness=self._set_strictness,
+            on_toggle_overlay_compact=self._toggle_overlay_compact,
             on_toggle_diablo_only=self._toggle_diablo_only,
             on_toggle_triage=self._toggle_triage_mode,
             on_toggle_triage_full_card=self._toggle_triage_full_card,
@@ -726,6 +771,7 @@ class CompanionController:
             on_scan_stats_c=self.scan_character_stats_live,
             on_open_skills=self.toggle_skill_helper,
             on_open_paragon=self.toggle_paragon_helper,
+            on_open_paragon_overlay=self.toggle_paragon_game_overlay,
             on_price_check_last=self.open_last_item_trade_search,
             on_reset_session=self.session.reset,
         )
@@ -998,6 +1044,7 @@ class CompanionController:
         if self._control_center is not None:
             try:
                 self._control_center.active_build = self.active_build
+                self._control_center.dlc_adaptation = self.dlc_adaptation
             except RuntimeError:
                 pass
         self.overlay.show_notice(
@@ -1030,6 +1077,7 @@ class CompanionController:
         if self._control_center is not None:
             try:
                 self._control_center.active_build = self.active_build
+                self._control_center.dlc_adaptation = self.dlc_adaptation
             except RuntimeError:
                 pass
         label = (
@@ -1047,6 +1095,28 @@ class CompanionController:
         self.engine_name = engine
         self._rebuild_tray_menu()
         self.overlay.show_notice(tr("notice_engine_switched", self.lang), engine, duration_ms=1800)
+
+    def _set_strictness(self, mode: str) -> None:
+        clean = mode if mode in ("relaxed", "balanced", "strict") else "balanced"
+        self.loot_strictness = clean  # type: ignore[assignment]
+        self.settings.loot_strictness = clean
+        self.settings.save()
+        self._rebuild_tray_menu()
+        labels_tr = {"relaxed": "Rahat (Esnek)", "balanced": "Dengeli", "strict": "Sıkı (Endgame)"}
+        labels_en = {"relaxed": "Relaxed", "balanced": "Balanced", "strict": "Strict"}
+        lbl = (labels_tr if self.lang == "tr" else labels_en)[clean]
+        self.overlay.show_notice(
+            "Loot Katılığı Güncellendi" if self.lang == "tr" else "Loot Strictness Updated",
+            lbl,
+            duration_ms=2000,
+        )
+
+    def _toggle_overlay_compact(self, enabled: bool) -> None:
+        self.overlay_compact_mode = bool(enabled)
+        self.overlay.compact_mode = self.overlay_compact_mode
+        self.settings.overlay_compact_mode = self.overlay_compact_mode
+        self.settings.save()
+        self._rebuild_tray_menu()
 
     def _toggle_diablo_only(self, checked: bool) -> None:
         self.diablo_only = checked
@@ -1078,11 +1148,13 @@ class CompanionController:
         self.settings.save()
         self.dlc_config = self.settings.dlc_config
         self.owns_dlc = self.dlc_config.any_dlc
+        self._resolve_active_build()
         self._rebuild_tray_menu()
         self._refresh_helpers()
         if self._control_center is not None:
             try:
                 self._control_center.active_build = self.active_build
+                self._control_center.dlc_adaptation = self.dlc_adaptation
             except RuntimeError:
                 pass
         self.overlay.show_notice(
@@ -1096,11 +1168,13 @@ class CompanionController:
         self.settings.save()
         self.dlc_config = self.settings.dlc_config
         self.owns_dlc = self.dlc_config.any_dlc
+        self._resolve_active_build()
         self._rebuild_tray_menu()
         self._refresh_helpers()
         if self._control_center is not None:
             try:
                 self._control_center.active_build = self.active_build
+                self._control_center.dlc_adaptation = self.dlc_adaptation
             except RuntimeError:
                 pass
         self.overlay.show_notice(
@@ -1114,6 +1188,7 @@ class CompanionController:
         self.overlay.lang = code
         self.settings.language = code
         self.settings.save()
+        self._resolve_active_build()
         self._rebuild_tray_menu()
         self._refresh_helpers()
         self._refresh_event_tooltip()
@@ -1195,7 +1270,8 @@ class CompanionController:
             duration_ms=3600,
         )
         if self._control_center is not None:
-            self._control_center.active_build = res.profile
+            self._control_center.active_build = self.active_build
+            self._control_center.dlc_adaptation = self.dlc_adaptation
             self._control_center._refresh_builds_list(select_id=res.profile.id)
 
     def scan_character_stats_live(self) -> CharacterStatsSnapshot | None:
@@ -1391,6 +1467,7 @@ class CompanionController:
                 dlc_config=self.dlc_config,
                 lang=self.lang,
                 other_builds=other_builds,
+                strictness=self.loot_strictness,
             )
             res.total_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -1656,6 +1733,8 @@ def main(argv: list[str] | None = None) -> int:
                 duration_ms=0 if args.snapshot else args.hide_ms,
             )
         if args.snapshot is not None:
+            app.processEvents()
+            card.adjustSize()
             app.processEvents()
             args.snapshot.parent.mkdir(parents=True, exist_ok=True)
             card.grab().save(str(args.snapshot))

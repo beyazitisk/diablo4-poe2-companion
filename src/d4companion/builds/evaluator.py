@@ -21,6 +21,12 @@ from d4companion.models import Affix, Item
 from d4companion.parsing.affix_catalog import AFFIX_CATALOG
 from d4companion.state.codex_tracker import CodexTracker, CodexUpgradeInfo
 
+from .affix_synergy import (
+    LootStrictness,
+    find_semantic_direct_match,
+    find_synergy_affix,
+    is_mythic_unique,
+)
 from .alt_matcher import AltBuildMatch, find_alt_build_matches
 from .schema import AffixPriority, AspectTarget, BuildProfile, SlotRules, UniqueTarget
 from .sigil_and_horadric import evaluate_nightmare_sigil, horadric_guard_notes, is_nightmare_sigil
@@ -62,7 +68,7 @@ class AffixFinding:
     is_percent: bool
     is_multiplicative: bool
     is_greater_affix: bool
-    status: Literal["matched", "unwanted"]
+    status: Literal["matched", "synergy", "unwanted"]
     priority: str | None = None
     meets_min_value: bool | None = None
     reason: str = ""
@@ -108,7 +114,9 @@ class EvaluationResult:
     slot: str
     rarity: str
     stage: str | None = None
+    strictness: LootStrictness = "balanced"
     matched_affixes: list[AffixFinding] = field(default_factory=list)
+    synergy_affixes: list[AffixFinding] = field(default_factory=list)
     unwanted_affixes: list[AffixFinding] = field(default_factory=list)
     missing_affixes: list[str] = field(default_factory=list)
     reroll_suggestion: str | None = None
@@ -157,6 +165,10 @@ class EvaluationResult:
             ga = " [GA]" if m.is_greater_affix else ""
             val = _fmt_value(m.value, m.is_percent, m.is_multiplicative)
             lines.append(f"  + {val}{m.display_name}{ga} ({m.priority})")
+        for s in self.synergy_affixes:
+            ga = " [GA]" if s.is_greater_affix else ""
+            val = _fmt_value(s.value, s.is_percent, s.is_multiplicative)
+            lines.append(f"  ~ {val}{s.display_name}{ga} (synergy)")
         for u in self.unwanted_affixes:
             val = _fmt_value(u.value, u.is_percent, u.is_multiplicative)
             lines.append(f"  - {val}{u.display_name} (not prioritized)")
@@ -385,19 +397,34 @@ def _match_aspect(item: Item, targets: list[AspectTarget]) -> AspectTarget | Non
 
 
 def _evaluate_affixes(
-    affixes: list[Affix], rules: SlotRules
-) -> tuple[list[AffixFinding], list[AffixFinding], list[str]]:
+    affixes: list[Affix],
+    rules: SlotRules,
+    build: BuildProfile | None = None,
+    strictness: LootStrictness = "balanced",
+    lang: str = "en",
+) -> tuple[list[AffixFinding], list[AffixFinding], list[AffixFinding], list[str]]:
     wanted_by_key = {ap.key: ap for ap in rules.affixes}
     matched: list[AffixFinding] = []
+    synergy: list[AffixFinding] = []
     unwanted: list[AffixFinding] = []
     matched_keys: set[str] = set()
 
     for aff in affixes:
         spec = wanted_by_key.get(aff.canonical_name)
+        sem_reason = ""
+        if spec is None:
+            spec, sem_reason = find_semantic_direct_match(
+                aff.canonical_name, wanted_by_key, rules, lang=lang
+            )
+
         if spec is not None:
-            matched_keys.add(aff.canonical_name)
+            matched_keys.add(spec.key)
             meets_min: bool | None = None
-            reason = f"Matches {spec.priority}-priority build affix"
+            reason = sem_reason or (
+                f"{spec.priority} öncelikli stat ile eşleşti"
+                if lang == "tr"
+                else f"Matches {spec.priority}-priority build affix"
+            )
             if spec.min_value is not None and aff.value is not None:
                 meets_min = aff.value >= spec.min_value
                 if not meets_min:
@@ -420,25 +447,48 @@ def _evaluate_affixes(
                 )
             )
         else:
-            unwanted.append(
-                AffixFinding(
-                    canonical_name=aff.canonical_name,
-                    display_name=aff.display_name,
-                    value=aff.value,
-                    is_percent=aff.is_percent,
-                    is_multiplicative=aff.is_multiplicative,
-                    is_greater_affix=aff.is_greater_affix,
-                    status="unwanted",
-                    reason="Not prioritized for this slot in active build",
+            is_syn = False
+            syn_reason = ""
+            if strictness != "strict" and build is not None:
+                is_syn, syn_reason = find_synergy_affix(aff, build, rules, lang=lang)
+            if is_syn:
+                synergy.append(
+                    AffixFinding(
+                        canonical_name=aff.canonical_name,
+                        display_name=aff.display_name,
+                        value=aff.value,
+                        is_percent=aff.is_percent,
+                        is_multiplicative=aff.is_multiplicative,
+                        is_greater_affix=aff.is_greater_affix,
+                        status="synergy",
+                        priority="synergy",
+                        reason=syn_reason,
+                    )
                 )
-            )
+            else:
+                unwanted.append(
+                    AffixFinding(
+                        canonical_name=aff.canonical_name,
+                        display_name=aff.display_name,
+                        value=aff.value,
+                        is_percent=aff.is_percent,
+                        is_multiplicative=aff.is_multiplicative,
+                        is_greater_affix=aff.is_greater_affix,
+                        status="unwanted",
+                        reason=(
+                            "Aktif build'de bu slot için öncelikli değil"
+                            if lang == "tr"
+                            else "Not prioritized for this slot in active build"
+                        ),
+                    )
+                )
 
     missing_specs = sorted(
         [ap for ap in rules.affixes if ap.key not in matched_keys],
         key=lambda ap: _PRIORITY_ORDER.get(ap.priority, 9),
     )
     missing_names = [_display_for_priority(ap) for ap in missing_specs]
-    return matched, unwanted, missing_names
+    return matched, synergy, unwanted, missing_names
 
 
 def _base_stat_value(item: Item, kind: str) -> float | None:
@@ -448,10 +498,13 @@ def _base_stat_value(item: Item, kind: str) -> float | None:
     return None
 
 
-def _item_build_strength(item: Item, rules: SlotRules) -> tuple[float, int, int, bool]:
+def _item_build_strength(
+    item: Item, rules: SlotRules, build: BuildProfile | None = None
+) -> tuple[float, int, int, bool]:
     """Transparent comparison tuple: (weighted_affix_score, matched_count, ga_matched, has_target_unique)."""
-    matched, _, _ = _evaluate_affixes(item.affixes, rules)
+    matched, synergy, _, _ = _evaluate_affixes(item.affixes, rules, build=build, strictness="balanced")
     weight = sum(_PRIORITY_WEIGHT.get(m.priority or "useful", 1.0) + (1.5 if m.is_greater_affix else 0.0) for m in matched)
+    weight += sum(0.85 + (0.75 if s.is_greater_affix else 0.0) for s in synergy)
     ga_count = sum(1 for m in matched if m.is_greater_affix)
     unique_hit = _match_unique(item, rules.preferred_uniques) is not None
     if unique_hit:
@@ -483,8 +536,8 @@ def compare_items(
             equipped_scanned_at=equipped_scanned_at,
         )
 
-    c_w, c_n, c_ga, c_uniq = _item_build_strength(candidate, rules)
-    e_w, e_n, e_ga, e_uniq = _item_build_strength(equipped, rules)
+    c_w, c_n, c_ga, c_uniq = _item_build_strength(candidate, rules, build=build)
+    e_w, e_n, e_ga, e_uniq = _item_build_strength(equipped, rules, build=build)
 
     if c_uniq and not e_uniq:
         deltas.append("Build'in hedef Unique eşyasını kazandırır" if lang == "tr" else "Gains target build Unique")
@@ -684,9 +737,13 @@ def evaluate_item(
     lang: str = "en",
     codex_tracker: CodexTracker | None = None,
     other_builds: list[BuildProfile] | None = None,
+    strictness: LootStrictness = "balanced",
 ) -> EvaluationResult:
     """Evaluate a parsed Diablo IV Item against a BuildProfile with transparent reasoning."""
     eff_dlc = dlc_config if dlc_config is not None else DlcConfig.from_bool(owns_dlc)
+    eff_strictness: LootStrictness = (
+        strictness if strictness in ("relaxed", "balanced", "strict") else "balanced"
+    )
     res = _evaluate_item_core(
         item=item,
         build=build,
@@ -696,6 +753,7 @@ def evaluate_item(
         owns_dlc=owns_dlc,
         dlc_config=eff_dlc,
         lang=lang,
+        strictness=eff_strictness,
     )
     # Season 16 / Lord of Hatred Horadric Cube & Talisman trap warnings
     for note in horadric_guard_notes(item, lang=lang):
@@ -747,9 +805,13 @@ def _evaluate_item_core(
     owns_dlc: bool = False,
     dlc_config: DlcConfig | None = None,
     lang: str = "en",
+    strictness: LootStrictness = "balanced",
 ) -> EvaluationResult:
     stage_name = build.stage_label
     eff_dlc = dlc_config if dlc_config is not None else DlcConfig.from_bool(owns_dlc)
+    eff_strictness: LootStrictness = (
+        strictness if strictness in ("relaxed", "balanced", "strict") else "balanced"
+    )
 
     # 1. Non-equipment items (Gems)
     if item.rarity == "gem" or item.slot == "gem":
@@ -762,6 +824,7 @@ def _evaluate_item_core(
             slot=item.slot,
             rarity=item.rarity,
             stage=stage_name,
+            strictness=eff_strictness,
             reasons=[
                 "Taşlar (Gem) zırh/silah slot kurallarına göre puanlanmaz."
                 if lang == "tr"
@@ -796,6 +859,7 @@ def _evaluate_item_core(
             slot=item.slot,
             rarity=item.rarity,
             stage=stage_name,
+            strictness=eff_strictness,
             reasons=[
                 f"'{build.name}' profili '{slbl}' slotu için öncelik tanımlamamış."
                 if lang == "tr"
@@ -804,7 +868,9 @@ def _evaluate_item_core(
         )
 
     slot_rec = _build_slot_recommendation(rules, class_name=build.class_name, dlc_config=eff_dlc, lang=lang)
-    matched, unwanted, missing = _evaluate_affixes(item.affixes, rules)
+    matched, synergy, unwanted, missing = _evaluate_affixes(
+        item.affixes, rules, build=build, strictness=eff_strictness, lang=lang
+    )
     reasons: list[str] = []
     if duplicate_resist_notes:
         reasons.extend(duplicate_resist_notes)
@@ -869,7 +935,9 @@ def _evaluate_item_core(
             slot=item.slot,
             rarity=item.rarity,
             stage=stage_name,
+            strictness=eff_strictness,
             matched_affixes=matched,
+            synergy_affixes=synergy,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             unique_match=unique_hit.name,
@@ -881,36 +949,139 @@ def _evaluate_item_core(
             upgrade_comparison=upgrade_cmp,
         )
 
-    # Non-target Unique item: Uniques cannot be Enchanted or have Aspects imprinted!
-    if item.rarity in ("unique", "mythic") and rules.preferred_uniques:
-        target_names = ", ".join(u.name for u in rules.preferred_uniques)
+    # Mythic Unique protection: NEVER tell a player to salvage a Mythic Unique!
+    if is_mythic_unique(item.name, item.rarity):
         reasons.append(
-            f"'{item.name}' bu build'in {slbl} hedefindeki Unique ile eşleşmiyor ({target_names})."
+            "Mythic Unique eşyalar son derece nadirdir; başka karakterlerde kullanılabilir veya Resplendent Spark için saklanır."
             if lang == "tr"
-            else f"Unique item '{item.name}' does not match this build's target unique(s) for {item.slot} ({target_names})."
+            else "Mythic Uniques are ultra-rare — usable across builds or salvaged purposefully for a Resplendent Spark."
         )
-        if eff_dlc.lord_of_hatred and (item.item_power or 0) >= 800:
-            reasons.append(
-                "Horadric Cube (Lord of Hatred): Bu Ancestral Unique'i Unique Charm'a dönüştürmek için Küp'te saklayabilirsin!"
-                if lang == "tr"
-                else "Horadric Cube (Lord of Hatred): eligible Ancestral Unique — can be converted into a Unique Charm!"
-            )
         return EvaluationResult(
-            verdict="SALVAGE",
-            headline=(f"{slbl} için build dışı Unique." if lang == "tr" else f"Off-build Unique for {item.slot}."),
+            verdict="KEEP",
+            headline=(
+                f"Mythic Unique ({item.name}) — ASLA rastgele parçalama!"
+                if lang == "tr"
+                else f"Mythic Unique ({item.name}) — NEVER salvage!"
+            ),
             build_id=build.id,
             build_name=build.name,
             item_name=item.name,
             slot=item.slot,
-            rarity=item.rarity,
+            rarity="mythic",
             stage=stage_name,
+            strictness=eff_strictness,
             matched_affixes=matched,
+            synergy_affixes=synergy,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             reasons=reasons,
             slot_recommendation=slot_rec,
+            crafting_plan=_build_crafting_plan(
+                item, rules, "KEEP", None, None, class_name=build.class_name, dlc_config=eff_dlc, lang=lang
+            ),
             upgrade_comparison=upgrade_cmp,
         )
+
+    synergy_weight = {"strict": 0.0, "balanced": 0.70, "relaxed": 0.85}[eff_strictness]
+    n_matched = len(matched)
+    n_synergy = len(synergy)
+    n_total = len(item.affixes)
+    raw_effective = n_matched + n_synergy * synergy_weight
+
+    # Non-target Unique item: respect DLC-locked targets, Upgrades, and high-affinity alternatives!
+    if item.rarity in ("unique", "mythic") and rules.preferred_uniques:
+        all_targets_unowned_dlc = all(
+            (u_adv := lookup_dlc_unique(u.name, eff_dlc, lang=lang)) is not None and not u_adv.is_owned
+            for u in rules.preferred_uniques
+        )
+        if not all_targets_unowned_dlc:
+            is_upgrade_unique = (
+                eff_strictness != "strict"
+                and not below_ip
+                and upgrade_cmp is not None
+                and upgrade_cmp.status == "UPGRADE"
+            )
+            high_affinity_unique = (
+                not below_ip
+                and (
+                    (
+                        eff_strictness == "balanced"
+                        and (n_matched >= 3 or (n_matched >= 2 and raw_effective >= 3.0))
+                    )
+                    or (
+                        eff_strictness == "relaxed"
+                        and raw_effective >= 1.8
+                        and (n_matched >= 1 or n_synergy >= 2)
+                    )
+                )
+            )
+            if is_upgrade_unique or high_affinity_unique:
+                target_names = ", ".join(u.name for u in rules.preferred_uniques)
+                reasons.append(
+                    f"Hedef Unique ({target_names}) düşene kadar build'inle güçlü uyum sağlayan alternatif Unique."
+                    if lang == "tr"
+                    else f"Strong compatible alternative Unique until target ({target_names}) drops."
+                )
+                return EvaluationResult(
+                    verdict="KEEP",
+                    headline=(
+                        f"Üstündekinden daha iyi alternatif Unique ({n_matched} hedef + {n_synergy} yararlı stat)"
+                        if (is_upgrade_unique and lang == "tr")
+                        else (
+                            f"Build'inle uyumlu alternatif Unique ({n_matched} hedef + {n_synergy} yararlı stat)"
+                            if lang == "tr"
+                            else f"Compatible alternative Unique ({n_matched} matched + {n_synergy} useful stats)"
+                        )
+                    ),
+                    build_id=build.id,
+                    build_name=build.name,
+                    item_name=item.name,
+                    slot=item.slot,
+                    rarity=item.rarity,
+                    stage=stage_name,
+                    strictness=eff_strictness,
+                    matched_affixes=matched,
+                    synergy_affixes=synergy,
+                    unwanted_affixes=unwanted,
+                    missing_affixes=missing,
+                    reasons=reasons,
+                    slot_recommendation=slot_rec,
+                    crafting_plan=_build_crafting_plan(
+                        item, rules, "KEEP", None, None, class_name=build.class_name, dlc_config=eff_dlc, lang=lang
+                    ),
+                    upgrade_comparison=upgrade_cmp,
+                )
+
+            target_names = ", ".join(u.name for u in rules.preferred_uniques)
+            reasons.append(
+                f"'{item.name}' bu build'in {slbl} hedefindeki Unique ile eşleşmiyor ({target_names})."
+                if lang == "tr"
+                else f"Unique item '{item.name}' does not match this build's target unique(s) for {item.slot} ({target_names})."
+            )
+            if eff_dlc.lord_of_hatred and (item.item_power or 0) >= 800:
+                reasons.append(
+                    "Horadric Cube (Lord of Hatred): Bu Ancestral Unique'i Unique Charm'a dönüştürmek için Küp'te saklayabilirsin!"
+                    if lang == "tr"
+                    else "Horadric Cube (Lord of Hatred): eligible Ancestral Unique — can be converted into a Unique Charm!"
+                )
+            return EvaluationResult(
+                verdict="SALVAGE",
+                headline=(f"{slbl} için build dışı Unique." if lang == "tr" else f"Off-build Unique for {item.slot}."),
+                build_id=build.id,
+                build_name=build.name,
+                item_name=item.name,
+                slot=item.slot,
+                rarity=item.rarity,
+                stage=stage_name,
+                strictness=eff_strictness,
+                matched_affixes=matched,
+                synergy_affixes=synergy,
+                unwanted_affixes=unwanted,
+                missing_affixes=missing,
+                reasons=reasons,
+                slot_recommendation=slot_rec,
+                upgrade_comparison=upgrade_cmp,
+            )
 
     # Check minimum rarity
     item_rank = _RARITY_RANK.get(item.rarity, 0)
@@ -935,7 +1106,9 @@ def _evaluate_item_core(
             slot=item.slot,
             rarity=item.rarity,
             stage=stage_name,
+            strictness=eff_strictness,
             matched_affixes=matched,
+            synergy_affixes=synergy,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             reasons=reasons,
@@ -943,9 +1116,9 @@ def _evaluate_item_core(
             upgrade_comparison=upgrade_cmp,
         )
 
-    n_matched = len(matched)
-    n_total = len(item.affixes)
     ga_matches = sum(1 for m in matched if m.is_greater_affix)
+    if eff_strictness != "strict":
+        ga_matches += sum(1 for s in synergy if s.is_greater_affix)
     if ga_matches > 0:
         reasons.append(
             f"{ga_matches} adet hedef Greater Affix (GA) uyumu var."
@@ -959,8 +1132,8 @@ def _evaluate_item_core(
             else f"Has desired build aspect '{aspect_hit.name}'."
         )
 
-    # Stage Greater Affix gate (e.g. Endgame stage requires >= 1 GA match)
-    below_ga = rules.min_ga > 0 and ga_matches < rules.min_ga
+    # Stage Greater Affix gate (softened in relaxed mode so gearing players aren't blocked)
+    below_ga = eff_strictness != "relaxed" and rules.min_ga > 0 and ga_matches < rules.min_ga
     if below_ga:
         st_lbl = stage_name or build.active_stage
         reasons.append(
@@ -969,19 +1142,45 @@ def _evaluate_item_core(
             else f"Stage '{st_lbl}' requires at least {rules.min_ga} Greater Affix match (found {ga_matches})."
         )
 
-    # Decide verdict: KEEP vs ENCHANT vs ASPECT vs SALVAGE
-    if not below_ip and not below_ga and n_matched >= rules.min_matches_keep:
+    # Effective threshold & score per strictness mode
+    is_unique_item = item.rarity in ("unique", "mythic")
+    if eff_strictness == "strict":
+        keep_threshold = float(rules.min_matches_keep)
+        effective_matches = float(n_matched)
+    elif eff_strictness == "relaxed":
+        keep_threshold = max(1.5, float(rules.min_matches_keep) - 0.8)
+        effective_matches = raw_effective
+    else:  # balanced (default)
+        if not is_unique_item and n_total <= 3 and rules.min_matches_keep >= 3:
+            # Don't demand impossible 3/3 perfection on a 3-affix drop before enchanting!
+            keep_threshold = 2.4
+        else:
+            keep_threshold = float(rules.min_matches_keep)
+        # On a non-unique with 0 direct target matches, nudge toward ENCHANT so the player rolls a core stat
+        if n_matched == 0 and not is_unique_item:
+            effective_matches = min(raw_effective, max(1.0, keep_threshold - 0.5))
+        else:
+            effective_matches = raw_effective
+
+    # Decide verdict: KEEP vs ENCHANT vs ASPECT vs UPGRADE-KEEP vs SALVAGE
+    if not below_ip and not below_ga and effective_matches >= keep_threshold:
         if lang == "tr":
-            headline = f"{slbl} için {n_matched}/{n_total} istenen stat eşleşti"
+            if n_synergy > 0 and n_matched < rules.min_matches_keep:
+                headline = f"{slbl} için {n_matched} hedef + {n_synergy} yararlı stat (uyumlu)"
+            else:
+                headline = f"{slbl} için {n_matched}/{n_total} istenen stat eşleşti"
             if aspect_hit:
                 headline += f" + hedef Aspect ({aspect_hit.name})"
         else:
-            headline = f"Matches {n_matched}/{n_total} desired affixes for {item.slot}"
+            if n_synergy > 0 and n_matched < rules.min_matches_keep:
+                headline = f"{n_matched} desired + {n_synergy} synergistic affixes for {item.slot}"
+            else:
+                headline = f"Matches {n_matched}/{n_total} desired affixes for {item.slot}"
             if aspect_hit:
                 headline += f" + target aspect ({aspect_hit.name})"
         # If there is still an unwanted affix on a KEEP item, still offer a helpful reroll hint
         reroll_hint = None
-        if rules.allow_enchant and item.rarity not in ("unique", "mythic") and unwanted and missing:
+        if rules.allow_enchant and not is_unique_item and unwanted and missing:
             src = unwanted[0]
             src_val = _fmt_value(src.value, src.is_percent, src.is_multiplicative)
             sep = " veya " if lang == "tr" else " or "
@@ -996,7 +1195,9 @@ def _evaluate_item_core(
             slot=item.slot,
             rarity=item.rarity,
             stage=stage_name,
+            strictness=eff_strictness,
             matched_affixes=matched,
+            synergy_affixes=synergy,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             reroll_suggestion=reroll_hint,
@@ -1009,13 +1210,14 @@ def _evaluate_item_core(
             upgrade_comparison=upgrade_cmp,
         )
 
-    # Enchant candidate: 1 affix away from min_matches_keep
+    # Enchant candidate: within 1 affix of keep_threshold
+    enchant_floor = max(1.0, keep_threshold - 1.0)
     can_enchant = (
         rules.allow_enchant
         and not below_ip
         and not below_ga
-        and item.rarity not in ("unique", "mythic")
-        and n_matched == max(1, rules.min_matches_keep - 1)
+        and not is_unique_item
+        and effective_matches >= enchant_floor - 1e-6
         and len(unwanted) >= 1
         and len(missing) >= 1
     )
@@ -1026,11 +1228,18 @@ def _evaluate_item_core(
         verb = "Değiştir" if lang == "tr" else "Reroll"
         targets_str = sep.join(missing[:2])
         suggestion = f"{verb}: '{src_val}{reroll_src.display_name}' -> '{targets_str}'"
-        headline = (
-            f"Hedefe 1 stat kaldı ({n_matched}/{n_total} uyum) — Enchant adayı"
-            if lang == "tr"
-            else f"1 affix away ({n_matched}/{n_total} matches) — Enchant candidate"
-        )
+        if n_synergy > 0 and n_matched < max(1, rules.min_matches_keep - 1):
+            headline = (
+                f"{n_matched} hedef + {n_synergy} yararlı stat — 1 stat değiştirerek harika olur"
+                if lang == "tr"
+                else f"{n_matched} matched + {n_synergy} useful affixes — Enchant 1 stat"
+            )
+        else:
+            headline = (
+                f"Hedefe 1 stat kaldı ({n_matched}/{n_total} uyum) — Enchant adayı"
+                if lang == "tr"
+                else f"1 affix away ({n_matched}/{n_total} matches) — Enchant candidate"
+            )
         return EvaluationResult(
             verdict="ENCHANT",
             headline=headline,
@@ -1040,7 +1249,9 @@ def _evaluate_item_core(
             slot=item.slot,
             rarity=item.rarity,
             stage=stage_name,
+            strictness=eff_strictness,
             matched_affixes=matched,
+            synergy_affixes=synergy,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             reroll_suggestion=suggestion,
@@ -1074,7 +1285,9 @@ def _evaluate_item_core(
             slot=item.slot,
             rarity=item.rarity,
             stage=stage_name,
+            strictness=eff_strictness,
             matched_affixes=matched,
+            synergy_affixes=synergy,
             unwanted_affixes=unwanted,
             missing_affixes=missing,
             aspect_match=aspect_hit.name,
@@ -1083,23 +1296,69 @@ def _evaluate_item_core(
             upgrade_comparison=upgrade_cmp,
         )
 
-    if below_ip and n_matched >= max(1, rules.min_matches_keep - 1):
+    # Upgrade Protection: NEVER tell the player to salvage an item that is an UPGRADE over currently equipped gear!
+    if (
+        eff_strictness != "strict"
+        and not below_ip
+        and upgrade_cmp is not None
+        and upgrade_cmp.status == "UPGRADE"
+    ):
+        reroll_hint = None
+        if rules.allow_enchant and not is_unique_item and unwanted and missing:
+            src = unwanted[0]
+            src_val = _fmt_value(src.value, src.is_percent, src.is_multiplicative)
+            sep = " veya " if lang == "tr" else " or "
+            verb = "Değiştir" if lang == "tr" else "Reroll"
+            reroll_hint = f"{verb}: '{src_val}{src.display_name}' -> '{sep.join(missing[:2])}'"
+        upg_verdict: Verdict = "ENCHANT" if reroll_hint else "KEEP"
+        upg_headline = (
+            f"Üstündeki '{upgrade_cmp.equipped_name}' eşyasından daha güçlü — yükseltme olarak kullan!"
+            if lang == "tr"
+            else f"Upgrade over equipped '{upgrade_cmp.equipped_name}' — equip/use until BiS drops!"
+        )
+        return EvaluationResult(
+            verdict=upg_verdict,
+            headline=upg_headline,
+            build_id=build.id,
+            build_name=build.name,
+            item_name=item.name,
+            slot=item.slot,
+            rarity=item.rarity,
+            stage=stage_name,
+            strictness=eff_strictness,
+            matched_affixes=matched,
+            synergy_affixes=synergy,
+            unwanted_affixes=unwanted,
+            missing_affixes=missing,
+            reroll_suggestion=reroll_hint,
+            reasons=reasons,
+            slot_recommendation=slot_rec,
+            crafting_plan=_build_crafting_plan(
+                item, rules, upg_verdict, reroll_hint, aspect_hit, class_name=build.class_name, dlc_config=eff_dlc, lang=lang
+            ),
+            upgrade_comparison=upgrade_cmp,
+        )
+
+    if below_ip and effective_matches >= max(1.0, keep_threshold - 1.0):
         salvage_headline = (
             f"Statlar iyi ({n_matched}/{n_total}) ama Item Power ({item.item_power}) aşama sınırının ({build.min_item_power}) altında — Sv 60 altındaysan 'Leveling' aşamasını seç."
             if lang == "tr"
             else f"Good affixes ({n_matched}/{n_total}), but Item Power ({item.item_power}) is below stage min {build.min_item_power} — switch stage to Leveling if under Lv 60."
         )
-    elif below_ga and n_matched >= rules.min_matches_keep:
+    elif below_ga and effective_matches >= keep_threshold:
         salvage_headline = (
             f"Statlar iyi ({n_matched}/{n_total}) ama bu aşama en az {rules.min_ga} Greater Affix (GA) istiyor."
             if lang == "tr"
             else f"Good affixes ({n_matched}/{n_total}), but this stage requires at least {rules.min_ga} Greater Affix (GA)."
         )
     else:
+        syn_note = (
+            f" (+{n_synergy} yararlı)" if (n_synergy > 0 and lang == "tr") else (f" (+{n_synergy} useful)" if n_synergy > 0 else "")
+        )
         salvage_headline = (
-            f"{slbl} için sadece {n_matched}/{n_total} hedef stat tuttu (en az {rules.min_matches_keep} gerekir)."
+            f"{slbl} için {n_matched}/{n_total} hedef stat{syn_note} — hedef {rules.min_matches_keep}."
             if lang == "tr"
-            else f"Only {n_matched}/{n_total} desired affixes for {item.slot} (need {rules.min_matches_keep})."
+            else f"Only {n_matched}/{n_total} desired affixes{syn_note} for {item.slot} (need {rules.min_matches_keep})."
         )
 
     return EvaluationResult(
@@ -1111,7 +1370,9 @@ def _evaluate_item_core(
         slot=item.slot,
         rarity=item.rarity,
         stage=stage_name,
+        strictness=eff_strictness,
         matched_affixes=matched,
+        synergy_affixes=synergy,
         unwanted_affixes=unwanted,
         missing_affixes=missing,
         reasons=reasons,

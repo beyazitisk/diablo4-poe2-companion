@@ -521,4 +521,6 @@ def test_compare_view_end_to_end_and_triage_fingerprint(tmp_path: Path):
             str(snap),
         ]
     )
-    assert rc == 0 and snap.exists() and snap.stat().st_size > 8000
+    assert rc == 0 and snap.exists() and snap.stat().st_size > 2000
+    snap_img = cv2.imread(str(snap))
+    assert snap_img is not None and snap_img.shape[1] >= 400 and snap_img.shape[0] >= 180

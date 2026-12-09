@@ -1,3 +1,10 @@
+from .affix_synergy import (
+    MYTHIC_UNIQUE_NAMES,
+    LootStrictness,
+    find_semantic_direct_match,
+    find_synergy_affix,
+    is_mythic_unique,
+)
 from .alt_matcher import AltBuildMatch, find_alt_build_matches, lookup_meta_unique_match
 from .audit import CharacterAuditReport, FarmTarget, SlotAuditEntry, audit_character
 from .cap_checker import (
@@ -63,6 +70,7 @@ from .trade_advisor import TradeAlert, evaluate_trade_value
 
 __all__ = [
     "BUILD_SCHEMA_VERSION",
+    "MYTHIC_UNIQUE_NAMES",
     "ActivityNodeAlloc",
     "ActivityTreeSpec",
     "AffixFinding",
@@ -80,6 +88,7 @@ __all__ = [
     "EvaluationResult",
     "FarmTarget",
     "ImportResult",
+    "LootStrictness",
     "MercenarySpec",
     "ParagonBoardSpec",
     "ParagonBoardViewModel",
@@ -115,10 +124,13 @@ __all__ = [
     "extract_build_source_url",
     "extract_mobalytics_preloaded_state",
     "find_alt_build_matches",
+    "find_semantic_direct_match",
+    "find_synergy_affix",
     "generate_smart_skill_order",
     "horadric_guard_notes",
     "import_build",
     "is_mobalytics_url",
+    "is_mythic_unique",
     "is_nightmare_sigil",
     "load_build_profile",
     "lookup_meta_unique_match",

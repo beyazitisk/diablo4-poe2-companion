@@ -10,6 +10,7 @@ import numpy as np
 from d4companion.builds import (
     BuildProfile,
     EvaluationResult,
+    LootStrictness,
     UpgradeComparison,
     compare_items,
     evaluate_item,
@@ -59,6 +60,7 @@ class TooltipScanner:
         owns_dlc: bool = False,
         dlc_config: DlcConfig | None = None,
         lang: str = "en",
+        strictness: LootStrictness = "balanced",
         **backend_kwargs,
     ) -> None:
         self.backend = backend if backend is not None else create_ocr_backend(engine, **backend_kwargs)
@@ -69,6 +71,7 @@ class TooltipScanner:
         self.dlc_config = dlc_config if dlc_config is not None else DlcConfig.from_bool(owns_dlc)
         self.owns_dlc = self.dlc_config.any_dlc
         self.lang = lang
+        self.strictness: LootStrictness = strictness
 
     def scan_image(
         self,
@@ -85,6 +88,7 @@ class TooltipScanner:
         dlc_config: DlcConfig | None = None,
         lang: str | None = None,
         other_builds: list[BuildProfile] | None = None,
+        strictness: LootStrictness | None = None,
     ) -> ScanResult:
         t0 = time.perf_counter()
         det = detect_tooltips(
@@ -111,6 +115,9 @@ class TooltipScanner:
             else (DlcConfig.from_bool(owns_dlc) if owns_dlc is not None else self.dlc_config)
         )
         effective_lang = lang if lang is not None else self.lang
+        effective_strictness: LootStrictness = (
+            strictness if strictness is not None else self.strictness
+        )
 
         items: list[Item] = []
         for tt in det.tooltips:
@@ -176,6 +183,7 @@ class TooltipScanner:
                             lang=effective_lang,
                             codex_tracker=active_codex,
                             other_builds=other_builds,
+                            strictness=effective_strictness,
                         )
                     else:
                         ev = evaluate_item(
@@ -185,6 +193,7 @@ class TooltipScanner:
                             lang=effective_lang,
                             codex_tracker=active_codex,
                             other_builds=other_builds,
+                            strictness=effective_strictness,
                         )
                     evaluations.append(ev)
             else:
@@ -235,6 +244,7 @@ class TooltipScanner:
                         lang=effective_lang,
                         codex_tracker=active_codex,
                         other_builds=other_builds,
+                        strictness=effective_strictness,
                     )
                     evaluations.append(ev)
                     if ev.upgrade_comparison is not None:
@@ -265,6 +275,7 @@ class TooltipScanner:
         dlc_config: DlcConfig | None = None,
         lang: str | None = None,
         other_builds: list[BuildProfile] | None = None,
+        strictness: LootStrictness | None = None,
     ) -> ScanResult:
         path = Path(image_path)
         if not path.exists():
@@ -292,4 +303,5 @@ class TooltipScanner:
             dlc_config=dlc_config,
             lang=lang,
             other_builds=other_builds,
+            strictness=strictness,
         )

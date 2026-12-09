@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -72,6 +74,20 @@ class BuildDlcAudit:
     @property
     def missing_dlc_count(self) -> int:
         return sum(1 for item in self.build_specific if not item.is_owned)
+
+
+DlcBadgeKind = Literal["native_base", "adapted_base", "skill_blocked", "dlc_owned"]
+
+
+@dataclass
+class DlcBuildAdaptation:
+    """Summary of automatic non-destructive Base-Game adaptation applied to a BuildProfile."""
+
+    badge_kind: DlcBadgeKind
+    badge_text: str
+    changes: list[str] = field(default_factory=list)
+    blocked_items: list[str] = field(default_factory=list)
+    dlc_config: DlcConfig = field(default_factory=DlcConfig)
 
 
 @lru_cache(maxsize=1)
@@ -364,3 +380,176 @@ def analyze_build_dlc_gaps(build: Any, dlc_cfg: DlcConfig, lang: str = "en") -> 
     # 6. Always include full system-level alternatives (Farming, Buffing, Affix Mod, Trading)
     audit.system_guides = get_system_dlc_guides(dlc_cfg, lang=lang)
     return audit
+
+
+_HORADRIC_NOTE_RE = re.compile(r"(?:\s*[|•\-]\s*)?Horadric\s+Bonus\s*:[^|;\n]*", re.IGNORECASE)
+
+
+def adapt_build_for_dlc(
+    build: Any,
+    dlc_cfg: DlcConfig,
+    lang: str = "en",
+) -> tuple[Any, DlcBuildAdaptation]:
+    """Return a non-destructive copy of `build` automatically adapted for the player's owned DLCs.
+
+    When Vessel of Hatred / Lord of Hatred are NOT owned:
+    - Replaces unowned DLC `preferred_uniques` with Base-Game guidance & relaxes Unique-only slot gates.
+    - Replaces VoH Runewords in `recommended_gems` with exact Base-Game `Grand` Gems.
+    - Strips `Horadric Bonus:` notes and hides `talisman` when `lord_of_hatred=False`.
+    - Hides `mercenary` when `vessel_of_hatred=False`.
+    - Flags DLC-locked classes/skills cleanly with `badge_kind='skill_blocked'`.
+    """
+    is_tr = lang == "tr"
+    adapted = deepcopy(build)
+    changes: list[str] = []
+    blocked_items: list[str] = []
+
+    if dlc_cfg.vessel_of_hatred and dlc_cfg.lord_of_hatred:
+        return adapted, DlcBuildAdaptation(
+            badge_kind="dlc_owned",
+            badge_text="✓ Tüm DLC'ler Aktif" if is_tr else "✓ All Expansions Active",
+            changes=[],
+            blocked_items=[],
+            dlc_config=dlc_cfg,
+        )
+
+    # 1. Check DLC-locked class
+    cls_name = getattr(adapted, "class_name", "") or ""
+    cls_adv = lookup_dlc_class(cls_name, dlc_cfg, lang=lang)
+    if cls_adv is not None and not cls_adv.is_owned:
+        blocked_items.append(cls_name)
+        changes.append(
+            f"Sınıf '{cls_name}' DLC gerektirir → {cls_adv.alternative}"
+            if is_tr
+            else f"Class '{cls_name}' requires DLC → {cls_adv.alternative}"
+        )
+
+    # 2. Check DLC-locked skills
+    skills_spec = getattr(adapted, "skills", None)
+    if skills_spec is not None:
+        seen_sk: set[str] = set()
+        sk_names = list(getattr(skills_spec, "skill_bar", []) or [])
+        for alloc in getattr(skills_spec, "allocations", []) or []:
+            sk_names.append(getattr(alloc, "name", ""))
+        for sk in sk_names:
+            sk_low = sk.strip().lower()
+            if not sk_low or sk_low in seen_sk:
+                continue
+            seen_sk.add(sk_low)
+            sk_adv = lookup_dlc_skill(sk, dlc_cfg, lang=lang)
+            if sk_adv is not None and not sk_adv.is_owned:
+                blocked_items.append(sk)
+                changes.append(
+                    f"Yetenek '{sk}' (DLC) → Temel Oyun: {sk_adv.alternative}"
+                    if is_tr
+                    else f"Skill '{sk}' (DLC) → Base Game: {sk_adv.alternative}"
+                )
+
+    # 3. Adapt every gear slot (DLC Uniques, VoH Runes, LoH Horadric notes)
+    horadric_stripped_count = 0
+    for slot_name, rules in (getattr(adapted, "slots", {}) or {}).items():
+        s_lbl = slot_label(slot_name, lang)
+
+        # 3a. Strip unowned DLC preferred_uniques & add clean Base-Game alternative note
+        orig_uniques = list(getattr(rules, "preferred_uniques", []) or [])
+        if orig_uniques:
+            kept_uniques = []
+            for u in orig_uniques:
+                u_adv = lookup_dlc_unique(u.name, dlc_cfg, lang=lang)
+                if u_adv is not None and not u_adv.is_owned:
+                    changes.append(
+                        f"{s_lbl}: '{u.name}' (DLC) → {u_adv.alternative}"
+                        if is_tr
+                        else f"{s_lbl}: '{u.name}' (DLC) → {u_adv.alternative}"
+                    )
+                    alt_note = (
+                        f"Temel Oyun Alternatifi ({u.name} yerine): {u_adv.alternative}"
+                        if is_tr
+                        else f"Base-Game Alt (replaces {u.name}): {u_adv.alternative}"
+                    )
+                    rules.notes = f"{rules.notes} | {alt_note}" if rules.notes else alt_note
+                else:
+                    kept_uniques.append(u)
+            if len(kept_uniques) != len(orig_uniques):
+                rules.preferred_uniques = kept_uniques
+                if not kept_uniques and getattr(rules, "min_rarity", "rare") == "unique":
+                    rules.min_rarity = "legendary"
+
+        # 3b. Convert VoH Runes -> Base-Game Grand Gems
+        gems = list(getattr(rules, "recommended_gems", []) or [])
+        if not dlc_cfg.vessel_of_hatred and gems:
+            dlc_runes = [g for g in gems if is_dlc_rune(g)]
+            if dlc_runes:
+                resolved_gems, _ = resolve_socket_recommendations(
+                    gems, slot=slot_name, class_name=cls_name, owns_dlc=False
+                )
+                rules.recommended_gems = resolved_gems
+                changes.append(
+                    f"{s_lbl}: Rune ({' + '.join(dlc_runes)}) → {', '.join(resolved_gems)}"
+                    if is_tr
+                    else f"{s_lbl}: Runes ({' + '.join(dlc_runes)}) → {', '.join(resolved_gems)}"
+                )
+
+        # 3c. Strip LoH Horadric Bonus notes when Lord of Hatred is not owned
+        if not dlc_cfg.lord_of_hatred and getattr(rules, "notes", None):
+            cleaned_notes = _HORADRIC_NOTE_RE.sub("", str(rules.notes)).strip(" |•-")
+            if cleaned_notes != str(rules.notes).strip():
+                rules.notes = cleaned_notes or None
+                horadric_stripped_count += 1
+
+    if horadric_stripped_count > 0:
+        changes.append(
+            f"{horadric_stripped_count} slottan Lord of Hatred Horadric Bonus notları temizlendi"
+            if is_tr
+            else f"Stripped Lord of Hatred Horadric Bonus notes from {horadric_stripped_count} slot(s)"
+        )
+
+    # 4. Hide Mercenary when Vessel of Hatred is not owned
+    merc = getattr(adapted, "mercenary", None)
+    if not dlc_cfg.vessel_of_hatred and merc is not None and getattr(merc, "primary", None):
+        changes.append(
+            f"Mercenary ({merc.primary}) gizlendi → Alchemist İksir + 3 Tütsü kullan"
+            if is_tr
+            else f"Mercenary ({merc.primary}) hidden → use Alchemist Elixir + 3 Incenses"
+        )
+        adapted.mercenary = None
+
+    # 5. Hide Talisman / Charms when Lord of Hatred is not owned
+    tal = getattr(adapted, "talisman", None)
+    if not dlc_cfg.lord_of_hatred and tal is not None and (
+        getattr(tal, "seal", None) or getattr(tal, "charms", None) or getattr(tal, "charm_sets", None)
+    ):
+        changes.append(
+            "Talisman & Charm (LoH) gizlendi → The Pit Glyph Lv 46+ hedefle"
+            if is_tr
+            else "Talisman & Charms (LoH) hidden → push The Pit Glyphs to Lv 46+"
+        )
+        adapted.talisman = None
+
+    # 6. Compute crisp DLC compatibility badge
+    if blocked_items:
+        preview = ", ".join(blocked_items[:2])
+        badge_kind: DlcBadgeKind = "skill_blocked"
+        badge_text = (
+            f"⚠ Ana Yetenek/Sınıf DLC Gerektirir ({preview})"
+            if is_tr
+            else f"⚠ Core Skill/Class Requires DLC ({preview})"
+        )
+    elif changes:
+        badge_kind = "adapted_base"
+        badge_text = (
+            f"⚡ Temel Oyuna Uyarlandı ({len(changes)} değişiklik)"
+            if is_tr
+            else f"⚡ Adapted for Base Game ({len(changes)} changes)"
+        )
+    else:
+        badge_kind = "native_base"
+        badge_text = "✓ %100 Temel Oyun Uyumlu" if is_tr else "✓ 100% Base-Game Ready"
+
+    return adapted, DlcBuildAdaptation(
+        badge_kind=badge_kind,
+        badge_text=badge_text,
+        changes=changes,
+        blocked_items=blocked_items,
+        dlc_config=dlc_cfg,
+    )

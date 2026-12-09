@@ -73,6 +73,7 @@ class OverlayCard(QWidget):
         hotkey_label: str = "F2",
         lang: str = "en",
         trade_hotkey_label: str = "F7",
+        compact_mode: bool = True,
     ) -> None:
         super().__init__(
             None,
@@ -85,6 +86,7 @@ class OverlayCard(QWidget):
         self.hotkey_label = hotkey_label
         self.trade_hotkey_label = trade_hotkey_label
         self.lang = lang
+        self.compact_mode = compact_mode
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -179,7 +181,152 @@ class OverlayCard(QWidget):
         if duration_ms > 0:
             self._hide_timer.start(duration_ms)
 
-    def render_evaluation_html(self, ev: EvaluationResult, elapsed_ms: float) -> str:
+    def render_evaluation_html(
+        self,
+        ev: EvaluationResult,
+        elapsed_ms: float,
+        compact: bool | None = None,
+    ) -> str:
+        use_compact = self.compact_mode if compact is None else compact
+        if use_compact:
+            return self._render_compact_evaluation_html(ev, elapsed_ms)
+        return self._render_detailed_evaluation_html(ev, elapsed_ms)
+
+    def _render_compact_evaluation_html(self, ev: EvaluationResult, elapsed_ms: float) -> str:
+        """Clean 3-block in-game card: Header -> Affix List (✓ / ~ / ✗) -> Single Action Line."""
+        _, badge_bg, badge_fg = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
+        esc = html.escape
+        lang = self.lang
+        v_text = verdict_label(ev.verdict, lang)
+
+        # Inline Upgrade / Downgrade chip right next to item name
+        upg_chip = ""
+        if ev.upgrade_comparison is not None:
+            uc = ev.upgrade_comparison
+            ubg, ufg, _ = _UPGRADE_THEME.get(uc.status, _UPGRADE_THEME["SIDEGRADE"])
+            arrow = "&#8593; " if uc.status == "UPGRADE" else ("&#8595; " if uc.status == "DOWNGRADE" else "")
+            upg_chip = (
+                f"&nbsp;<span style='background-color:{ubg}; color:{ufg}; font-weight:700; "
+                f"font-size:10.5px;'>&nbsp;{arrow}{esc(upgrade_label(uc.status, lang))}&nbsp;</span>"
+            )
+
+        parts: list[str] = []
+        # BLOCK 1: Header (Verdict Badge + Item Name + Inline Upgrade Chip + ms)
+        parts.append(
+            f"<table width='100%' cellspacing='0' cellpadding='0'><tr>"
+            f"<td valign='middle'>"
+            f"<span style='background-color:{badge_bg}; color:{badge_fg}; font-weight:700; "
+            f"font-size:12px;'>&nbsp;&nbsp;{esc(v_text)}&nbsp;&nbsp;</span>"
+            f"&nbsp;&nbsp;<span style='color:#f5e6c8; font-weight:700; font-size:13.5px;'>{esc(ev.item_name)}</span>"
+            f"{upg_chip}"
+            f"</td>"
+            f"<td align='right' valign='middle' style='color:#8f8579; font-size:10.5px;'>{elapsed_ms:.0f} ms</td>"
+            f"</tr></table>"
+        )
+        stage_txt = f" &bull; {esc(ev.stage)}" if ev.stage else ""
+        parts.append(
+            f"<div style='color:#a99d8d; font-size:10.5px; margin-top:2px;'>"
+            f"{esc(rarity_label(ev.rarity, lang))} &bull; {esc(slot_label(ev.slot, lang))} &bull; {esc(ev.build_name)}{stage_txt}"
+            f"</div>"
+        )
+
+        # Critical compact 1-line pills ONLY when triggered (Trade Value / Codex Upgrade / Alt Build)
+        if ev.trade_alert is not None:
+            parts.append(
+                f"<div style='background-color:#2a1738; border:1px solid #8e44ad; color:#e9c7ff; "
+                f"font-size:11px; padding:3px 6px; margin-top:5px;'>"
+                f"<b>&#9830; {esc(ev.trade_alert.headline)}</b></div>"
+            )
+        if ev.codex_upgrade is not None and ev.codex_upgrade.is_upgrade:
+            parts.append(
+                f"<div style='background-color:#132838; border:1px solid #2e86c1; color:#9bd4ff; "
+                f"font-size:11px; padding:3px 6px; margin-top:4px;'>"
+                f"<b>&#8679; {esc(ev.codex_upgrade.format_message(lang))}</b></div>"
+            )
+        if ev.alt_build_matches:
+            am0 = ev.alt_build_matches[0]
+            cls_bit = f" ({esc(am0.class_name)})" if am0.class_name else ""
+            parts.append(
+                f"<div style='background-color:#231633; border:1px solid #a663cc; color:#f2d9ff; "
+                f"font-size:10.5px; padding:3px 6px; margin-top:4px;'>"
+                f"<b style='color:#ecc77d;'>&#9733; {esc(tr('alt_match_hdr', lang))}:</b> "
+                f"{esc(am0.build_name)}{cls_bit} &mdash; {esc(am0.reason)}</div>"
+            )
+
+        # BLOCK 2: Clean Scannable Affix List (✓ matched, ~ synergy, ✗ unwanted)
+        if ev.matched_affixes or ev.synergy_affixes or ev.unwanted_affixes:
+            syn_lbl = "Yararlı" if lang == "tr" else "Useful"
+            parts.append("<div style='margin-top:6px; border-top:1px solid #302a26; padding-top:5px;'>")
+            for m in ev.matched_affixes:
+                val = _fmt_affix_val(m.value, m.is_percent, m.is_multiplicative)
+                ga = " <span style='color:#ff6b6b; font-weight:700;'>[GA]</span>" if m.is_greater_affix else ""
+                parts.append(
+                    f"<div style='color:#58d68d; font-size:12px; margin-bottom:1.5px;'>"
+                    f"&#10003; {esc(val)}{esc(m.display_name)}{ga}</div>"
+                )
+            for s in ev.synergy_affixes:
+                val = _fmt_affix_val(s.value, s.is_percent, s.is_multiplicative)
+                ga = " <span style='color:#ff6b6b; font-weight:700;'>[GA]</span>" if s.is_greater_affix else ""
+                parts.append(
+                    f"<div style='color:#f0c068; font-size:12px; margin-bottom:1.5px;'>"
+                    f"~ {esc(val)}{esc(s.display_name)}{ga} "
+                    f"<span style='color:#a99d8d; font-size:10.5px;'>({esc(syn_lbl)})</span></div>"
+                )
+            for u in ev.unwanted_affixes:
+                val = _fmt_affix_val(u.value, u.is_percent, u.is_multiplicative)
+                parts.append(
+                    f"<div style='color:#a87670; font-size:11.5px; margin-bottom:1.5px;'>"
+                    f"&#10007; {esc(val)}{esc(u.display_name)}</div>"
+                )
+            parts.append("</div>")
+
+        # BLOCK 3: Single Clear Actionable Line
+        if ev.reroll_suggestion:
+            parts.append(
+                f"<div style='background-color:#322410; color:#fde3a7; font-size:11.5px; "
+                f"padding:5px 7px; margin-top:6px;'>&#8635;&nbsp;{esc(ev.reroll_suggestion)}</div>"
+            )
+        elif ev.unique_match:
+            parts.append(
+                f"<div style='color:#e8c474; font-size:11.5px; margin-top:6px;'>"
+                f"&#9733; <b>{esc(ev.headline)}</b></div>"
+            )
+        elif ev.aspect_match:
+            parts.append(
+                f"<div style='color:#f39c4b; font-size:11.5px; margin-top:6px;'>"
+                f"&#9733; <b>{esc(ev.aspect_match)}</b> &mdash; {esc(ev.headline)}</div>"
+            )
+        else:
+            parts.append(
+                f"<div style='color:#e6dfd5; font-size:11.5px; margin-top:6px;'>{esc(ev.headline)}</div>"
+            )
+
+        # Compact 1-line slot target hint (top affixes only — never a wall of text!)
+        if ev.slot_recommendation is not None and ev.slot_recommendation.top_affixes:
+            top_str = ", ".join(ev.slot_recommendation.top_affixes[:3])
+            parts.append(
+                f"<div style='color:#9c9082; font-size:10.5px; margin-top:4px;'>"
+                f"<span style='color:#cfa254;'>{esc(tr('build_target_for', lang))}:</span> {esc(top_str)}</div>"
+            )
+
+        # Nightmare Sigil mod bullets (only for sigils)
+        if ev.slot == "nightmare_sigil" and ev.reasons:
+            for r in ev.reasons[:2]:
+                r_col = "#f5c26b" if r.startswith(("⚠", "✦")) else "#7ef5b1"
+                parts.append(f"<div style='color:{r_col}; font-size:11px; margin-top:2px;'>&bull; {esc(r)}</div>")
+
+        trade_hint = (
+            f" &bull; {esc(tr('trade_hotkey_hint', lang, hotkey=self.trade_hotkey_label))}"
+            if ev.slot not in ("gem", "unknown", "nightmare_sigil")
+            else ""
+        )
+        parts.append(
+            f"<div style='color:#6b6259; font-size:10px; margin-top:5px; text-align:right;'>"
+            f"[{esc(self.hotkey_label)}] {esc(tr('overlay_footer', lang))}{trade_hint}</div>"
+        )
+        return "".join(parts)
+
+    def _render_detailed_evaluation_html(self, ev: EvaluationResult, elapsed_ms: float) -> str:
         _, badge_bg, badge_fg = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
         esc = html.escape
         lang = self.lang
@@ -280,7 +427,8 @@ class OverlayCard(QWidget):
             )
 
         # Affixes list
-        if ev.matched_affixes or ev.unwanted_affixes:
+        if ev.matched_affixes or ev.synergy_affixes or ev.unwanted_affixes:
+            syn_lbl = "Yararlı" if lang == "tr" else "Useful"
             parts.append("<div style='margin-top:5px; border-top:1px solid #302a26; padding-top:5px;'>")
             for m in ev.matched_affixes:
                 val = _fmt_affix_val(m.value, m.is_percent, m.is_multiplicative)
@@ -290,6 +438,14 @@ class OverlayCard(QWidget):
                     f"<div style='color:#58d68d; font-size:12px; margin-bottom:2px;'>"
                     f"&#10003; {esc(val)}{esc(m.display_name)}{ga} "
                     f"<span style='color:#8f8579; font-size:11px;'>({esc(p_lbl)})</span></div>"
+                )
+            for s in ev.synergy_affixes:
+                val = _fmt_affix_val(s.value, s.is_percent, s.is_multiplicative)
+                ga = " <span style='color:#ff6b6b; font-weight:700;'>[GA]</span>" if s.is_greater_affix else ""
+                parts.append(
+                    f"<div style='color:#f0c068; font-size:12px; margin-bottom:2px;'>"
+                    f"~ {esc(val)}{esc(s.display_name)}{ga} "
+                    f"<span style='color:#a99d8d; font-size:11px;'>({esc(syn_lbl)})</span></div>"
                 )
             for u in ev.unwanted_affixes:
                 val = _fmt_affix_val(u.value, u.is_percent, u.is_multiplicative)
@@ -427,6 +583,9 @@ class OverlayCard(QWidget):
             for m in ev.matched_affixes:
                 val = _fmt_affix_val(m.value, m.is_percent, m.is_multiplicative)
                 rows.append(f"<div style='color:#58d68d; font-size:11px;'>&#10003; {esc(val)}{esc(m.display_name)}</div>")
+            for s in ev.synergy_affixes:
+                val = _fmt_affix_val(s.value, s.is_percent, s.is_multiplicative)
+                rows.append(f"<div style='color:#f0c068; font-size:11px;'>~ {esc(val)}{esc(s.display_name)}</div>")
             for u in ev.unwanted_affixes:
                 val = _fmt_affix_val(u.value, u.is_percent, u.is_multiplicative)
                 rows.append(f"<div style='color:#b97a74; font-size:11px;'>&#10007; {esc(val)}{esc(u.display_name)}</div>")
