@@ -370,6 +370,9 @@ class ControlCenterDialog(QDialog):
         engine_name: str = "winrt",
         loot_strictness: str = "balanced",
         overlay_compact_mode: bool = True,
+        overlay_manual_dismiss: bool = True,
+        prefer_secondary_monitor: bool = True,
+        show_mini_hud: bool = False,
         dlc_adaptation: DlcBuildAdaptation | None = None,
         diablo_only: bool = True,
         triage_enabled: bool = False,
@@ -383,7 +386,10 @@ class ControlCenterDialog(QDialog):
         bridge_enabled: bool = True,
         bridge_port: int = DEFAULT_BRIDGE_PORT,
         bridge_running: bool = False,
+        scan_hotkey: str = "F2",
         triage_hotkey: str = "F3",
+        skill_hotkey: str = "F4",
+        paragon_hotkey: str = "F5",
         next_skill_hotkey: str = "F6",
         trade_hotkey: str = "F7",
         session: SessionTracker | None = None,
@@ -411,6 +417,10 @@ class ControlCenterDialog(QDialog):
         on_set_engine: Callable[[str], None] | None = None,
         on_set_strictness: Callable[[str], None] | None = None,
         on_toggle_overlay_compact: Callable[[bool], None] | None = None,
+        on_toggle_overlay_manual_dismiss: Callable[[bool], None] | None = None,
+        on_toggle_prefer_secondary_monitor: Callable[[bool], None] | None = None,
+        on_toggle_show_mini_hud: Callable[[bool], None] | None = None,
+        on_update_hotkeys: Callable[[dict[str, str]], tuple[bool, str]] | None = None,
         on_toggle_diablo_only: Callable[[bool], None] | None = None,
         on_toggle_triage: Callable[[bool], None] | None = None,
         on_toggle_triage_full_card: Callable[[bool], None] | None = None,
@@ -452,6 +462,9 @@ class ControlCenterDialog(QDialog):
             loot_strictness if loot_strictness in ("relaxed", "balanced", "strict") else "balanced"
         )
         self.overlay_compact_mode = bool(overlay_compact_mode)
+        self.overlay_manual_dismiss = bool(overlay_manual_dismiss)
+        self.prefer_secondary_monitor = bool(prefer_secondary_monitor)
+        self.show_mini_hud = bool(show_mini_hud)
         self.dlc_adaptation = dlc_adaptation
         self.diablo_only = diablo_only
         self.triage_enabled = triage_enabled
@@ -465,7 +478,10 @@ class ControlCenterDialog(QDialog):
         self.bridge_enabled = bridge_enabled
         self.bridge_port = bridge_port
         self.bridge_running = bridge_running
+        self.scan_hotkey = scan_hotkey
         self.triage_hotkey = triage_hotkey
+        self.skill_hotkey = skill_hotkey
+        self.paragon_hotkey = paragon_hotkey
         self.next_skill_hotkey = next_skill_hotkey
         self.trade_hotkey = trade_hotkey
         self.session = session if session is not None else SessionTracker()
@@ -498,6 +514,10 @@ class ControlCenterDialog(QDialog):
         self._cb_set_engine = on_set_engine
         self._cb_set_strictness = on_set_strictness
         self._cb_toggle_overlay_compact = on_toggle_overlay_compact
+        self._cb_toggle_overlay_manual_dismiss = on_toggle_overlay_manual_dismiss
+        self._cb_toggle_prefer_secondary_monitor = on_toggle_prefer_secondary_monitor
+        self._cb_toggle_show_mini_hud = on_toggle_show_mini_hud
+        self._cb_update_hotkeys = on_update_hotkeys
         self._cb_toggle_diablo_only = on_toggle_diablo_only
         self._cb_toggle_triage = on_toggle_triage
         self._cb_toggle_triage_full_card = on_toggle_triage_full_card
@@ -2592,6 +2612,39 @@ class ControlCenterDialog(QDialog):
         )
         c2l.addWidget(cb_compact)
 
+        cb_manual = QCheckBox(
+            f"Tarama kartını manuel kapat ({self.scan_hotkey}: Aç → Aynı eşyada {self.scan_hotkey}: Detay → {self.scan_hotkey}: Kapat)"
+            if self.lang == "tr"
+            else f"Manual dismiss scan card ({self.scan_hotkey}: Open → {self.scan_hotkey} same item: Details → {self.scan_hotkey}: Close)"
+        )
+        cb_manual.setChecked(self.overlay_manual_dismiss)
+        cb_manual.toggled.connect(
+            lambda v: self._call_opt(self._cb_toggle_overlay_manual_dismiss, v, "overlay_manual_dismiss")
+        )
+        c2l.addWidget(cb_manual)
+
+        cb_sec_mon = QCheckBox(
+            "Yardımcı pencereleri 2. monitörde aç (Oyun içi F2 kartı & Paragon şeffaf overlay Monitör 1'de kalır)"
+            if self.lang == "tr"
+            else "Open helper windows on Monitor 2 (In-game F2 card & transparent Paragon overlay stay on Monitor 1)"
+        )
+        cb_sec_mon.setChecked(self.prefer_secondary_monitor)
+        cb_sec_mon.toggled.connect(
+            lambda v: self._call_opt(self._cb_toggle_prefer_secondary_monitor, v, "prefer_secondary_monitor")
+        )
+        c2l.addWidget(cb_sec_mon)
+
+        cb_hud = QCheckBox(
+            "Oyun üstünde ince mini durum/kısayol şeridi göster (Monitör 1 üst kenar)"
+            if self.lang == "tr"
+            else "Show ultra-thin mini status/hotkey strip on Monitor 1"
+        )
+        cb_hud.setChecked(self.show_mini_hud)
+        cb_hud.toggled.connect(
+            lambda v: self._call_opt(self._cb_toggle_show_mini_hud, v, "show_mini_hud")
+        )
+        c2l.addWidget(cb_hud)
+
         cb_fg = QCheckBox(tr("tray_diablo_only", self.lang))
         cb_fg.setChecked(self.diablo_only)
         cb_fg.toggled.connect(lambda v: self._call_opt(self._cb_toggle_diablo_only, v, "diablo_only"))
@@ -2688,22 +2741,49 @@ class ControlCenterDialog(QDialog):
         sh3 = QLabel("Kısayollar ve Bakım" if self.lang == "tr" else "Hotkeys & Maintenance")
         sh3.setObjectName("sectionTitle")
         c3l.addWidget(sh3)
-        hk_txt = (
-            f"<b>F2</b>: Üzerindeki eşyayı tara (Shift basılıyken karşılaştır)  •  "
-            f"<b>{html.escape(self.triage_hotkey)}</b>: Otomatik Taramayı Aç/Kapat  •  "
-            f"<b>F4</b>: Yetenek Ağacı  •  <b>F5</b>: Paragon & Glyph  •  "
-            f"<b>{html.escape(self.next_skill_hotkey)}</b>: +1 Yetenek Puanı (Alt-Tab'sız)  •  "
-            f"<b>{html.escape(self.trade_hotkey)}</b>: 1-Tık Pazar Fiyat Bak (diablo.trade)"
-            if self.lang == "tr"
-            else f"<b>F2</b>: Scan hovered item (hold Shift for Compare View)  •  "
-            f"<b>{html.escape(self.triage_hotkey)}</b>: Toggle Auto-Scan on Hover  •  "
-            f"<b>F4</b>: Skill Tree  •  <b>F5</b>: Paragon & Glyph  •  "
-            f"<b>{html.escape(self.next_skill_hotkey)}</b>: +1 Skill Point (no Alt-Tab)  •  "
-            f"<b>{html.escape(self.trade_hotkey)}</b>: 1-Click Trade Search (diablo.trade)"
-        )
-        hkl = QLabel(hk_txt)
-        hkl.setWordWrap(True)
-        c3l.addWidget(hkl)
+
+        # Customizable Hotkeys Editor Grid
+        hk_grid = QGridLayout()
+        hk_grid.setSpacing(6)
+        presets = [
+            "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+            "Alt+Q", "Alt+W", "Alt+E", "Alt+R", "Alt+D", "Alt+F", "Ctrl+Shift+D", "Ctrl+Shift+T",
+        ]
+        hk_specs = [
+            ("scan", "Eşya Tara / Detay / Kapat" if self.lang == "tr" else "Scan / Details / Close", self.scan_hotkey),
+            ("triage", "Oto Çanta Tarama (F3)" if self.lang == "tr" else "Auto Bag Triage", self.triage_hotkey),
+            ("skills", "Yetenek Ağacı Paneli" if self.lang == "tr" else "Skill Tree Panel", self.skill_hotkey),
+            ("paragon", "Paragon & Glyph Paneli" if self.lang == "tr" else "Paragon & Glyph Panel", self.paragon_hotkey),
+            ("next_skill", "+1 Yetenek Puanı" if self.lang == "tr" else "+1 Skill Point", self.next_skill_hotkey),
+            ("trade", "1-Tık Pazar Fiyat Bak" if self.lang == "tr" else "1-Click Trade Search", self.trade_hotkey),
+        ]
+        self._hotkey_inputs: dict[str, QComboBox] = {}
+        for i_hk, (hk_key, hk_label, cur_val) in enumerate(hk_specs):
+            r_i, c_i = divmod(i_hk, 2)
+            lbl_hk = QLabel(hk_label + ":")
+            lbl_hk.setStyleSheet("color: #cfc6b9; font-size: 11px;")
+            cb_hk = QComboBox()
+            cb_hk.setEditable(True)
+            cb_hk.setFixedWidth(122)
+            for p_val in presets:
+                cb_hk.addItem(p_val)
+            cb_hk.setCurrentText(cur_val)
+            self._hotkey_inputs[hk_key] = cb_hk
+            hk_grid.addWidget(lbl_hk, r_i, c_i * 2)
+            hk_grid.addWidget(cb_hk, r_i, c_i * 2 + 1)
+        c3l.addLayout(hk_grid)
+
+        hk_act_row = QHBoxLayout()
+        hk_act_row.setSpacing(8)
+        b_apply_hk = QPushButton("Kısayolları Uygula" if self.lang == "tr" else "Apply Hotkeys")
+        b_apply_hk.setObjectName("primaryBtn")
+        b_apply_hk.clicked.connect(self._on_apply_hotkeys_click)
+        hk_act_row.addWidget(b_apply_hk)
+
+        self._hk_status_lbl = QLabel("")
+        self._hk_status_lbl.setStyleSheet("color: #9e9488; font-size: 11px;")
+        hk_act_row.addWidget(self._hk_status_lbl, 1)
+        c3l.addLayout(hk_act_row)
 
         maint_row = QHBoxLayout()
         maint_row.setSpacing(8)
@@ -2731,6 +2811,26 @@ class ControlCenterDialog(QDialog):
 
         vl.addStretch(1)
         return _scroll_page(inner)
+
+    def _on_apply_hotkeys_click(self) -> None:
+        if not hasattr(self, "_hotkey_inputs"):
+            return
+        mapping = {k: cb.currentText().strip() for k, cb in self._hotkey_inputs.items()}
+        if self._cb_update_hotkeys is not None:
+            ok, msg = self._cb_update_hotkeys(mapping)
+        else:
+            ok, msg = True, ("Kısayollar güncellendi." if self.lang == "tr" else "Hotkeys updated.")
+        if ok:
+            self.scan_hotkey = mapping.get("scan", self.scan_hotkey)
+            self.triage_hotkey = mapping.get("triage", self.triage_hotkey)
+            self.skill_hotkey = mapping.get("skills", self.skill_hotkey)
+            self.paragon_hotkey = mapping.get("paragon", self.paragon_hotkey)
+            self.next_skill_hotkey = mapping.get("next_skill", self.next_skill_hotkey)
+            self.trade_hotkey = mapping.get("trade", self.trade_hotkey)
+            self._hk_status_lbl.setStyleSheet("color: #5fe39d; font-size: 11px;")
+        else:
+            self._hk_status_lbl.setStyleSheet("color: #ff8b80; font-size: 11px;")
+        self._hk_status_lbl.setText(msg)
 
     def _on_autostart_toggle(self, enabled: bool) -> None:
         ok, err = set_autostart_enabled(enabled)

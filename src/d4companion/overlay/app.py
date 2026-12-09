@@ -31,12 +31,14 @@ from d4companion.live import (
     fetch_world_event_status,
     format_d4_trade_summary,
     is_diablo_foreground,
+    parse_hotkey,
     play_triage_chime,
     save_scan_debug_bundle,
 )
 from d4companion.models import Item
 from d4companion.overlay.control_center import ControlCenterDialog
-from d4companion.overlay.overlay_window import OverlayCard
+from d4companion.overlay.monitor_utils import place_helper_on_secondary_monitor
+from d4companion.overlay.overlay_window import MiniHudStrip, OverlayCard
 from d4companion.overlay.paragon_helper import ParagonHelperWindow
 from d4companion.overlay.poe2_helpers import (
     Poe2GemSpiritHelperWindow,
@@ -121,7 +123,7 @@ class _ScanSignals(QObject):
     triage_triggered = Signal()
     bridge_build_imported = Signal(object)  # ImportResult from localhost bookmarklet bridge (D4)
     bridge_poe2_imported = Signal(object)  # Poe2ImportResult from localhost bookmarklet bridge (PoE 2)
-    scan_completed = Signal(object, object, object, bool)  # (ScanResult, anchor_rect, monitor_origin, is_triage)
+    scan_completed = Signal(object, object, object, bool, object, str)  # (ScanResult, anchor_rect, monitor_origin, is_triage, cursor_pos, crop_fp)
     notice_ready = Signal(str, str)
 
 
@@ -198,6 +200,23 @@ class CompanionController:
             else "balanced"
         )  # type: ignore[assignment]
         self.overlay_compact_mode = bool(self.settings.overlay_compact_mode)
+        self.overlay_manual_dismiss = bool(self.settings.overlay_manual_dismiss)
+        self.prefer_secondary_monitor = bool(self.settings.prefer_secondary_monitor)
+        self.show_mini_hud = bool(self.settings.show_mini_hud)
+        # Load saved custom hotkeys (CLI overrides take precedence only when non-default)
+        if hotkey == "F2" and self.settings.hotkey_scan:
+            self.hotkey_spec = self.settings.hotkey_scan
+        if triage_hotkey == "F3" and self.settings.hotkey_triage:
+            self.triage_hotkey_spec = self.settings.hotkey_triage
+        if skill_hotkey == "F4" and self.settings.hotkey_skills:
+            self.skill_hotkey_spec = self.settings.hotkey_skills
+        if paragon_hotkey == "F5" and self.settings.hotkey_paragon:
+            self.paragon_hotkey_spec = self.settings.hotkey_paragon
+        if next_skill_hotkey == "F6" and self.settings.hotkey_next_skill:
+            self.next_skill_hotkey_spec = self.settings.hotkey_next_skill
+        if trade_hotkey == "F7" and self.settings.hotkey_trade:
+            self.trade_hotkey_spec = self.settings.hotkey_trade
+
         self.dlc_adaptation: DlcBuildAdaptation | None = None
         self.lang = self.settings.language
         self.active_character = self.settings.active_character or "Default"
@@ -212,6 +231,9 @@ class CompanionController:
         self._scanner_lock = threading.Lock()
         self._scanner: TooltipScanner | None = None
         self._last_triage_fp: str | None = None
+        self._last_card_fp: str | None = None
+        self._last_card_item_key: tuple[str, str] | None = None
+        self._hotkeys_started: bool = False
         self._last_event_alert_key: str | None = None
         self._control_center: ControlCenterDialog | None = None
 
@@ -258,11 +280,13 @@ class CompanionController:
 
         self.signals = _ScanSignals()
         self.overlay = OverlayCard(
-            hotkey_label=hotkey,
+            hotkey_label=self.hotkey_spec,
             lang=self.lang,
-            trade_hotkey_label=trade_hotkey,
+            trade_hotkey_label=self.trade_hotkey_spec,
             compact_mode=self.overlay_compact_mode,
+            manual_dismiss=self.overlay_manual_dismiss,
         )
+        self.mini_hud = MiniHudStrip()
         self.skill_helper = SkillTreeHelperWindow(
             progress=self.progress,
             dlc_config=self.dlc_config,
@@ -302,32 +326,32 @@ class CompanionController:
         self.tray.show()
 
         self.hotkey_listener = Win32HotkeyListener(
-            hotkey_spec=hotkey,
+            hotkey_spec=self.hotkey_spec,
             on_trigger=self.signals.hotkey_pressed.emit,
             hotkey_id=1,
         )
         self.skill_hotkey_listener = Win32HotkeyListener(
-            hotkey_spec=skill_hotkey,
+            hotkey_spec=self.skill_hotkey_spec,
             on_trigger=self.signals.skill_hotkey_pressed.emit,
             hotkey_id=2,
         )
         self.paragon_hotkey_listener = Win32HotkeyListener(
-            hotkey_spec=paragon_hotkey,
+            hotkey_spec=self.paragon_hotkey_spec,
             on_trigger=self.signals.paragon_hotkey_pressed.emit,
             hotkey_id=3,
         )
         self.triage_hotkey_listener = Win32HotkeyListener(
-            hotkey_spec=triage_hotkey,
+            hotkey_spec=self.triage_hotkey_spec,
             on_trigger=self.signals.triage_hotkey_pressed.emit,
             hotkey_id=4,
         )
         self.next_skill_hotkey_listener = Win32HotkeyListener(
-            hotkey_spec=next_skill_hotkey,
+            hotkey_spec=self.next_skill_hotkey_spec,
             on_trigger=self.signals.next_skill_hotkey_pressed.emit,
             hotkey_id=5,
         )
         self.trade_hotkey_listener = Win32HotkeyListener(
-            hotkey_spec=trade_hotkey,
+            hotkey_spec=self.trade_hotkey_spec,
             on_trigger=self.signals.trade_hotkey_pressed.emit,
             hotkey_id=6,
         )
@@ -631,6 +655,24 @@ class CompanionController:
         act_cmp.toggled.connect(self._toggle_overlay_compact)
         set_menu.addAction(act_cmp)
 
+        act_man = QAction(
+            "Manuel Kapat (F2: Aç / Detay / Kapat)" if lang == "tr" else "Manual Dismiss (F2: Open / Details / Close)",
+            set_menu,
+            checkable=True,
+        )
+        act_man.setChecked(self.overlay_manual_dismiss)
+        act_man.toggled.connect(self._toggle_overlay_manual_dismiss)
+        set_menu.addAction(act_man)
+
+        act_hud = QAction(
+            "Oyun Üstü Mini Durum Şeridi" if lang == "tr" else "In-Game Mini Status Strip",
+            set_menu,
+            checkable=True,
+        )
+        act_hud.setChecked(self.show_mini_hud)
+        act_hud.toggled.connect(self._toggle_show_mini_hud)
+        set_menu.addAction(act_hud)
+
         set_menu.addSeparator()
         act_fg = QAction(tr("tray_diablo_only", lang), set_menu, checkable=True)
         act_fg.setChecked(self.diablo_only)
@@ -677,6 +719,23 @@ class CompanionController:
             self.poe2_gem_helper.set_context(self.active_poe2_build, self.lang)
         if self.poe2_passive_helper.isVisible():
             self.poe2_passive_helper.set_context(self.active_poe2_build, self.lang)
+        self._refresh_mini_hud()
+
+    def _refresh_mini_hud(self) -> None:
+        if not hasattr(self, "mini_hud"):
+            return
+        b_name = self.active_build.name if self.active_build else "—"
+        self.mini_hud.update_status(
+            hotkey_scan=self.hotkey_spec,
+            hotkey_triage=self.triage_hotkey_spec,
+            hotkey_skills=self.skill_hotkey_spec,
+            hotkey_paragon=self.paragon_hotkey_spec,
+            triage_enabled=self.triage_enabled,
+            strictness=self.loot_strictness,
+            build_name=b_name,
+            lang=self.lang,
+            visible=self.show_mini_hud and self.effective_game != "poe2",
+        )
 
     def open_control_center(self, initial_page: int = 0) -> None:
         existing = self._control_center
@@ -688,6 +747,15 @@ class CompanionController:
                 existing.dlc_adaptation = self.dlc_adaptation
                 existing.loot_strictness = self.loot_strictness
                 existing.overlay_compact_mode = self.overlay_compact_mode
+                existing.overlay_manual_dismiss = self.overlay_manual_dismiss
+                existing.prefer_secondary_monitor = self.prefer_secondary_monitor
+                existing.show_mini_hud = self.show_mini_hud
+                existing.scan_hotkey = self.hotkey_spec
+                existing.triage_hotkey = self.triage_hotkey_spec
+                existing.skill_hotkey = self.skill_hotkey_spec
+                existing.paragon_hotkey = self.paragon_hotkey_spec
+                existing.next_skill_hotkey = self.next_skill_hotkey_spec
+                existing.trade_hotkey = self.trade_hotkey_spec
                 existing.lang = self.lang
                 existing.game_mode = self.game_mode
                 existing.effective_game = self.effective_game
@@ -716,6 +784,9 @@ class CompanionController:
             engine_name=self.engine_name,
             loot_strictness=self.loot_strictness,
             overlay_compact_mode=self.overlay_compact_mode,
+            overlay_manual_dismiss=self.overlay_manual_dismiss,
+            prefer_secondary_monitor=self.prefer_secondary_monitor,
+            show_mini_hud=self.show_mini_hud,
             dlc_adaptation=self.dlc_adaptation,
             diablo_only=self.diablo_only,
             triage_enabled=self.triage_enabled,
@@ -729,7 +800,10 @@ class CompanionController:
             bridge_enabled=self.bridge_enabled,
             bridge_port=self.bridge_port,
             bridge_running=self.local_bridge.is_running,
+            scan_hotkey=self.hotkey_spec,
             triage_hotkey=self.triage_hotkey_spec,
+            skill_hotkey=self.skill_hotkey_spec,
+            paragon_hotkey=self.paragon_hotkey_spec,
             next_skill_hotkey=self.next_skill_hotkey_spec,
             trade_hotkey=self.trade_hotkey_spec,
             session=self.session,
@@ -757,6 +831,10 @@ class CompanionController:
             on_set_engine=self._set_engine,
             on_set_strictness=self._set_strictness,
             on_toggle_overlay_compact=self._toggle_overlay_compact,
+            on_toggle_overlay_manual_dismiss=self._toggle_overlay_manual_dismiss,
+            on_toggle_prefer_secondary_monitor=self._toggle_prefer_secondary_monitor,
+            on_toggle_show_mini_hud=self._toggle_show_mini_hud,
+            on_update_hotkeys=self.update_hotkeys,
             on_toggle_diablo_only=self._toggle_diablo_only,
             on_toggle_triage=self._toggle_triage_mode,
             on_toggle_triage_full_card=self._toggle_triage_full_card,
@@ -780,6 +858,11 @@ class CompanionController:
         self._control_center = dlg
         dlg.finished.connect(self._on_control_center_closed)
         dlg.destroyed.connect(self._on_control_center_closed)
+        place_helper_on_secondary_monitor(
+            dlg,
+            prefer_secondary=self.prefer_secondary_monitor,
+            role="center",
+        )
         dlg.show()
         dlg.raise_()
         dlg.activateWindow()
@@ -1005,6 +1088,12 @@ class CompanionController:
             self.skill_helper.hide()
         else:
             self.skill_helper.set_context(self.active_build, self.dlc_config, self.lang)
+            place_helper_on_secondary_monitor(
+                self.skill_helper,
+                prefer_secondary=self.prefer_secondary_monitor,
+                saved_layout=self.settings.window_layouts.get("skill_helper"),
+                role="left",
+            )
             self.skill_helper.show()
             self.skill_helper.raise_()
             self.skill_helper.activateWindow()
@@ -1014,6 +1103,12 @@ class CompanionController:
             self.paragon_helper.hide()
         else:
             self.paragon_helper.set_context(self.active_build, self.lang)
+            place_helper_on_secondary_monitor(
+                self.paragon_helper,
+                prefer_secondary=self.prefer_secondary_monitor,
+                saved_layout=self.settings.window_layouts.get("paragon_helper"),
+                role="right",
+            )
             self.paragon_helper.show()
             self.paragon_helper.raise_()
             self.paragon_helper.activateWindow()
@@ -1102,6 +1197,7 @@ class CompanionController:
         self.settings.loot_strictness = clean
         self.settings.save()
         self._rebuild_tray_menu()
+        self._refresh_mini_hud()
         labels_tr = {"relaxed": "Rahat (Esnek)", "balanced": "Dengeli", "strict": "Sıkı (Endgame)"}
         labels_en = {"relaxed": "Relaxed", "balanced": "Balanced", "strict": "Strict"}
         lbl = (labels_tr if self.lang == "tr" else labels_en)[clean]
@@ -1118,6 +1214,107 @@ class CompanionController:
         self.settings.save()
         self._rebuild_tray_menu()
 
+    def _toggle_overlay_manual_dismiss(self, enabled: bool) -> None:
+        self.overlay_manual_dismiss = bool(enabled)
+        self.overlay.manual_dismiss = self.overlay_manual_dismiss
+        self.settings.overlay_manual_dismiss = self.overlay_manual_dismiss
+        self.settings.save()
+        self._rebuild_tray_menu()
+
+    def _toggle_prefer_secondary_monitor(self, enabled: bool) -> None:
+        self.prefer_secondary_monitor = bool(enabled)
+        self.settings.prefer_secondary_monitor = self.prefer_secondary_monitor
+        self.settings.save()
+
+    def _toggle_show_mini_hud(self, enabled: bool) -> None:
+        self.show_mini_hud = bool(enabled)
+        self.settings.show_mini_hud = self.show_mini_hud
+        self.settings.save()
+        self._rebuild_tray_menu()
+        self._refresh_mini_hud()
+
+    def update_hotkeys(self, mapping: dict[str, str]) -> tuple[bool, str]:
+        """Validate, persist, and live-rebind global hotkeys without restarting SanctumForge."""
+        proposed = {
+            "scan": (mapping.get("scan") or self.hotkey_spec).strip().upper(),
+            "triage": (mapping.get("triage") or self.triage_hotkey_spec).strip().upper(),
+            "skills": (mapping.get("skills") or self.skill_hotkey_spec).strip().upper(),
+            "paragon": (mapping.get("paragon") or self.paragon_hotkey_spec).strip().upper(),
+            "next_skill": (mapping.get("next_skill") or self.next_skill_hotkey_spec).strip().upper(),
+            "trade": (mapping.get("trade") or self.trade_hotkey_spec).strip().upper(),
+        }
+        parsed_pairs: dict[tuple[int, int], str] = {}
+        for role_k, spec in proposed.items():
+            try:
+                pair = parse_hotkey(spec)
+            except ValueError as exc:
+                return False, str(exc)
+            if pair in parsed_pairs:
+                msg = (
+                    f"Aynı kısayol ('{spec}') iki farklı aksiyona atanamaz."
+                    if self.lang == "tr"
+                    else f"Duplicate hotkey '{spec}' assigned to two actions."
+                )
+                return False, msg
+            parsed_pairs[pair] = role_k
+
+        # Stop existing listeners cleanly
+        for listener in (
+            self.hotkey_listener,
+            self.skill_hotkey_listener,
+            self.paragon_hotkey_listener,
+            self.triage_hotkey_listener,
+            self.next_skill_hotkey_listener,
+            self.trade_hotkey_listener,
+        ):
+            listener.stop()
+
+        self.hotkey_spec = proposed["scan"]
+        self.triage_hotkey_spec = proposed["triage"]
+        self.skill_hotkey_spec = proposed["skills"]
+        self.paragon_hotkey_spec = proposed["paragon"]
+        self.next_skill_hotkey_spec = proposed["next_skill"]
+        self.trade_hotkey_spec = proposed["trade"]
+
+        self.settings.hotkey_scan = self.hotkey_spec
+        self.settings.hotkey_triage = self.triage_hotkey_spec
+        self.settings.hotkey_skills = self.skill_hotkey_spec
+        self.settings.hotkey_paragon = self.paragon_hotkey_spec
+        self.settings.hotkey_next_skill = self.next_skill_hotkey_spec
+        self.settings.hotkey_trade = self.trade_hotkey_spec
+        self.settings.save()
+
+        self.overlay.hotkey_label = self.hotkey_spec
+        self.overlay.trade_hotkey_label = self.trade_hotkey_spec
+
+        self.hotkey_listener = Win32HotkeyListener(self.hotkey_spec, self.signals.hotkey_pressed.emit, hotkey_id=1)
+        self.skill_hotkey_listener = Win32HotkeyListener(self.skill_hotkey_spec, self.signals.skill_hotkey_pressed.emit, hotkey_id=2)
+        self.paragon_hotkey_listener = Win32HotkeyListener(self.paragon_hotkey_spec, self.signals.paragon_hotkey_pressed.emit, hotkey_id=3)
+        self.triage_hotkey_listener = Win32HotkeyListener(self.triage_hotkey_spec, self.signals.triage_hotkey_pressed.emit, hotkey_id=4)
+        self.next_skill_hotkey_listener = Win32HotkeyListener(self.next_skill_hotkey_spec, self.signals.next_skill_hotkey_pressed.emit, hotkey_id=5)
+        self.trade_hotkey_listener = Win32HotkeyListener(self.trade_hotkey_spec, self.signals.trade_hotkey_pressed.emit, hotkey_id=6)
+
+        errors: list[str] = []
+        if self._hotkeys_started:
+            for listener in (
+                self.hotkey_listener,
+                self.triage_hotkey_listener,
+                self.skill_hotkey_listener,
+                self.paragon_hotkey_listener,
+                self.next_skill_hotkey_listener,
+                self.trade_hotkey_listener,
+            ):
+                if not listener.start() and listener.error:
+                    errors.append(listener.error)
+
+        self._rebuild_tray_menu()
+        self._refresh_mini_hud()
+        if errors:
+            return False, " | ".join(errors)
+        return True, (
+            "Kısayollar kaydedildi ve aktif edildi!" if self.lang == "tr" else "Hotkeys saved and active!"
+        )
+
     def _toggle_diablo_only(self, checked: bool) -> None:
         self.diablo_only = checked
         self.hover_watcher.diablo_only = checked
@@ -1128,6 +1325,7 @@ class CompanionController:
         self.triage_enabled = enabled
         self._last_triage_fp = None
         self._rebuild_tray_menu()
+        self._refresh_mini_hud()
         if enabled:
             self.hover_watcher.start()
             self.overlay.show_notice(
@@ -1364,9 +1562,11 @@ class CompanionController:
         self.paragon_hotkey_listener.start()
         self.next_skill_hotkey_listener.start()
         self.trade_hotkey_listener.start()
+        self._hotkeys_started = True
         self.poe2_clipboard_watcher.start()
         if self.bridge_enabled:
             self.local_bridge.start()
+        self._refresh_mini_hud()
         if ok:
             if self.effective_game == "poe2":
                 b_lbl = self.active_poe2_build.name if self.active_poe2_build else "—"
@@ -1444,6 +1644,16 @@ class CompanionController:
                     frame.image_bgr, mode="fullscreen", cursor_pos=frame.cursor_pos, max_tooltips=1
                 )
                 if not det_quick.found or det_quick.primary is None:
+                    if self._last_triage_fp is not None:
+                        self._last_triage_fp = None
+                        self.signals.scan_completed.emit(
+                            ScanResult(found=False, ocr_engine=scanner.backend.name),
+                            None,
+                            (frame.monitor_left, frame.monitor_top),
+                            True,
+                            frame.cursor_pos,
+                            "",
+                        )
                     return
                 fp = compute_crop_fingerprint(det_quick.primary.crop)
                 if fp == self._last_triage_fp:
@@ -1484,15 +1694,23 @@ class CompanionController:
                 )
 
             anchor_rect = None
+            crop_fp = ""
             if res.detection and res.detection.tooltips:
                 xs1 = [t.box.x1 for t in res.detection.tooltips]
                 ys1 = [t.box.y1 for t in res.detection.tooltips]
                 xs2 = [t.box.x2 for t in res.detection.tooltips]
                 ys2 = [t.box.y2 for t in res.detection.tooltips]
                 anchor_rect = (min(xs1), min(ys1), max(xs2), max(ys2))
+                if res.detection.primary is not None:
+                    crop_fp = compute_crop_fingerprint(res.detection.primary.crop)
 
             self.signals.scan_completed.emit(
-                res, anchor_rect, (frame.monitor_left, frame.monitor_top), is_triage
+                res,
+                anchor_rect,
+                (frame.monitor_left, frame.monitor_top),
+                is_triage,
+                frame.cursor_pos,
+                crop_fp,
             )
         except Exception as exc:
             if frame is not None and (self.debug_captures or self.auto_save_failed_scans):
@@ -1517,17 +1735,44 @@ class CompanionController:
         anchor_rect: tuple[int, int, int, int] | None,
         monitor_origin: tuple[int, int],
         is_triage: bool,
+        cursor_pos: tuple[int, int] | None = None,
+        crop_fp: str = "",
     ) -> None:
         if not res.found or not res.items:
-            if not is_triage:
-                self.overlay.show_notice(
-                    tr("notice_no_tooltip_title", self.lang),
-                    tr("notice_no_tooltip_body", self.lang, hotkey=self.hotkey_spec),
-                    duration_ms=2000,
-                )
+            if is_triage:
+                if self.overlay.showing_kind == "triage":
+                    self.overlay.hide()
+                return
+            # Manual dismiss mode: pressing F2 off-tooltip cleanly closes the open card!
+            if self.overlay_manual_dismiss and self.overlay.showing_kind in (
+                "eval_compact",
+                "eval_detailed",
+                "compare",
+            ):
+                self.overlay.hide()
+                self._last_card_fp = None
+                self._last_card_item_key = None
+                return
+            self.overlay.show_notice(
+                tr("notice_no_tooltip_title", self.lang),
+                tr("notice_no_tooltip_body", self.lang, hotkey=self.hotkey_spec),
+                duration_ms=2000,
+            )
             return
 
+        manual_dur = 0 if self.overlay_manual_dismiss else self.hide_ms
+
         if res.is_compare_view and len(res.evaluations) == 2 and not is_triage:
+            if (
+                self.overlay_manual_dismiss
+                and self.overlay.showing_kind == "compare"
+                and crop_fp
+                and crop_fp == self._last_card_fp
+            ):
+                self.overlay.hide()
+                self._last_card_fp = None
+                self._last_card_item_key = None
+                return
             cand_idx = 1 if (res.items[0].is_equipped and not res.items[1].is_equipped) else 0
             self._last_scanned_d4_item = res.items[cand_idx]
             cand_ev = res.evaluations[cand_idx]
@@ -1549,6 +1794,8 @@ class CompanionController:
             right_tag = eq_tag if res.items[1].is_equipped else new_tag
             if left_tag == right_tag:
                 left_tag, right_tag = tr("tag_left", self.lang), tr("tag_right", self.lang)
+            self._last_card_fp = crop_fp or None
+            self._last_card_item_key = (cand_ev.item_name, cand_ev.slot)
             self.overlay.show_compare_evaluation(
                 left_ev=res.evaluations[0],
                 right_ev=res.evaluations[1],
@@ -1556,7 +1803,7 @@ class CompanionController:
                 elapsed_ms=res.total_ms,
                 anchor_rect=anchor_rect,
                 monitor_origin=monitor_origin,
-                duration_ms=max(self.hide_ms, 8000),
+                duration_ms=0 if self.overlay_manual_dismiss else max(self.hide_ms, 8000),
                 left_tag=left_tag,
                 right_tag=right_tag,
             )
@@ -1604,16 +1851,55 @@ class CompanionController:
                         elapsed_ms=res.total_ms,
                         anchor_rect=anchor_rect,
                         monitor_origin=monitor_origin,
-                        duration_ms=3500,
+                        duration_ms=2800,
+                        cursor_pos=cursor_pos,
                     )
             else:
-                self.overlay.show_evaluation(
-                    ev,
-                    elapsed_ms=res.total_ms,
-                    anchor_rect=anchor_rect,
-                    monitor_origin=monitor_origin,
-                    duration_ms=self.hide_ms,
+                item_key = (ev.item_name, ev.slot)
+                same_item = bool(
+                    self.overlay.showing_kind in ("eval_compact", "eval_detailed")
+                    and (
+                        (crop_fp and crop_fp == self._last_card_fp)
+                        or (self._last_card_item_key is not None and item_key == self._last_card_item_key)
+                    )
                 )
+                if same_item and self.overlay.showing_kind == "eval_compact":
+                    # F2 x 2 on the same item -> instant one-shot Detailed View!
+                    self.overlay.show_evaluation(
+                        ev,
+                        elapsed_ms=res.total_ms,
+                        anchor_rect=anchor_rect,
+                        monitor_origin=monitor_origin,
+                        duration_ms=manual_dur,
+                        compact=False,
+                    )
+                elif same_item and self.overlay.showing_kind == "eval_detailed":
+                    # 3rd F2 (or 2nd F2 when detailed is default) -> clean manual close!
+                    if self.overlay_manual_dismiss:
+                        self.overlay.hide()
+                        self._last_card_fp = None
+                        self._last_card_item_key = None
+                    else:
+                        self.overlay.show_evaluation(
+                            ev,
+                            elapsed_ms=res.total_ms,
+                            anchor_rect=anchor_rect,
+                            monitor_origin=monitor_origin,
+                            duration_ms=manual_dur,
+                            compact=self.overlay_compact_mode,
+                        )
+                else:
+                    # Fresh item -> show default mode (Compact by default)
+                    self._last_card_fp = crop_fp or None
+                    self._last_card_item_key = item_key
+                    self.overlay.show_evaluation(
+                        ev,
+                        elapsed_ms=res.total_ms,
+                        anchor_rect=anchor_rect,
+                        monitor_origin=monitor_origin,
+                        duration_ms=manual_dur,
+                        compact=self.overlay_compact_mode,
+                    )
         else:
             item = res.items[0]
             self.overlay.show_notice(
@@ -1651,6 +1937,7 @@ class CompanionController:
         self.poe2_gem_helper.hide()
         self.poe2_passive_helper.hide()
         self.overlay.hide()
+        self.mini_hud.hide()
         self.tray.hide()
         self.app.quit()
 

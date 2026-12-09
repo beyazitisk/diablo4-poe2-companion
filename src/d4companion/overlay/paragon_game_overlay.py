@@ -703,14 +703,12 @@ class ParagonTwoPointCalibrator(QWidget):
         self._mouse_local = None
         self._error_msg = ""
 
-        # Cover the monitor where the user's cursor / toolbar currently sits
-        screen = None
-        if target_screen_pos is not None:
+        # ALWAYS cover Monitor 1 (Primary/Game monitor) where Diablo IV runs, even when triggered from Monitor 2!
+        screen = QGuiApplication.primaryScreen()
+        if screen is None and target_screen_pos is not None:
             screen = QGuiApplication.screenAt(target_screen_pos)
         if screen is None:
             screen = QGuiApplication.screenAt(QCursor.pos())
-        if screen is None:
-            screen = QGuiApplication.primaryScreen()
         if screen is not None:
             geo = screen.geometry()
             self.setGeometry(geo)
@@ -1151,6 +1149,15 @@ class ParagonGameOverlayController(QWidget):
         self._btn_calibrate.clicked.connect(self.start_two_point_calibration)
         bar.addWidget(self._btn_calibrate)
 
+        # 1-Click Next Board + Launch 2-Point Align immediately
+        self._btn_next_align = QPushButton()
+        self._btn_next_align.setStyleSheet(
+            "background: #23384d; color: #c7e6ff; border: 1px solid #4e8fc2; "
+            "border-radius: 6px; padding: 4px 8px; font-weight: 700;"
+        )
+        self._btn_next_align.clicked.connect(self.advance_and_calibrate)
+        bar.addWidget(self._btn_next_align)
+
         self._btn_lock = QPushButton()
         self._btn_lock.clicked.connect(self.toggle_lock)
         bar.addWidget(self._btn_lock)
@@ -1203,6 +1210,10 @@ class ParagonGameOverlayController(QWidget):
             self._btn_calibrate.setToolTip(
                 "Oyundaki 2 referans noktaya tıkla → konum ve zoom otomatik milimetrik hesaplanır (slider yok!)"
             )
+            self._btn_next_align.setText("▶🎯 Sonraki & Hizala")
+            self._btn_next_align.setToolTip(
+                "Tek tıkla sonraki tahtaya geç ve hemen 2-nokta hizalamayı aç"
+            )
             self._btn_wp.setToolTip("Numaralı Ctrl+Tık hedeflerini (①②③) aç/kapat")
             self._op_slider.setToolTip("Şeffaflık")
             self._cb_done.setToolTip("Bu tahtayı tamamlandı olarak işaretle")
@@ -1211,6 +1222,10 @@ class ParagonGameOverlayController(QWidget):
             self._btn_calibrate.setText("🎯 2-Point Align")
             self._btn_calibrate.setToolTip(
                 "Click 2 landmarks on your in-game board → auto-calculates exact position & zoom (no manual scale!)"
+            )
+            self._btn_next_align.setText("▶🎯 Next & Align")
+            self._btn_next_align.setToolTip(
+                "Switch to the next Paragon board and launch 2-point alignment in 1 click"
             )
             self._btn_wp.setToolTip("Toggle numbered Ctrl+Click waypoints (①②③)")
             self._op_slider.setToolTip("Overlay opacity")
@@ -1240,6 +1255,18 @@ class ParagonGameOverlayController(QWidget):
             self._btn_lock.setStyleSheet(
                 "background: #3d3326; color: #e8dcc8; border: 1px solid #756550; border-radius: 6px; padding: 4px 8px;"
             )
+
+    def advance_and_calibrate(self) -> bool:
+        """Advance to the next Paragon board and immediately launch 2-point alignment on Monitor 1."""
+        boards = self._boards()
+        if not boards or self._board_idx >= len(boards) - 1:
+            return False
+        self._board_idx += 1
+        self._refresh()
+        if self._on_board_changed:
+            self._on_board_changed(self._board_idx)
+        self.start_two_point_calibration()
+        return True
 
     def start_two_point_calibration(self) -> None:
         """Launch the full-screen 2-click landmark calibrator for the current Paragon board."""
@@ -1412,14 +1439,17 @@ class ParagonGameOverlayController(QWidget):
             self._btn_prev.setEnabled(False)
             self._btn_next.setEnabled(False)
             self._btn_calibrate.setEnabled(False)
+            self._btn_next_align.setEnabled(False)
             self._cb_done.setVisible(False)
             self.canvas.set_state(None, locked=self._locked, show_waypoints=self._show_waypoints, lang=self.lang)
             return
 
         self._board_idx = max(0, min(self._board_idx, len(boards) - 1))
         b = boards[self._board_idx]
+        has_next = self._board_idx < len(boards) - 1
         self._btn_prev.setEnabled(self._board_idx > 0)
-        self._btn_next.setEnabled(self._board_idx < len(boards) - 1)
+        self._btn_next.setEnabled(has_next)
+        self._btn_next_align.setEnabled(has_next)
         self._cb_done.setVisible(True)
 
         glyph_part = f" • {b.glyph}" if b.glyph else ""

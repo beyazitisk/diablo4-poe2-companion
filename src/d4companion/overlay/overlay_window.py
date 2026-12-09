@@ -74,6 +74,7 @@ class OverlayCard(QWidget):
         lang: str = "en",
         trade_hotkey_label: str = "F7",
         compact_mode: bool = True,
+        manual_dismiss: bool = True,
     ) -> None:
         super().__init__(
             None,
@@ -87,6 +88,8 @@ class OverlayCard(QWidget):
         self.trade_hotkey_label = trade_hotkey_label
         self.lang = lang
         self.compact_mode = compact_mode
+        self.manual_dismiss = manual_dismiss
+        self._showing_kind: str = ""  # "" | "eval_compact" | "eval_detailed" | "compare" | "triage" | "notice"
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -320,9 +323,13 @@ class OverlayCard(QWidget):
             if ev.slot not in ("gem", "unknown", "nightmare_sigil")
             else ""
         )
+        if self.manual_dismiss:
+            hk_action = "Detay / Kapat" if lang == "tr" else "Details / Close"
+        else:
+            hk_action = tr("overlay_footer", lang)
         parts.append(
             f"<div style='color:#6b6259; font-size:10px; margin-top:5px; text-align:right;'>"
-            f"[{esc(self.hotkey_label)}] {esc(tr('overlay_footer', lang))}{trade_hint}</div>"
+            f"[{esc(self.hotkey_label)}] {esc(hk_action)}{trade_hint}</div>"
         )
         return "".join(parts)
 
@@ -532,9 +539,10 @@ class OverlayCard(QWidget):
             if ev.slot not in ("gem", "unknown", "nightmare_sigil")
             else ""
         )
+        det_action = ("Kapat" if lang == "tr" else "Close") if self.manual_dismiss else tr("overlay_footer", lang)
         parts.append(
             f"<div style='color:#6b6259; font-size:10px; margin-top:6px; text-align:right;'>"
-            f"[{esc(self.hotkey_label)}] {esc(tr('overlay_footer', lang))}{trade_hint}</div>"
+            f"[{esc(self.hotkey_label)}] {esc(det_action)}{trade_hint}</div>"
         )
         return "".join(parts)
 
@@ -606,6 +614,15 @@ class OverlayCard(QWidget):
         )
         return "".join(parts)
 
+    @property
+    def showing_kind(self) -> str:
+        return self._showing_kind if self.isVisible() else ""
+
+    def hide(self) -> None:  # noqa: A003
+        self._hide_timer.stop()
+        self._showing_kind = ""
+        super().hide()
+
     def show_evaluation(
         self,
         ev: EvaluationResult,
@@ -613,12 +630,15 @@ class OverlayCard(QWidget):
         anchor_rect: tuple[int, int, int, int] | None = None,
         monitor_origin: tuple[int, int] = (0, 0),
         duration_ms: int = 6500,
+        compact: bool | None = None,
     ) -> None:
-        self._body.setMinimumWidth(320)
-        self._body.setMaximumWidth(420)
+        use_compact = self.compact_mode if compact is None else compact
+        self._showing_kind = "eval_compact" if use_compact else "eval_detailed"
+        self._body.setMinimumWidth(310 if use_compact else 330)
+        self._body.setMaximumWidth(400 if use_compact else 430)
         border_hex, _, _ = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
         self._apply_border(border_hex)
-        self._body.setText(self.render_evaluation_html(ev, elapsed_ms))
+        self._body.setText(self.render_evaluation_html(ev, elapsed_ms, compact=use_compact))
         self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)
 
     def show_compare_evaluation(
@@ -633,6 +653,7 @@ class OverlayCard(QWidget):
         left_tag: str = "Left Tooltip",
         right_tag: str = "Right Tooltip",
     ) -> None:
+        self._showing_kind = "compare"
         self._body.setMinimumWidth(520)
         self._body.setMaximumWidth(640)
         border_hex = _UPGRADE_THEME[comparison.status][2] if comparison else "#c89b3c"
@@ -644,55 +665,81 @@ class OverlayCard(QWidget):
         )
         self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)
 
+    def render_triage_badge_html(self, ev: EvaluationResult) -> str:
+        """Ultra-minimal 1-line cursor badge for rapid Town Triage (F3) bag sweeps."""
+        esc = html.escape
+        lang = self.lang
+        _, badge_bg, badge_fg = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
+        icon_map = {"KEEP": "&#10003;", "ENCHANT": "&#8635;", "ASPECT": "&#9733;", "SALVAGE": "&#10007;"}
+        icon = icon_map.get(ev.verdict, "&bull;")
+        v_short = verdict_label(ev.verdict, lang)
+        # Keep item name crisp and compact so badge stays 1 clean line
+        raw_name = (ev.item_name or "").strip()
+        short_name = raw_name if len(raw_name) <= 22 else (raw_name[:21] + "…")
+
+        extras: list[str] = []
+        if ev.upgrade_comparison is not None and ev.upgrade_comparison.status == "UPGRADE":
+            extras.append(
+                "<span style='background-color:#153d27; color:#7ef5b1; font-weight:700; font-size:10px;'>"
+                "&nbsp;&#8593; UP&nbsp;</span>"
+            )
+        if ev.trade_alert is not None:
+            t_lbl = "TİCARET" if lang == "tr" else "TRADE"
+            extras.append(
+                f"<span style='background-color:#4b1f66; color:#f2d9ff; font-weight:700; font-size:10px;'>"
+                f"&nbsp;&#9830; {t_lbl}&nbsp;</span>"
+            )
+        elif ev.codex_upgrade is not None and ev.codex_upgrade.is_upgrade:
+            extras.append(
+                "<span style='background-color:#132838; color:#9bd4ff; font-weight:700; font-size:10px;'>"
+                "&nbsp;&#8679; CODEX&nbsp;</span>"
+            )
+        elif ev.verdict == "SALVAGE" and ev.alt_build_matches:
+            extras.append(
+                "<span style='background-color:#3a2054; color:#ecc77d; font-weight:700; font-size:10px;'>"
+                "&nbsp;&#9733; ALT&nbsp;</span>"
+            )
+
+        extra_html = (" " + " ".join(extras)) if extras else ""
+        name_col = "#9c9085" if (ev.verdict == "SALVAGE" and not extras) else "#f5e6c8"
+        return (
+            f"<span style='background-color:{badge_bg}; color:{badge_fg}; font-weight:700; font-size:11.5px;'>"
+            f"&nbsp;{icon} {esc(v_short)}&nbsp;</span>"
+            f"&nbsp;<span style='color:{name_col}; font-weight:600; font-size:11.5px;'>{esc(short_name)}</span>"
+            f"{extra_html}"
+        )
+
     def show_triage_pill(
         self,
         ev: EvaluationResult,
         elapsed_ms: float,
         anchor_rect: tuple[int, int, int, int] | None = None,
         monitor_origin: tuple[int, int] = (0, 0),
-        duration_ms: int = 3500,
+        duration_ms: int = 2600,
+        cursor_pos: tuple[int, int] | None = None,
     ) -> None:
-        """Ultra-compact 1-2 line verdict badge for Fast Town Triage bag sweeps."""
-        self._body.setMinimumWidth(210)
-        self._body.setMaximumWidth(310)
-        border_hex, badge_bg, badge_fg = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
-        if ev.verdict == "SALVAGE" and ev.alt_build_matches:
+        """Ultra-minimal 1-line color badge anchored right beside the cursor for Fast Town Triage (F3)."""
+        self._showing_kind = "triage"
+        self._body.setMinimumWidth(140)
+        self._body.setMaximumWidth(340)
+        border_hex, _, _ = _VERDICT_THEME.get(ev.verdict, _VERDICT_THEME["UNKNOWN"])
+        if ev.trade_alert is not None or (ev.verdict == "SALVAGE" and ev.alt_build_matches):
             border_hex = "#a663cc"
+        elif ev.verdict == "SALVAGE":
+            border_hex = "#6e2c26"  # Subtle low-noise border for salvage drops
         self._apply_border(border_hex)
-        esc = html.escape
-        lang = self.lang
-        sub = ev.reroll_suggestion if ev.verdict == "ENCHANT" and ev.reroll_suggestion else ev.headline
-        up_tag = ""
-        if ev.upgrade_comparison is not None:
-            uc = ev.upgrade_comparison
-            ubg, ufg, _ = _UPGRADE_THEME.get(uc.status, _UPGRADE_THEME["SIDEGRADE"])
-            ip_bit = next((d for d in uc.deltas if d.startswith("Item Power:")), "")
-            short_ip = f" ({ip_bit.replace('Item Power: ', '')} IP)" if ip_bit else ""
-            up_tag = (
-                f"<div style='margin-top:3px;'>"
-                f"<span style='background-color:{ubg}; color:{ufg}; font-weight:700; font-size:10.5px;'>"
-                f"&nbsp;{esc(upgrade_label(uc.status, lang))}{esc(short_ip)}&nbsp;</span>"
-                f" <span style='color:#9e9488; font-size:10.5px;'>{esc(tr('vs_equipped', lang))} {esc(uc.equipped_name)}</span>"
-                f"</div>"
-            )
-        alt_tag = ""
-        if ev.alt_build_matches:
-            am0 = ev.alt_build_matches[0]
-            alt_tag = (
-                f"<div style='margin-top:3px; color:#e6c2ff; font-size:10.5px;'>"
-                f"<b style='color:#ecc77d;'>&#9733; ALT:</b> {esc(am0.build_name)} ({esc(am0.reason)})</div>"
-            )
-        self._body.setText(
-            f"<span style='background-color:{badge_bg}; color:{badge_fg}; font-weight:700; font-size:12px;'>"
-            f"&nbsp;&nbsp;{esc(verdict_label(ev.verdict, lang))}&nbsp;&nbsp;</span>"
-            f"&nbsp;<b style='color:#f5e6c8; font-size:12px;'>{esc(ev.item_name)}</b>"
-            f"<div style='color:#c7bfb2; font-size:11px; margin-top:3px;'>{esc(sub)} "
-            f"<span style='color:#7d7469;'>({elapsed_ms:.0f} ms)</span></div>"
-            f"{up_tag}{alt_tag}"
-        )
-        self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)
+        self._body.setText(self.render_triage_badge_html(ev))
+
+        if cursor_pos is not None:
+            # Anchor right beside cursor (cursor_pos is in capture-monitor relative coordinates)
+            cx, cy = cursor_pos
+            cursor_anchor = (cx - 12, cy - 18, cx + 22, cy + 22)
+            self._present(anchor_rect=cursor_anchor, monitor_origin=monitor_origin, duration_ms=duration_ms)
+        else:
+            self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)
 
     def show_notice(self, title: str, detail: str, duration_ms: int = 2400) -> None:
+        self._showing_kind = "notice"
         self._body.setMinimumWidth(260)
         self._body.setMaximumWidth(380)
         self._apply_border("#7f8c8d")
@@ -864,3 +911,123 @@ class OverlayCard(QWidget):
         self._apply_border(border_hex)
         self._body.setText(self.render_poe2_evaluation_html(ev, elapsed_ms))
         self._present(anchor_rect=anchor_rect, monitor_origin=monitor_origin, duration_ms=duration_ms)
+
+
+class MiniHudStrip(QWidget):
+    """Optional ultra-thin click-through 1-line status & hotkey strip docked cleanly on Monitor 1 (Game Monitor)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            None,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput
+            | Qt.WindowType.WindowDoesNotAcceptFocus,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self._frame = QFrame(self)
+        self._frame.setObjectName("miniHud")
+        self._frame.setStyleSheet(
+            """
+            QFrame#miniHud {
+                background-color: rgba(15, 13, 11, 200);
+                border: 1px solid rgba(207, 162, 84, 155);
+                border-radius: 6px;
+            }
+            QLabel {
+                color: #dfd6c8;
+                font-family: "Segoe UI", sans-serif;
+                font-size: 11px;
+                background: transparent;
+            }
+            """
+        )
+        fl = QVBoxLayout(self._frame)
+        fl.setContentsMargins(10, 4, 10, 4)
+        self._lbl = QLabel(self._frame)
+        self._lbl.setTextFormat(Qt.TextFormat.RichText)
+        fl.addWidget(self._lbl)
+        outer.addWidget(self._frame)
+
+    def format_status_html(
+        self,
+        *,
+        hotkey_scan: str,
+        hotkey_triage: str,
+        hotkey_skills: str,
+        hotkey_paragon: str,
+        triage_enabled: bool,
+        strictness: str,
+        build_name: str,
+        lang: str = "tr",
+    ) -> str:
+        esc = html.escape
+        tr_mode = lang == "tr"
+        str_map = (
+            {"relaxed": "Rahat", "balanced": "Dengeli", "strict": "Sıkı"}
+            if tr_mode
+            else {"relaxed": "Relaxed", "balanced": "Balanced", "strict": "Strict"}
+        )
+        str_lbl = str_map.get(strictness, strictness.title())
+        triage_txt = (
+            ("<span style='color:#58d68d; font-weight:700;'>AÇIK</span>" if tr_mode else "<span style='color:#58d68d; font-weight:700;'>ON</span>")
+            if triage_enabled
+            else ("<span style='color:#8f8579;'>Kapalı</span>" if tr_mode else "<span style='color:#8f8579;'>Off</span>")
+        )
+        short_build = build_name if len(build_name) <= 24 else (build_name[:23] + "…")
+        scan_w = "Tara" if tr_mode else "Scan"
+        auto_w = "Oto" if tr_mode else "Auto"
+        sk_w = "Skill"
+        pg_w = "Paragon"
+        return (
+            f"<b style='color:#ecc77d;'>[{esc(hotkey_scan)}]</b> {scan_w} &nbsp;&bull;&nbsp; "
+            f"<b style='color:#ecc77d;'>[{esc(hotkey_triage)}]</b> {auto_w}: {triage_txt} &nbsp;&bull;&nbsp; "
+            f"<b style='color:#ecc77d;'>[{esc(hotkey_skills)}]</b> {sk_w} &nbsp;&bull;&nbsp; "
+            f"<b style='color:#ecc77d;'>[{esc(hotkey_paragon)}]</b> {pg_w} &nbsp;&bull;&nbsp; "
+            f"<span style='color:#7cc4f5;'>{esc(str_lbl)}</span> &nbsp;&bull;&nbsp; "
+            f"<span style='color:#f5ecde;'>{esc(short_build or '—')}</span>"
+        )
+
+    def update_status(
+        self,
+        *,
+        hotkey_scan: str,
+        hotkey_triage: str,
+        hotkey_skills: str,
+        hotkey_paragon: str,
+        triage_enabled: bool,
+        strictness: str,
+        build_name: str,
+        lang: str = "tr",
+        visible: bool = True,
+    ) -> None:
+        self._lbl.setText(
+            self.format_status_html(
+                hotkey_scan=hotkey_scan,
+                hotkey_triage=hotkey_triage,
+                hotkey_skills=hotkey_skills,
+                hotkey_paragon=hotkey_paragon,
+                triage_enabled=triage_enabled,
+                strictness=strictness,
+                build_name=build_name,
+                lang=lang,
+            )
+        )
+        self.adjustSize()
+        primary = QGuiApplication.primaryScreen()
+        if primary is not None:
+            geo = primary.geometry()
+            px = geo.x() + max(12, (geo.width() - self.width()) // 2)
+            py = geo.y() + 8
+            self.move(int(px), int(py))
+        if visible:
+            self.show()
+            apply_clickthrough_overlay_flags(int(self.winId()))
+        else:
+            self.hide()
