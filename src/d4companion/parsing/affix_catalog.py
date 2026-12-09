@@ -109,6 +109,9 @@ AFFIX_CATALOG: tuple[CanonicalAffix, ...] = (
     CanonicalAffix("fury_on_kill", "Fury on Kill"),
     CanonicalAffix("mana_per_second", "Mana per Second"),
     CanonicalAffix("resource_generation", "Resource Generation"),
+    CanonicalAffix("energy_regeneration", "Energy Regeneration"),
+    CanonicalAffix("impairment_reduction", "Impairment Reduction"),
+    CanonicalAffix("to_all_skills", "to All Skills"),
     CanonicalAffix("movement_speed", "Movement Speed"),
     CanonicalAffix("evade_cooldown_reduction", "Evade Cooldown Reduction"),
     CanonicalAffix("maximum_evade_charges", "Maximum Evade Charges"),
@@ -184,14 +187,17 @@ def fix_common_ocr_typos(text: str) -> str:
     """Clean common OCR spacing & letter confusions without altering numeric values."""
     s = text.strip()
     # Strip leading bullet / icon OCR glyphs before +, x, or word
-    s = re.sub(r"^[\u2022\u25c6\u25c7\u25ca\u2295\ufffd*@©®•·▪▫◦\-–—]+\s*", "", s)
-    # Strip leading '0+', 'o+', or single OCR'd gem/skull icon char before '+N Word' / 'xN% Word'
-    s = re.sub(r"^[oO0@]\s*(?=[+xX]\d)", "", s)
-    s = re.sub(r"^[^\s+xX]\s+(?=[+xX]\d[\d,\.]*%?\s+[A-Za-z])", "", s)
+    s = re.sub(r"^[\u2022\u25c6\u25c7\u25ca\u2295\ufffd*@©®•·▪▫◦\-–—'\"`]+\s*", "", s)
+    # Strip garbled 1-2 char bullet/diamond/gem icon OCR artifacts like "'Q +92", "Q x8%", "3 x20%", "i +174"
+    s = re.sub(r"^(?:[oO0@qQiIlL•]|I-•|['\"`][A-Za-z])\s*(?=[+xX]?\d[\d,\.]*%?\s|[+xX]\d|\[)", "", s)
+    s = re.sub(r"^[^\s+xX\(\[]\s+(?=[+xX]\d[\d,\.]*%?\s+[A-Za-z])", "", s)
     # Fix space after leading '+' or '-' before digit: '+ 125' -> '+125'
     s = re.sub(r"^([+-])\s+(?=\d)", r"\1", s)
-    # Fix OCR reading '%' as '96' after a 1-decimal percentage: '+2.096 Attack Speed' -> '+2.0% Attack Speed'
-    s = re.sub(r"(?<=\d\.\d)96(?=\s*[A-Za-z])", "%", s)
+    # Fix OCR reading '%' as '96' or '0/0' after percentages (e.g. '+2.096', '(+2196)', '(+5.096)', '139968]')
+    s = re.sub(r"(?<=\d\.\d)96(?=\s*[A-Za-z\)\]])", "%", s)
+    s = re.sub(r"(\([+-]?\d+(?:\.\d+)?)96\)", r"\1%)", s)
+    s = re.sub(r"(?<=\d)0/0", "%", s)
+    s = re.sub(r"(?<=\d)968\]", "%[x]", s)
     # Insert space in concatenated camelCase tokens: '+245LifeOnHit' -> '+245 Life On Hit'
     s = re.sub(r"(?<=[0-9%])(?=[A-Za-z])", " ", s)
     s = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", s)
@@ -201,10 +207,17 @@ def fix_common_ocr_typos(text: str) -> str:
     s = re.sub(r"\bperHit\b", "per Hit", s, flags=re.I)
     s = re.sub(r"\btoHealthy\b", "to Healthy", s, flags=re.I)
     s = re.sub(r"\bover\s*you\b", "over you", s, flags=re.I)
-    # Fix common i/l/1 OCR swaps in English words
+    s = re.sub(r"\bMarkas\b", "Mark as", s, flags=re.I)
+    # Fix common Turkish-WinRT i/l/1 OCR swaps in English words
     s = re.sub(r"\bAli\s+Stats\b", "All Stats", s)
+    s = re.sub(r"\bto\s*A11\b", "to All", s, flags=re.I)
+    s = re.sub(r"\bA11\s+(Skills|Stats|Resist|Damage)\b", r"All \1", s, flags=re.I)
     s = re.sub(r"\bSkilis\b", "Skills", s)
     s = re.sub(r"\bskilis\b", "skills", s)
+    s = re.sub(r"\bSkili\b", "Skill", s)
+    s = re.sub(r"\bskili\b", "skill", s)
+    s = re.sub(r"\bLife\s+on\s+Kili\b", "Life on Kill", s, flags=re.I)
+    s = re.sub(r"\bDexterit\s*Y\b", "Dexterity", s, flags=re.I)
     s = re.sub(r"\bSeli\s+Value\b", "Sell Value", s)
     s = re.sub(r"\bitem\s+Power\b", "Item Power", s)
     s = re.sub(r"\biron\s+Shrapnel\b", "Iron Shrapnel", s)
@@ -274,15 +287,54 @@ def infer_rarity(item_type: str, rarity_hint: str | None = None) -> str:
     return "unknown"
 
 
-def normalize_item_name(raw_name: str, is_gem: bool = False) -> str:
-    """Clean OCR artifacts in uppercase Diablo Exocet item titles."""
+_KNOWN_UNIQUE_NAMES_CACHE: list[str] | None = None
+
+
+def _get_known_unique_names() -> list[str]:
+    global _KNOWN_UNIQUE_NAMES_CACHE
+    if _KNOWN_UNIQUE_NAMES_CACHE is not None:
+        return _KNOWN_UNIQUE_NAMES_CACHE
+    names: set[str] = set()
+    try:
+        from d4companion.data.drop_sources import _load_catalog
+
+        cat = _load_catalog()
+        for u in (cat.get("uniques") or {}).keys():
+            if u:
+                names.add(str(u).strip().upper())
+    except Exception:
+        pass
+    try:
+        import json
+        from d4companion.paths import _default_persistent_user_dir, get_runtime_root
+
+        for cp in (
+            get_runtime_root() / ".cache" / "maxroll_d4_lookup.json",
+            _default_persistent_user_dir() / ".cache" / "maxroll_d4_lookup.json",
+        ):
+            if cp.is_file():
+                raw = json.loads(cp.read_text(encoding="utf-8"))
+                for it in (raw.get("items") or {}).values():
+                    if isinstance(it, dict) and it.get("is_unique") and it.get("name"):
+                        names.add(str(it["name"]).strip().upper())
+                break
+    except Exception:
+        pass
+    _KNOWN_UNIQUE_NAMES_CACHE = sorted(names)
+    return _KNOWN_UNIQUE_NAMES_CACHE
+
+
+def normalize_item_name(raw_name: str, is_gem: bool = False, rarity: str = "") -> str:
+    """Clean OCR artifacts in uppercase Diablo Exocet item titles (including stylized crossed-O glyphs)."""
     name = raw_name.strip()
     # Remove leading stray quotes/punctuation from decorative tooltip corners
     name = re.sub(r"^['\"`.,:;|\-•·\u25c6\u25c7]+", "", name).strip()
     name = re.sub(r"\s+", " ", name).upper()
-    # Fix stylized crossed-O read as Q in 'OF'
+    # Fix stylized crossed-O read as Q / 0 in Exocet font ('QF' -> 'OF', 'WARLQRD' -> 'WARLORD')
     name = re.sub(r"\bQF\b", "OF", name)
     name = re.sub(r"\b0F\b", "OF", name)
+    name = re.sub(r"(?<=[A-Z])Q(?=[A-Z])", "O", name)
+    name = re.sub(r"\bB\s+LADES\b", "BLADES", name)
 
     if is_gem:
         # Preserve optional stack count like '(2)'
@@ -292,4 +344,12 @@ def normalize_item_name(raw_name: str, is_gem: bool = False) -> str:
         res = process.extractOne(base, [g.upper() for g in GEM_NAMES], scorer=fuzz.WRatio)
         if res is not None and res[1] >= 72.0:
             return f"{res[0]}{stack_suffix}"
+
+    # Snap known Unique / Mythic titles against the D4 catalog (fixes stylized crossed-O like IN-GEEM -> IN-GEOM)
+    if rarity in ("unique", "mythic") and len(name) >= 4:
+        uniques = _get_known_unique_names()
+        if uniques and name not in uniques:
+            res = process.extractOne(name, uniques, scorer=fuzz.ratio)
+            if res is not None and res[1] >= 83.0 and abs(len(res[0]) - len(name)) <= 2:
+                return res[0]
     return name

@@ -39,6 +39,39 @@ def _clean_winrt_text(raw: str, fold_diacritics: bool) -> str:
     return text
 
 
+def _needs_dropped_word_retry(line: OcrLine, img_w: int) -> bool:
+    """Detect a WinRT affix line where the value/range was read but the stat name words were dropped
+    (e.g. '• +174 [153-255]', '• +87 +[83 - 99]', '+1,591')."""
+    txt = line.text.strip()
+    if len(txt) < 4 or line.bbox.x1 > (img_w - 45):
+        return False
+    stripped = re.sub(r"^[^\w+xX(\[]+", "", txt).strip()
+    # Ignore pure comparison deltas like '(+43)' or range-only lines like '[30 -'
+    if stripped.startswith(("(", "[")):
+        return False
+    if not re.match(r"^[+xX]\s*\d[\d,\.]*%?(?:\s|$|\[)", stripped):
+        return False
+    no_rng = re.sub(r"\[[^\]]*\]?", "", stripped)
+    no_delta = re.sub(r"\([+-]?[\d,\.%]+?\)", "", no_rng)
+    words = re.findall(r"[A-Za-z]{3,}", no_delta)
+    return len(words) == 0
+
+
+def _preprocess_retry_strip(strip_bgr: np.ndarray, scale: float = 3.0) -> np.ndarray:
+    """High-contrast black-on-white strip with generous white margin for WinRT single-line recovery."""
+    mc = strip_bgr.max(axis=2).astype(np.float32)
+    stretched = np.clip((mc - 58.0) * (255.0 / 172.0), 0, 255).astype(np.uint8)
+    inv = 255 - stretched
+    padded = cv2.copyMakeBorder(inv, 12, 12, 18, 18, cv2.BORDER_CONSTANT, value=255)
+    return cv2.resize(
+        cv2.cvtColor(padded, cv2.COLOR_GRAY2BGR),
+        None,
+        fx=scale,
+        fy=scale,
+        interpolation=cv2.INTER_CUBIC,
+    )
+
+
 class WinRtOcrBackend:
     """Fast, zero-ML-dependency OCR using Windows.Media.Ocr (WinRT)."""
 
@@ -104,7 +137,7 @@ class WinRtOcrBackend:
             img = cv2.resize(img, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_CUBIC)
         return img
 
-    async def _recognize_async(self, proc_bgr: np.ndarray) -> list[OcrLine]:
+    async def _recognize_bitmap_async(self, proc_bgr: np.ndarray, scale: float) -> list[OcrLine]:
         from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
         from winrt.windows.storage.streams import DataWriter
 
@@ -116,7 +149,7 @@ class WinRtOcrBackend:
         bmp = SoftwareBitmap.create_copy_from_buffer(buf, BitmapPixelFormat.BGRA8, w, h)
         result = await self._engine.recognize_async(bmp)
 
-        inv_scale = 1.0 / self.scale
+        inv_scale = 1.0 / scale
         lines: list[OcrLine] = []
         for line in result.lines:
             words = list(line.words)
@@ -140,10 +173,51 @@ class WinRtOcrBackend:
         lines.sort(key=lambda ln: (ln.bbox.y1, ln.bbox.x1))
         return lines
 
+    async def _recognize_async(
+        self,
+        proc_bgr: np.ndarray,
+        orig_bgr: np.ndarray | None = None,
+    ) -> list[OcrLine]:
+        lines = await self._recognize_bitmap_async(proc_bgr, scale=self.scale)
+        if orig_bgr is None or orig_bgr.size == 0:
+            return lines
+
+        # Targeted ~10ms single-line recovery whenever WinRT drops the affix label words on a tooltip line
+        h, w = orig_bgr.shape[:2]
+        retries = 0
+        for idx, ln in enumerate(lines):
+            if retries >= 4:
+                break
+            if not _needs_dropped_word_retry(ln, w):
+                continue
+            y1 = max(0, int(ln.bbox.y1) - 6)
+            y2 = min(h, int(ln.bbox.y2) + 6)
+            x1 = max(14, min(int(ln.bbox.x1) - 10, w // 4))
+            x2 = min(w - 10, w)
+            if y2 - y1 < 8 or x2 - x1 < 40:
+                continue
+            retries += 1
+            strip_proc = _preprocess_retry_strip(orig_bgr[y1:y2, x1:x2], scale=3.0)
+            retry_lines = await self._recognize_bitmap_async(strip_proc, scale=3.0)
+            joined = _clean_winrt_text(
+                " ".join(rl.text for rl in retry_lines if rl.text.strip()),
+                fold_diacritics=self._fold_diacritics,
+            )
+            # Accept retried line only if it genuinely recovered at least one alphabetic stat word
+            no_rng = re.sub(r"\[[^\]]*\]?", "", joined)
+            if len(re.findall(r"[A-Za-z]{3,}", no_rng)) >= 1:
+                lines[idx] = OcrLine(
+                    text=joined,
+                    raw_text=joined,
+                    confidence=ln.confidence,
+                    bbox=ln.bbox,
+                )
+        return lines
+
     def recognize(self, image_bgr: np.ndarray) -> OcrResult:
         t0 = time.perf_counter()
         proc = self._preprocess(image_bgr)
-        lines = asyncio.run(self._recognize_async(proc))
+        lines = asyncio.run(self._recognize_async(proc, orig_bgr=image_bgr))
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         return OcrResult(
             lines=lines,

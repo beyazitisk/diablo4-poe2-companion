@@ -285,3 +285,135 @@ def test_parse_all_real_items_with_winrt(winrt_scanner: TooltipScanner, exp: dic
     parsed_json = json.loads(item.to_json())
     assert parsed_json["schema_version"] == "1.0"
     assert len(parsed_json["raw_ocr_lines"]) > 0
+
+
+def test_unique_winrt_quirks_bullets_wrapped_multipliers_lucky_hit_power_and_properties_lost():
+    """Regression suite built directly from real WinRT Unique debug captures (SOJ, In-Geom, Cowl, Revenant Bow)."""
+    from d4companion.ocr.base import BBox, OcrLine, OcrResult
+    from d4companion.ocr.winrt_backend import _needs_dropped_word_retry
+    from d4companion.parsing.tooltip_parser import parse_tooltip
+
+    def _ocr(lines_txt: list[str]) -> OcrResult:
+        return OcrResult(
+            lines=[
+                OcrLine(text=t, raw_text=t, confidence=1.0, bbox=BBox(40.0, 20.0 + i * 24.0, 360.0, 40.0 + i * 24.0))
+                for i, t in enumerate(lines_txt)
+            ],
+            engine="winrt",
+            elapsed_ms=20.0,
+            language="tr",
+        )
+
+    # 1. Stone of Jordan: garbled diamond bullet "'Q +92", glued "MaximumLife", "toA11 Skilis", socket after Unique power
+    soj = parse_tooltip(
+        _ocr(
+            [
+                "EQUIPPED",
+                "STONE OF JORDAN",
+                "Unique Ring",
+                "850 item Power",
+                "118 All Resist",
+                "'Q +92 Dexterity +[83 - 99]",
+                "• +1,104 MaximumLife [1,016-1,225]",
+                "• x13% Vulnerable Damage Multiplier",
+                "[8 - 14]%",
+                "• +2 toA11 Skilis [1-2]",
+                "+ Your Resistances are each equal to",
+                "your highest, and you deal 19%[x] [15 - 25]% more damage of that Element.",
+                "+450 Lightning Resistance",
+                "Requires Level 70",
+            ]
+        ),
+        rarity_hint="unique",
+    )
+    assert soj.name == "STONE OF JORDAN"
+    assert [a.canonical_name for a in soj.affixes] == [
+        "resistance_to_all_elements",
+        "dexterity",
+        "maximum_life",
+        "vulnerable_damage",
+        "to_all_skills",
+    ]
+    assert soj.aspect is not None and soj.aspect.is_unique_power is True
+    assert soj.aspect.text.startswith("Your Resistances")
+    assert [(s.canonical_name, s.value) for s in soj.sockets] == [("lightning_resistance", 450.0)]
+
+    # 2. In-Geom: wrapped "Multiplier [13 - (+2196)", stylized crossed-O name "IN-GEem", comparison "Properties lost when equipped:"
+    ingeom = parse_tooltip(
+        _ocr(
+            [
+                "IN-GEem",
+                "Ancestral Unique Sword",
+                "900 item Power",
+                "1,837 Damage Per Second (+338)",
+                "[1,356 - 1,984] Damage per Hit",
+                "1.10 Attacks per Second (Fast)",
+                "• +100 Weapon Damage [94-157] (+16)",
+                "• x21% Critical Strike Damage",
+                "Multiplier [13 - (+2196)",
+                "x8% Shadow Damage Multiplier [7 -",
+                "• 5.0% Cooldown Reduction [5.0 -",
+                "(+5.096)",
+                "+ Defeating an Elite pack reduces your",
+                "Skili Cooldowns by 8 [8 - 10] seconds",
+                "for 15 seconds.",
+                "Empty Socket",
+                "Properties lost when equipped:",
+                "• x9% Cold Damage Multiplier",
+                "• +463 Life on Kili",
+            ]
+        ),
+        rarity_hint="unique",
+    )
+    assert ingeom.name == "IN-GEOM"
+    assert [a.canonical_name for a in ingeom.affixes] == [
+        "weapon_damage",
+        "critical_strike_damage",
+        "shadow_damage_multiplier",
+        "cooldown_reduction",
+    ]
+    assert ingeom.sockets == []
+    assert ingeom.aspect is not None and "Defeating an Elite pack" in ingeom.aspect.text
+
+    # 3. Cowl of the Nameless: Unique Power starting with "Lucky Hit: Imbued Skills have up to a 40% chance..."
+    cowl = parse_tooltip(
+        _ocr(
+            [
+                "EQUIPPED",
+                "COWL OF THE",
+                "NAmELESS",
+                "Unique Helm",
+                "850 item Power",
+                "1,275 Armor",
+                "+90 Dexterity +[83 - 99]",
+                "+1,040 Maximum Life [1,016 - 1,225]",
+                "+15.0% Fortify Generation [10.0 -",
+                "+1 to Imbuement Skilis [1 - 2]",
+                "Lucky Hit: Imbued Skilis have up to a",
+                "40% chance to trigger a large",
+                "explosion, dealing 75% of the damage",
+                "Requires Level 70",
+            ]
+        ),
+        rarity_hint="unique",
+    )
+    assert cowl.name == "COWL OF THE NAMELESS"
+    assert [a.canonical_name for a in cowl.affixes] == [
+        "dexterity",
+        "maximum_life",
+        "fortify_generation",
+        "to_imbuement_skills",
+    ]
+    assert cowl.aspect is not None and cowl.aspect.text.startswith("Lucky Hit: Imbued Skills")
+
+    # 4. WinRT dropped-word retry detector triggers ONLY on truncated affix lines, never deltas/ranges/border digits
+    def _mk(txt: str) -> OcrLine:
+        return OcrLine(text=txt, raw_text=txt, confidence=1.0, bbox=BBox(30.0, 200.0, 220.0, 224.0))
+
+    assert _needs_dropped_word_retry(_mk("• +174 [153-255]"), 400) is True
+    assert _needs_dropped_word_retry(_mk("• +87 +[83 - 99]"), 400) is True
+    assert _needs_dropped_word_retry(_mk("+1,591"), 400) is True
+    assert _needs_dropped_word_retry(_mk("+90 Dexterity +[83 - 99]"), 400) is False
+    assert _needs_dropped_word_retry(_mk("(+5.096)"), 400) is False
+    assert _needs_dropped_word_retry(_mk("[30 -"), 400) is False
+    assert _needs_dropped_word_retry(_mk("3"), 400) is False

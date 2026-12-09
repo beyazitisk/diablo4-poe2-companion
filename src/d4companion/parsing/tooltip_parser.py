@@ -28,6 +28,8 @@ _FOOTER_PATTERNS = (
     re.compile(r"\bmark\s*as\s*(?:junk|favorite)\b", re.I),
     re.compile(r"\bunmark\s+item\b", re.I),
     re.compile(r"\bhide\s+comparison\b", re.I),
+    re.compile(r"\bproperties\s+lost\s+when\s+equipped\b", re.I),
+    re.compile(r"\bcompare\s+other\s+slot\b", re.I),
 )
 
 _TYPE_RARITY_RE = re.compile(
@@ -54,6 +56,25 @@ _AFFIX_START_RE = re.compile(
 )
 _SOCKET_START_RE = re.compile(r"^[+xX]\s*\d[\d,\.]*%?\s+[A-Za-z]", re.I)
 _RANGE_RE = re.compile(r"\[\s*([\d,\.]+)(?:\s*-\s*([\d,\.]+))?\s*\]%?")
+_EMPTY_SOCKET_RE = re.compile(r"^empty\s+socket\b", re.I)
+_COMPARISON_DELTA_ONLY_RE = re.compile(r"^\(?[+-]\s*[\d,\.]+%?\s*\)?$")
+_CONTINUATION_START_WORDS = (
+    "multiplier",
+    "damage",
+    "chance",
+    "reduction",
+    "duration",
+    "generation",
+    "resistance",
+    "skills",
+    "enemies",
+    "speed",
+    "power",
+    "seconds",
+    "hits",
+    "life",
+    "armor",
+)
 _TRAILING_CONNECTORS = (
     "with",
     "to",
@@ -128,8 +149,9 @@ def _inspect_line_visuals(line: OcrLine, crop_bgr: np.ndarray | None) -> _LineVi
         vis.has_red_icon = red_px >= 12
         vis.has_blue_icon = blue_px >= 12
 
-    # Text foreground color (brightest pixels inside text bbox)
-    text_roi = crop_bgr[y1:y2, x1:x2]
+    # Text foreground color (brightest pixels inside text bbox; focus on first 180px so trailing blue values don't mask orange Aspect text)
+    sample_x2 = min(x2, x1 + 190) if (x2 - x1) > 190 else x2
+    text_roi = crop_bgr[y1:y2, x1:sample_x2]
     if text_roi.size > 0:
         maxc = text_roi.max(axis=2)
         bright = text_roi[maxc > 95]
@@ -148,12 +170,28 @@ def _looks_like_affix_continuation(prev_text: str, curr_text: str) -> bool:
     curr = curr_text.strip()
     if not curr:
         return False
-    # Range-only continuation: '[78.4]%', '[46.2 - 65.8]%', '117.6]%'
-    if curr.startswith("[") or re.match(r"^[\d,\.]+\]%?$", curr):
+    if _EMPTY_SOCKET_RE.match(curr) or re.match(r"^imprinted\s*:", curr, re.I):
+        return False
+    # Pure wrapped comparison delta: '(+43)', '+43)', '(+3,556)', '(+5.0%)'
+    if _COMPARISON_DELTA_ONLY_RE.match(curr):
+        return True
+    # Range-only continuation: '[78.4]%', '[46.2 - 65.8]%', '117.6]%', '2,800] (+2,677)', '[30 -'
+    if curr.startswith("[") or re.match(r"^[\d,\.]+\]%?(?:\s*\([+-]?[\d,\.%]+?\))?$", curr):
         return True
     prev_low = prev_text.strip().lower()
-    # Unclosed square bracket from previous line
-    if prev_low.count("[") > prev_low.count("]"):
+    # Never swallow a Unique/Legendary power prose sentence (e.g. '+ Defeating an Elite pack reduces your')
+    if re.match(r"^[+\*]?\s*[A-Z][a-z]+\s+[a-z]+\s+[A-Za-z]+\s+[a-z]+", curr) and not curr.startswith("Lucky Hit:"):
+        return False
+    # Unclosed square bracket or parenthesis from previous line (only if current line carries digits/brackets)
+    if (prev_low.count("[") > prev_low.count("]") or prev_low.count("(") > prev_low.count(")")) and re.search(
+        r"[\d\]\)]", curr
+    ):
+        return True
+    # Wrapped affix tail containing a roll range (e.g. 'Multiplier [13 - 25]% (+21%)')
+    first_word = re.sub(r"[^a-z]", "", curr.split()[0].lower()) if curr.split() else ""
+    if first_word in _CONTINUATION_START_WORDS and not curr.endswith("."):
+        return True
+    if "[" in curr and re.search(r"\[\s*[\d,\.]+", curr) and not curr.endswith(".") and len(curr.split()) <= 6:
         return True
     # Previous line ended with a connector word ('with', 'to', 'of', 'all', etc.)
     last_word = prev_low.split()[-1].rstrip(",:") if prev_low.split() else ""
@@ -166,6 +204,17 @@ def _looks_like_affix_continuation(prev_text: str, curr_text: str) -> bool:
     words = curr.split()
     if len(words) <= 2 and not curr.endswith(".") and not re.match(r"^(?:imprinted|when|you|your)\b", curr, re.I):
         return True
+    return False
+
+
+def _looks_like_aspect_prose_line(cleaned: str) -> bool:
+    """Detect Unique/Legendary power prose lines that happen to start with 'Lucky Hit:' or a percentage."""
+    low = cleaned.lower()
+    if low.startswith("lucky hit:") and not re.search(r"\bchance\s+to\s+(?:deal|restore|make|heal|stun|slow|execute)\b", low):
+        # Standard Lucky Hit affixes say 'Lucky Hit: Up to a X% Chance to Deal/Restore...'
+        # Unique powers say 'Lucky Hit: Imbued Skills have up to a 40% chance to trigger...'
+        if re.search(r"\b(?:skills?\s+have|trigger|cast|explode|explosion|summon|grant)\b", low):
+            return True
     return False
 
 
@@ -190,6 +239,13 @@ def _parse_affix_text(raw_text: str, is_ga: bool = False, is_enchanted: bool = F
     else:
         # Handle partially clipped trailing range '[46.2 -'
         cleaned_no_range = re.sub(r"\[\s*[\d,\.]+\s*-\s*$", "", cleaned).strip()
+
+    # Strip green/red comparison deltas like '(+284)', '(+21%)', '(-16.2% Toughness)', '( +43)' and stray trailing '+'
+    cleaned_no_range = re.sub(r"\(\s*[+-]?[\d,\.]+%?(?:\s+[A-Za-z]+)?\s*\)", "", cleaned_no_range)
+    cleaned_no_range = re.sub(r"\(\s*[+-]?[\d,\.]+%?\s*$", "", cleaned_no_range)
+    cleaned_no_range = re.sub(r"\[\s*[\d,\.]+\s*-\s*$", "", cleaned_no_range)
+    cleaned_no_range = re.sub(r"\s+\+\s*$", "", cleaned_no_range)
+    cleaned_no_range = re.sub(r"\s+", " ", cleaned_no_range).strip()
 
     value: float | None = None
     is_percent = False
@@ -369,7 +425,7 @@ def parse_tooltip(
     is_sacred = bool(re.search(r"\bsacred\b", raw_item_type, flags=re.I))
 
     raw_name = " ".join(ln.text.strip() for ln in name_lines)
-    item_name = normalize_item_name(raw_name, is_gem=is_gem)
+    item_name = normalize_item_name(raw_name, is_gem=is_gem, rarity=rarity)
 
     # 5. Parse optional Quality / Upgrades lines right after Item Power
     quality: int | None = None
@@ -489,6 +545,17 @@ def parse_tooltip(
             continue
 
         if state == "affixes":
+            # Skip Empty Socket lines (never attach to affixes or trigger aspect)
+            if _EMPTY_SOCKET_RE.match(cleaned):
+                state = "sockets"
+                continue
+
+            # Pure comparison delta wrapped onto its own line ('(+43)', '+3,556)', '(+5.0%)')
+            if _COMPARISON_DELTA_ONLY_RE.match(cleaned):
+                if affix_buffers:
+                    affix_buffers[-1][0].append(cleaned)
+                continue
+
             # Explicit Legendary Imprinted aspect
             if re.match(r"^imprinted\s*:", cleaned, flags=re.I):
                 state = "aspect"
@@ -497,10 +564,23 @@ def parse_tooltip(
                 aspect_lines.append(cleaned)
                 continue
 
+            # Orange / gold text after regular white affixes is ALWAYS the Legendary Aspect or Unique Power
+            # (fixes Unique powers starting with 'Lucky Hit: ...' or '40% chance...' leaking into affixes!)
+            if (
+                rarity in ("unique", "mythic", "legendary")
+                and affix_buffers
+                and (vis.is_orange_or_gold_text or _looks_like_aspect_prose_line(cleaned))
+            ):
+                state = "aspect"
+                aspect_is_unique = rarity in ("unique", "mythic")
+                aspect_x1 = ln.bbox.x1
+                aspect_lines.append(cleaned)
+                continue
+
             # New affix line?
             if _AFFIX_START_RE.match(cleaned):
-                # Avoid mistaking a trailing range-only line like '117.6]%' for a new affix
-                if affix_buffers and re.match(r"^[\d,\.]+\]%?$", cleaned):
+                # Avoid mistaking a trailing range-only line like '117.6]%' or '2,800] (+2,677)' for a new affix
+                if affix_buffers and re.match(r"^[\d,\.]+\]%?(?:\s*\([+-]?[\d,\.%]+?\))?$", cleaned):
                     affix_buffers[-1][0].append(cleaned)
                     continue
                 is_ga = vis.has_red_icon and not is_gem
@@ -535,8 +615,23 @@ def parse_tooltip(
             continue
 
         if state == "aspect":
-            # Socket line right after aspect/unique power (e.g. '@+60 Strength', '+40 Strength', 'x22% Physical Damage Multiplier')
-            if _SOCKET_START_RE.match(cleaned):
+            if _EMPTY_SOCKET_RE.match(cleaned):
+                state = "sockets"
+                continue
+
+            # Guard against false aspect transition: sockets NEVER carry '[min - max]' roll ranges, only affixes do!
+            if _AFFIX_START_RE.match(cleaned) and ("[" in cleaned) and not vis.is_orange_or_gold_text and len(aspect_lines) <= 1:
+                if aspect_lines and affix_buffers:
+                    affix_buffers[-1][0].extend(aspect_lines)
+                    aspect_lines.clear()
+                state = "affixes"
+                is_ga = vis.has_red_icon and not is_gem
+                is_ench = vis.has_blue_icon and not is_gem
+                affix_buffers.append(([cleaned], is_ga, is_ench))
+                continue
+
+            # Socket line right after aspect/unique power (e.g. '+450 Lightning Resistance', 'x20% Shadow Damage Multiplier')
+            if _SOCKET_START_RE.match(cleaned) and not vis.is_orange_or_gold_text and "[" not in cleaned:
                 state = "sockets"
                 socket_buffers.append([cleaned])
                 continue
@@ -571,6 +666,8 @@ def parse_tooltip(
     aspect: Aspect | None = None
     if aspect_lines:
         aspect_text = fix_common_ocr_typos(" ".join(aspect_lines))
+        # Strip leading OCR'd starburst/bullet icon ('+ Every consecutive...' -> 'Every consecutive...')
+        aspect_text = re.sub(r"^[+\*•·\u2736\u2738]+\s+", "", aspect_text).strip()
         aspect = Aspect(
             text=aspect_text,
             is_imprinted=aspect_is_imprinted,
