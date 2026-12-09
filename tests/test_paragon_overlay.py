@@ -160,3 +160,76 @@ def test_paragon_helper_and_transparent_game_overlay_sync_lock_scale_and_paint(t
     helper.hide_game_overlay()
     assert helper.game_overlay.is_active() is False
     helper.close()
+
+
+def test_two_point_paragon_calibration_math_and_overlay_snap(tmp_path: Path) -> None:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+
+    from d4companion.overlay.paragon_game_overlay import (
+        _OVERLAY_PAD_PX,
+        pick_calibration_anchors,
+        solve_board_rect_from_two_points,
+    )
+    from d4companion.overlay.paragon_helper import ParagonHelperWindow
+    from d4companion.state import ProgressStore
+
+    prof = _sample_paragon_profile()
+    assert prof.paragon is not None
+
+    # 1. Anchor selection picks unmistakable separated landmarks (Start -> Socket on Board 1, Entry -> Socket on Board 2)
+    vm0 = build_paragon_board_view(prof.paragon.boards[0], class_name="Druid", lang="tr")
+    a1_0, a2_0 = pick_calibration_anchors(vm0)
+    assert a1_0.xy == (10, 14) and a1_0.kind == "start"
+    assert a2_0.xy == (10, 6) and a2_0.kind == "socket"
+
+    vm1 = build_paragon_board_view(prof.paragon.boards[1], class_name="Druid", lang="tr")
+    a1_1, a2_1 = pick_calibration_anchors(vm1)
+    assert a1_1.xy != a2_1.xy
+    assert a2_1.kind in ("socket", "legendary", "exit_gate")
+
+    # 2. Exact 2-point math roundtrip across arbitrary zoom & monitor offset (even zoomed-in 4K!)
+    true_ox, true_oy, true_cell = 412.0, 138.0, 52.0
+    p1 = (true_ox + (a1_0.xy[0] + 0.5) * true_cell, true_oy + (a1_0.xy[1] + 0.5) * true_cell)
+    p2 = (true_ox + (a2_0.xy[0] + 0.5) * true_cell, true_oy + (a2_0.xy[1] + 0.5) * true_cell)
+    solved = solve_board_rect_from_two_points(a1_0.xy, p1, a2_0.xy, p2)
+    assert solved is not None
+    wx, wy, wsz, cell = solved
+    assert abs(cell - true_cell) < 0.01
+    assert abs((wx + _OVERLAY_PAD_PX) - true_ox) <= 1.0
+    assert abs((wy + _OVERLAY_PAD_PX) - true_oy) <= 1.0
+    assert abs((wsz - 2 * _OVERLAY_PAD_PX) - 21.0 * true_cell) <= 1.0
+
+    # Reversed clicks or wrong rotation must be safely rejected (returns None)
+    assert solve_board_rect_from_two_points(a1_0.xy, p2, a2_0.xy, p1) is None
+
+    # 3. Full interactive controller flow: start_two_point_calibration -> 2 clicks -> pixel-exact snap + auto-lock!
+    app = QApplication.instance() or QApplication([])
+    assert app is not None
+    progress = ProgressStore(tmp_path / "prog.json")
+    helper = ParagonHelperWindow(progress=progress, lang="tr")
+    helper.set_context(prof, "tr")
+    helper.toggle_game_overlay()
+
+    ov = helper.game_overlay
+    ov.start_two_point_calibration()
+    assert ov.calibrator.isVisible() is True
+    assert ov.calibrator.step == 0
+
+    # Paint calibrator at step 0 and step 1 into QImage with zero painter errors
+    assert ov.calibrator.submit_global_click(p1[0], p1[1]) is False
+    assert ov.calibrator.step == 1
+    pix = ov.calibrator.grab()
+    assert not pix.isNull() and pix.width() > 0 and pix.height() > 0
+
+    # Click point 2 -> calibrator closes, canvas snaps exact, and overlay auto-locks click-through!
+    assert ov.calibrator.submit_global_click(p2[0], p2[1]) is True
+    assert ov.calibrator.isVisible() is False
+    assert ov.is_locked is True
+    assert abs(ov.canvas.x() - wx) <= 1
+    assert abs(ov.canvas.y() - wy) <= 1
+    assert abs(ov.canvas.width() - wsz) <= 1
+
+    helper.hide_game_overlay()
+    helper.close()

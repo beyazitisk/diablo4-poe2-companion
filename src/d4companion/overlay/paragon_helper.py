@@ -349,6 +349,10 @@ class ParagonHelperWindow(QWidget):
             self.game_overlay.hide_overlay()
         self._sync_overlay_toggle_btn()
 
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self.game_overlay.close()
+        super().closeEvent(event)
+
     def _on_game_overlay_board_changed(self, new_idx: int) -> None:
         if new_idx != self._board_idx:
             self._board_idx = new_idx

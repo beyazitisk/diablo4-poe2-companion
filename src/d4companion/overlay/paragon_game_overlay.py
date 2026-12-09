@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Callable
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QCursor,
     QFont,
     QGuiApplication,
     QPainter,
@@ -36,6 +38,235 @@ from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.state import ProgressStore
 
 _DIR_ARROWS = {"top": "▲", "bottom": "▼", "left": "◀", "right": "▶"}
+_OVERLAY_PAD_PX = 18.0
+
+
+@dataclass(frozen=True)
+class CalibrationAnchor:
+    """One unmistakable visual landmark on a rotated 21x21 Paragon board used for 2-point click alignment."""
+
+    xy: tuple[int, int]
+    kind: str  # "start" | "entry_gate" | "socket" | "legendary" | "exit_gate" | "gate" | "node"
+    label_tr: str
+    label_en: str
+    hint_tr: str
+    hint_en: str
+    color_hex: str
+
+    def label(self, lang: str = "en") -> str:
+        return self.label_tr if lang == "tr" else self.label_en
+
+    def hint(self, lang: str = "en") -> str:
+        return self.hint_tr if lang == "tr" else self.hint_en
+
+
+def _gate_side_labels(xy: tuple[int, int]) -> tuple[str, str]:
+    gx, gy = xy
+    if gy <= 1:
+        return "Üst", "Top"
+    if gy >= PARAGON_GRID_SIZE - 2:
+        return "Alt", "Bottom"
+    if gx <= 1:
+        return "Sol", "Left"
+    if gx >= PARAGON_GRID_SIZE - 2:
+        return "Sağ", "Right"
+    return "", ""
+
+
+def pick_calibration_anchors(vm: ParagonBoardViewModel) -> tuple[CalibrationAnchor, CalibrationAnchor]:
+    """Select the 2 clearest, well-separated landmarks on this rotated Paragon board for 2-click alignment."""
+    # Point 1: Starting Node (Board 1) or Entry Gate (Board 2+)
+    if vm.start_xy is not None:
+        a1 = CalibrationAnchor(
+            xy=vm.start_xy,
+            kind="start",
+            label_tr="Başlangıç Düğümü",
+            label_en="Starting Node",
+            hint_tr="Tahtanın ortasındaki parlak başlangıç yıldızı",
+            hint_en="Glowing starting node on Board 1",
+            color_hex="#ffe169",
+        )
+    elif vm.entry_xy is not None:
+        s_tr, s_en = _gate_side_labels(vm.entry_xy)
+        a1 = CalibrationAnchor(
+            xy=vm.entry_xy,
+            kind="entry_gate",
+            label_tr=f"{s_tr} Giriş Kapısı".strip(),
+            label_en=f"{s_en} Entry Gate".strip(),
+            hint_tr="Bu tahtayı bağladığın kenar kapı düğümü",
+            hint_en="Board attachment gate where you entered this board",
+            color_hex="#2ecc71",
+        )
+    elif vm.socket_xy is not None:
+        a1 = CalibrationAnchor(
+            xy=vm.socket_xy,
+            kind="socket",
+            label_tr="Glyph Yuvası",
+            label_en="Glyph Socket",
+            hint_tr="Kırmızı çerçeveli Glyph soketi",
+            hint_en="Red-bordered Glyph Socket",
+            color_hex="#ff5e57",
+        )
+    elif vm.gate_dirs:
+        g0 = next(iter(vm.gate_dirs.keys()))
+        s_tr, s_en = _gate_side_labels(g0)
+        a1 = CalibrationAnchor(
+            xy=g0,
+            kind="gate",
+            label_tr=f"{s_tr} Kapı".strip(),
+            label_en=f"{s_en} Gate".strip(),
+            hint_tr="Kenardaki tahta bağlantı kapısı",
+            hint_en="Edge board attachment gate",
+            color_hex="#2ecc71",
+        )
+    else:
+        a1 = CalibrationAnchor(
+            xy=(10, 14),
+            kind="node",
+            label_tr="Alt Merkez Düğüm",
+            label_en="Lower Center Node",
+            hint_tr="İşaretli referans düğüm",
+            hint_en="Highlighted reference node",
+            color_hex="#ffe169",
+        )
+
+    def _dist(p: tuple[int, int], q: tuple[int, int]) -> float:
+        return math.hypot(p[0] - q[0], p[1] - q[1])
+
+    # Candidate list for Point 2 in order of in-game visual unmistakability
+    candidates: list[CalibrationAnchor] = []
+    if vm.socket_xy is not None and vm.socket_xy != a1.xy:
+        glyph_bit = f" ({vm.board.glyph})" if vm.board.glyph else ""
+        candidates.append(
+            CalibrationAnchor(
+                xy=vm.socket_xy,
+                kind="socket",
+                label_tr=f"Glyph Yuvası{glyph_bit}",
+                label_en=f"Glyph Socket{glyph_bit}",
+                hint_tr="Kırmızı çerçeveli büyük Glyph yuvasının tam ortası",
+                hint_en="Center of the large red-bordered Glyph Socket",
+                color_hex="#ff5e57",
+            )
+        )
+    if vm.legendary_xy is not None and vm.legendary_xy != a1.xy:
+        leg_bit = f" ({vm.legendary_name})" if vm.legendary_name else ""
+        candidates.append(
+            CalibrationAnchor(
+                xy=vm.legendary_xy,
+                kind="legendary",
+                label_tr=f"Legendary Düğüm{leg_bit}",
+                label_en=f"Legendary Node{leg_bit}",
+                hint_tr="Büyük altın/turuncu Legendary düğümün tam ortası",
+                hint_en="Center of the large golden Legendary Node",
+                color_hex="#f39c12",
+            )
+        )
+    for eg in vm.exit_gates:
+        if eg != a1.xy:
+            s_tr, s_en = _gate_side_labels(eg)
+            candidates.append(
+                CalibrationAnchor(
+                    xy=eg,
+                    kind="exit_gate",
+                    label_tr=f"{s_tr} Çıkış Kapısı".strip(),
+                    label_en=f"{s_en} Exit Gate".strip(),
+                    hint_tr="Sonraki tahtaya geçiş kapısının tam ortası",
+                    hint_en="Center of the exit Board Attachment Gate",
+                    color_hex="#2ecc71",
+                )
+            )
+    for g in sorted(vm.gate_dirs.keys(), key=lambda pt: _dist(pt, a1.xy), reverse=True):
+        if g != a1.xy and all(c.xy != g for c in candidates):
+            s_tr, s_en = _gate_side_labels(g)
+            candidates.append(
+                CalibrationAnchor(
+                    xy=g,
+                    kind="gate",
+                    label_tr=f"{s_tr} Kapı".strip(),
+                    label_en=f"{s_en} Gate".strip(),
+                    hint_tr="Kenar tahta kapısının tam ortası",
+                    hint_en="Center of the edge board gate",
+                    color_hex="#2ecc71",
+                )
+            )
+
+    # Prefer the highest-priority unmistakable landmark at least 5 tiles away from Point 1
+    chosen_a2 = next((c for c in candidates if _dist(c.xy, a1.xy) >= 5.0), None)
+    if chosen_a2 is None:
+        chosen_a2 = next((c for c in candidates if _dist(c.xy, a1.xy) >= 2.5), None)
+    if chosen_a2 is None and vm.allocated:
+        far = max(vm.allocated, key=lambda pt: _dist(pt, a1.xy))
+        chosen_a2 = CalibrationAnchor(
+            xy=far,
+            kind="node",
+            label_tr="Uç Düğüm",
+            label_en="Far Node",
+            hint_tr="Mini haritada işaretli uzak düğüm",
+            hint_en="Highlighted far node on mini-map",
+            color_hex="#5dade2",
+        )
+    if chosen_a2 is None:
+        chosen_a2 = CalibrationAnchor(
+            xy=(10, 0) if a1.xy != (10, 0) else (10, 20),
+            kind="gate",
+            label_tr="Üst Kapı",
+            label_en="Top Gate",
+            hint_tr="Tahtanın üst bağlantı kapısı",
+            hint_en="Top board gate",
+            color_hex="#2ecc71",
+        )
+    return a1, chosen_a2
+
+
+def solve_board_rect_from_two_points(
+    g1: tuple[int, int],
+    p1: tuple[float, float],
+    g2: tuple[int, int],
+    p2: tuple[float, float],
+    *,
+    pad: float = _OVERLAY_PAD_PX,
+) -> tuple[int, int, int, float] | None:
+    """Compute exact global canvas `(win_x, win_y, win_size, cell_px)` from 2 clicked landmark centers.
+
+    Uses signed isotropic least-squares projection along the axis-aligned grid vector `(g2 - g1)` so
+    minor perpendicular click jitter is automatically cancelled and reversed/wrong-rotation clicks
+    are cleanly rejected (returns `None`).
+    """
+    dgx = float(g2[0] - g1[0])
+    dgy = float(g2[1] - g1[1])
+    g_norm2 = dgx * dgx + dgy * dgy
+    if g_norm2 < 1.0:
+        return None
+
+    dpx = float(p2[0] - p1[0])
+    dpy = float(p2[1] - p1[1])
+    p_dist = math.hypot(dpx, dpy)
+    if p_dist < 18.0:
+        return None
+
+    # Signed least-squares cell pitch (immune to perpendicular jitter)
+    cell = (dpx * dgx + dpy * dgy) / g_norm2
+    if cell < 12.0 or cell > 180.0:
+        return None
+
+    # Reject clicks whose angle is wildly inconsistent with the expected board rotation (e.g. rotated wrong in-game)
+    g_dist = math.sqrt(g_norm2)
+    perp_err = abs(dpx * dgy - dpy * dgx) / g_dist
+    if perp_err > max(cell * 2.5, p_dist * 0.45):
+        return None
+
+    ox1 = float(p1[0]) - (float(g1[0]) + 0.5) * cell
+    oy1 = float(p1[1]) - (float(g1[1]) + 0.5) * cell
+    ox2 = float(p2[0]) - (float(g2[0]) + 0.5) * cell
+    oy2 = float(p2[1]) - (float(g2[1]) + 0.5) * cell
+    ox = 0.5 * (ox1 + ox2)
+    oy = 0.5 * (oy1 + oy2)
+
+    side = cell * float(PARAGON_GRID_SIZE)
+    win_size = max(280, min(3800, int(round(side + 2.0 * pad))))
+    win_x = int(round(ox - pad))
+    win_y = int(round(oy - pad))
+    return win_x, win_y, win_size, cell
 
 
 def _diamond_polygon(cx: float, cy: float, r: float) -> QPolygonF:
@@ -104,13 +335,6 @@ def draw_paragon_board(
         painter.setPen(QPen(QColor(46, 204, 113, 90), 1.0, Qt.PenStyle.DotLine))
         painter.drawLine(QPointF(mid_x, oy), QPointF(mid_x, oy + side))
         painter.drawLine(QPointF(ox, mid_y), QPointF(ox + side, mid_y))
-
-        # Bottom-right drag-resize grip triangle
-        grip = 16.0
-        grip_poly = QPolygonF([QPointF(r - grip, b), QPointF(r, b - grip), QPointF(r, b)])
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(232, 196, 116, 220))
-        painter.drawPolygon(grip_poly)
 
     if vm is None:
         if not overlay_mode:
@@ -403,9 +627,9 @@ def draw_paragon_board(
     # 8. Alignment Tip Pill when Unlocked in Overlay Mode
     if overlay_mode and not locked:
         tip = (
-            "Kırmızı Glyph + Yeşil Kapıları oyun tahtasına hizala  •  Sürükle: Taşı  •  Tekerlek: Ölçekle  •  Bitince 'Kilitle'"
+            "Üst çubuktan '🎯 2 Noktayla Hizala'ya bas → 2 tıkla tahtaya milimetrik oturt!"
             if lang == "tr"
-            else "Align Red Glyph + Green Gates onto in-game board  •  Drag: Move  •  Wheel: Scale  •  Click 'Lock' when aligned"
+            else "Click '🎯 2-Point Align' on the top bar → 2 clicks snap exactly onto your board!"
         )
         tfont = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
         painter.setFont(tfont)
@@ -420,6 +644,300 @@ def draw_paragon_board(
         painter.drawText(trect, Qt.AlignmentFlag.AlignCenter, tip)
 
     return ox, oy, cell
+
+
+class ParagonTwoPointCalibrator(QWidget):
+    """Full-monitor translucent crosshair overlay that captures 2 landmark clicks to snap the board pixel-exact."""
+
+    def __init__(
+        self,
+        *,
+        on_calibrated: Callable[[int, int, int, float], None],
+        on_cancelled: Callable[[], None] | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(
+            parent,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool,
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+
+        self._on_calibrated = on_calibrated
+        self._on_cancelled = on_cancelled
+        self._vm: ParagonBoardViewModel | None = None
+        self._anchors: tuple[CalibrationAnchor, CalibrationAnchor] | None = None
+        self._lang: str = "en"
+        self._step: int = 0  # 0 = waiting for point 1, 1 = waiting for point 2
+        self._p1_global: tuple[float, float] | None = None
+        self._p1_local: QPointF | None = None
+        self._mouse_local: QPointF | None = None
+        self._error_msg: str = ""
+
+    @property
+    def step(self) -> int:
+        return self._step
+
+    @property
+    def anchors(self) -> tuple[CalibrationAnchor, CalibrationAnchor] | None:
+        return self._anchors
+
+    def begin(
+        self,
+        vm: ParagonBoardViewModel,
+        *,
+        lang: str = "en",
+        target_screen_pos: QPoint | None = None,
+    ) -> None:
+        self._vm = vm
+        self._anchors = pick_calibration_anchors(vm)
+        self._lang = lang
+        self._step = 0
+        self._p1_global = None
+        self._p1_local = None
+        self._mouse_local = None
+        self._error_msg = ""
+
+        # Cover the monitor where the user's cursor / toolbar currently sits
+        screen = None
+        if target_screen_pos is not None:
+            screen = QGuiApplication.screenAt(target_screen_pos)
+        if screen is None:
+            screen = QGuiApplication.screenAt(QCursor.pos())
+        if screen is None:
+            screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            geo = screen.geometry()
+            self.setGeometry(geo)
+        else:
+            self.setGeometry(0, 0, 1920, 1080)
+
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self.setFocus()
+        self.update()
+
+    def cancel(self) -> None:
+        self._step = 0
+        self._p1_global = None
+        self._p1_local = None
+        self._error_msg = ""
+        self.hide()
+        if self._on_cancelled:
+            self._on_cancelled()
+
+    def submit_global_click(self, gx: float, gy: float, local_pos: QPointF | None = None) -> bool:
+        """Record a click at global screen coordinates `(gx, gy)`. Returns True once calibration completes."""
+        if self._vm is None or self._anchors is None:
+            return False
+
+        a1, a2 = self._anchors
+        if self._step == 0:
+            self._p1_global = (float(gx), float(gy))
+            self._p1_local = local_pos if local_pos is not None else QPointF(gx - self.x(), gy - self.y())
+            self._step = 1
+            self._error_msg = ""
+            self.update()
+            return False
+
+        # Step 2: solve exact canvas rect
+        assert self._p1_global is not None
+        solved = solve_board_rect_from_two_points(a1.xy, self._p1_global, a2.xy, (float(gx), float(gy)))
+        if solved is None:
+            rot = self._vm.board.rotation
+            self._error_msg = (
+                f"⚠ Noktalar ters veya tahta dönüşü ({rot}°) farklı görünüyor — 1. noktadan tekrar tıkla!"
+                if self._lang == "tr"
+                else f"⚠ Points look reversed or board rotation ({rot}°) doesn't match — click Point 1 again!"
+            )
+            self._step = 0
+            self._p1_global = None
+            self._p1_local = None
+            self.update()
+            return False
+
+        win_x, win_y, win_size, cell = solved
+        self.hide()
+        self._on_calibrated(win_x, win_y, win_size, cell)
+        return True
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        self._mouse_local = event.position()
+        self.update()
+        event.accept()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.RightButton:
+            self.cancel()
+            event.accept()
+            return
+        if event.button() == Qt.MouseButton.LeftButton:
+            gp = event.globalPosition()
+            self.submit_global_click(gp.x(), gp.y(), local_pos=event.position())
+            event.accept()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape:
+            self.cancel()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def _draw_mini_anchor_preview(self, painter: QPainter, box: QRectF) -> None:
+        """Draw a crisp 88x88 schematic showing the board silhouette + pulsing active anchor landmark."""
+        painter.setPen(QPen(QColor("#524535"), 1.2))
+        painter.setBrush(QColor(15, 13, 11, 240))
+        painter.drawRoundedRect(box, 6, 6)
+        if self._vm is None or self._anchors is None:
+            return
+
+        pad = 6.0
+        side = min(box.width(), box.height()) - 2.0 * pad
+        cell = side / float(PARAGON_GRID_SIZE)
+        ox = box.left() + (box.width() - side) / 2.0
+        oy = box.top() + (box.height() - side) / 2.0
+
+        # Faint board silhouette
+        painter.setPen(Qt.PenStyle.NoPen)
+        for (tx, ty), code in self._vm.tiles.items():
+            cx = ox + (tx + 0.5) * cell
+            cy = oy + (ty + 0.5) * cell
+            if code == "S":
+                painter.setBrush(QColor(235, 77, 75, 160))
+                r = max(2.2, cell * 0.55)
+            elif code == "L":
+                painter.setBrush(QColor(243, 156, 18, 175))
+                r = max(2.0, cell * 0.48)
+            elif code == "G":
+                painter.setBrush(QColor(46, 204, 113, 165))
+                r = max(2.0, cell * 0.48)
+            elif (tx, ty) in self._vm.allocated:
+                painter.setBrush(QColor(240, 198, 92, 130))
+                r = max(1.2, cell * 0.32)
+            else:
+                painter.setBrush(QColor(125, 116, 106, 75))
+                r = max(1.0, cell * 0.25)
+            painter.drawEllipse(QPointF(cx, cy), r, r)
+
+        # Draw both anchors, highlighting the active step loudly!
+        for idx, anc in enumerate(self._anchors):
+            ax = ox + (anc.xy[0] + 0.5) * cell
+            ay = oy + (anc.xy[1] + 0.5) * cell
+            is_cur = idx == self._step
+            is_done = idx < self._step
+            if is_cur:
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(QPen(QColor("#ffffff"), 2.0))
+                painter.drawEllipse(QPointF(ax, ay), max(6.5, cell * 1.45), max(6.5, cell * 1.45))
+                painter.setPen(QPen(QColor(anc.color_hex), 2.2))
+                painter.setBrush(QColor(anc.color_hex))
+                painter.drawEllipse(QPointF(ax, ay), max(3.2, cell * 0.72), max(3.2, cell * 0.72))
+            elif is_done:
+                painter.setPen(QPen(QColor("#2ecc71"), 1.6))
+                painter.setBrush(QColor("#2ecc71"))
+                painter.drawEllipse(QPointF(ax, ay), max(2.8, cell * 0.6), max(2.8, cell * 0.6))
+            else:
+                painter.setPen(QPen(QColor(anc.color_hex), 1.3))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawEllipse(QPointF(ax, ay), max(4.0, cell * 0.9), max(4.0, cell * 0.9))
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+
+        # Barely-tinted wash so Diablo IV's Paragon board stays crystal clear underneath
+        p.fillRect(self.rect(), QColor(8, 7, 6, 34))
+
+        # Subtle live crosshair hairlines at cursor
+        if self._mouse_local is not None:
+            mx, my = self._mouse_local.x(), self._mouse_local.y()
+            p.setPen(QPen(QColor(255, 224, 130, 80), 1.0, Qt.PenStyle.DashLine))
+            p.drawLine(QPointF(mx, 0), QPointF(mx, self.height()))
+            p.drawLine(QPointF(0, my), QPointF(self.width(), my))
+            p.setPen(QPen(QColor("#ffd66b"), 1.8))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(self._mouse_local, 12.0, 12.0)
+
+        # Pin marker for Point 1 + live rubber-band connector to cursor
+        if self._p1_local is not None:
+            if self._mouse_local is not None:
+                p.setPen(QPen(QColor(255, 214, 107, 170), 1.8, Qt.PenStyle.DashLine))
+                p.drawLine(self._p1_local, self._mouse_local)
+            p.setPen(QPen(QColor("#ffffff"), 2.2))
+            p.setBrush(QColor("#2ecc71"))
+            p.drawEllipse(self._p1_local, 8.0, 8.0)
+            p.setFont(QFont("Segoe UI", 8, QFont.Weight.Bold))
+            p.drawText(
+                QRectF(self._p1_local.x() - 8, self._p1_local.y() - 8, 16, 16),
+                Qt.AlignmentFlag.AlignCenter,
+                "1",
+            )
+
+        # Top-center floating instruction banner + 88x88 schematic preview
+        if self._anchors is not None and self._vm is not None:
+            cur_anc = self._anchors[self._step]
+            step_num = self._step + 1
+            is_tr = self._lang == "tr"
+            title_txt = (
+                f"ADIM {step_num}/2  —  Oyundaki \"{cur_anc.label('tr')}\" üzerine tıkla"
+                if is_tr
+                else f"STEP {step_num}/2  —  Click \"{cur_anc.label('en')}\" on your in-game board"
+            )
+            sub_txt = (
+                f"{cur_anc.hint('tr')}   •   İptal: Sağ Tık veya ESC"
+                if is_tr
+                else f"{cur_anc.hint('en')}   •   Cancel: Right-Click or ESC"
+            )
+            rot_txt = (
+                f"Tahta: {self._vm.board.name} ({self._vm.board.rotation}° döndürme)"
+                if is_tr
+                else f"Board: {self._vm.board.name} ({self._vm.board.rotation}° rotation)"
+            )
+
+            banner_w = min(self.width() - 48, 690)
+            banner_h = 108 if not self._error_msg else 128
+            bx = (self.width() - banner_w) / 2.0
+            by = 28.0
+            brect = QRectF(bx, by, banner_w, banner_h)
+
+            p.setPen(QPen(QColor("#e8b654"), 2.0))
+            p.setBrush(QColor(18, 15, 13, 240))
+            p.drawRoundedRect(brect, 10, 10)
+
+            mini_box = QRectF(bx + 12, by + 10, 88, 88)
+            self._draw_mini_anchor_preview(p, mini_box)
+
+            tx = bx + 114
+            tw = banner_w - 126
+            p.setPen(QColor("#cfa254"))
+            p.setFont(QFont("Segoe UI", 9.5, QFont.Weight.DemiBold))
+            p.drawText(QRectF(tx, by + 10, tw, 20), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, rot_txt)
+
+            p.setPen(QColor("#fff6de"))
+            p.setFont(QFont("Segoe UI", 12.5, QFont.Weight.Bold))
+            p.drawText(QRectF(tx, by + 32, tw, 28), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title_txt)
+
+            p.setPen(QColor("#b8afa2"))
+            p.setFont(QFont("Segoe UI", 9.5))
+            p.drawText(QRectF(tx, by + 62, tw, 24), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, sub_txt)
+
+            if self._error_msg:
+                p.setPen(QColor("#ff8b80"))
+                p.setFont(QFont("Segoe UI", 9.5, QFont.Weight.Bold))
+                p.drawText(
+                    QRectF(tx, by + 90, tw, 26),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    self._error_msg,
+                )
+
+        p.end()
 
 
 class ParagonBoardOverlayCanvas(QWidget):
@@ -498,38 +1016,22 @@ class ParagonBoardOverlayCanvas(QWidget):
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if self._locked or event.button() != Qt.MouseButton.LeftButton:
             return
-        pos = event.position().toPoint()
-        # Bottom-right 34x34 corner acts as resize handle
-        if pos.x() >= self.width() - 34 and pos.y() >= self.height() - 34:
-            self._resizing = True
-            self._resize_start_global = event.globalPosition().toPoint()
-            self._resize_start_size = self.width()
-        else:
-            self._dragging = True
-            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+        self._dragging = True
+        self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
         event.accept()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
         if self._locked:
             return
-        if self._resizing:
-            delta = event.globalPosition().toPoint() - self._resize_start_global
-            step = int(round((delta.x() + delta.y()) / 2.0))
-            new_sz = max(320, min(1800, self._resize_start_size + step))
-            self.resize(new_sz, new_sz)
-            if self._on_geometry_changed:
-                self._on_geometry_changed()
-            event.accept()
-        elif self._dragging:
+        if self._dragging:
             self.move(event.globalPosition().toPoint() - self._drag_offset)
             if self._on_geometry_changed:
                 self._on_geometry_changed()
             event.accept()
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if self._dragging or self._resizing:
+        if self._dragging:
             self._dragging = False
-            self._resizing = False
             if self._on_geometry_changed:
                 self._on_geometry_changed()
             event.accept()
@@ -640,24 +1142,18 @@ class ParagonGameOverlayController(QWidget):
         self._btn_next.clicked.connect(self._next_board)
         bar.addWidget(self._btn_next)
 
+        # Hero 2-Point Click-to-Align button (replaces manual +/- scale & corner dragging!)
+        self._btn_calibrate = QPushButton()
+        self._btn_calibrate.setStyleSheet(
+            "background: #5c4014; color: #ffe59e; border: 1.5px solid #e8b654; "
+            "border-radius: 6px; padding: 4px 10px; font-weight: 700;"
+        )
+        self._btn_calibrate.clicked.connect(self.start_two_point_calibration)
+        bar.addWidget(self._btn_calibrate)
+
         self._btn_lock = QPushButton()
         self._btn_lock.clicked.connect(self.toggle_lock)
         bar.addWidget(self._btn_lock)
-
-        self._btn_smaller = QPushButton("−")
-        self._btn_smaller.setFixedWidth(28)
-        self._btn_smaller.clicked.connect(lambda: self._adjust_scale(-16))
-        bar.addWidget(self._btn_smaller)
-
-        self._lbl_size = QLabel("740")
-        self._lbl_size.setStyleSheet("color: #c2b7a8; font-size: 11px; min-width: 34px;")
-        self._lbl_size.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        bar.addWidget(self._lbl_size)
-
-        self._btn_bigger = QPushButton("+")
-        self._btn_bigger.setFixedWidth(28)
-        self._btn_bigger.clicked.connect(lambda: self._adjust_scale(16))
-        bar.addWidget(self._btn_bigger)
 
         self._btn_wp = QPushButton("①②③")
         self._btn_wp.setCheckable(True)
@@ -672,11 +1168,6 @@ class ParagonGameOverlayController(QWidget):
         self._op_slider.valueChanged.connect(self._on_opacity_changed)
         bar.addWidget(self._op_slider)
 
-        self._btn_center = QPushButton("↺")
-        self._btn_center.setFixedWidth(28)
-        self._btn_center.clicked.connect(self.center_on_primary_screen)
-        bar.addWidget(self._btn_center)
-
         self._cb_done = QCheckBox("✓")
         self._cb_done.toggled.connect(self._on_done_toggled)
         bar.addWidget(self._cb_done)
@@ -686,10 +1177,14 @@ class ParagonGameOverlayController(QWidget):
         self._btn_close.clicked.connect(self.hide_overlay)
         bar.addWidget(self._btn_close)
 
-        # Coordinated transparent 21x21 board canvas
+        # Coordinated transparent 21x21 board canvas & 2-point click calibrator
         self.canvas = ParagonBoardOverlayCanvas(
             on_geometry_changed=self._on_canvas_geometry_changed,
             on_scale_delta=self._adjust_scale,
+        )
+        self.calibrator = ParagonTwoPointCalibrator(
+            on_calibrated=self._on_two_point_calibrated,
+            on_cancelled=self._on_calibration_cancelled,
         )
         self._update_lock_button_style()
         self._apply_tooltips()
@@ -704,35 +1199,78 @@ class ParagonGameOverlayController(QWidget):
 
     def _apply_tooltips(self) -> None:
         if self.lang == "tr":
-            self._btn_smaller.setToolTip("Tahtayı küçült (Oyun yakınlaştırmasına uydur)")
-            self._btn_bigger.setToolTip("Tahtayı büyüt (Oyun yakınlaştırmasına uydur)")
+            self._btn_calibrate.setText("🎯 2 Noktayla Hizala")
+            self._btn_calibrate.setToolTip(
+                "Oyundaki 2 referans noktaya tıkla → konum ve zoom otomatik milimetrik hesaplanır (slider yok!)"
+            )
             self._btn_wp.setToolTip("Numaralı Ctrl+Tık hedeflerini (①②③) aç/kapat")
             self._op_slider.setToolTip("Şeffaflık")
-            self._btn_center.setToolTip("Ekran ortasına varsayılan boyutta sıfırla")
             self._cb_done.setToolTip("Bu tahtayı tamamlandı olarak işaretle")
             self._btn_close.setToolTip("Oyun üstü Paragon overlay'ini kapat")
         else:
-            self._btn_smaller.setToolTip("Shrink board overlay to match in-game zoom")
-            self._btn_bigger.setToolTip("Enlarge board overlay to match in-game zoom")
+            self._btn_calibrate.setText("🎯 2-Point Align")
+            self._btn_calibrate.setToolTip(
+                "Click 2 landmarks on your in-game board → auto-calculates exact position & zoom (no manual scale!)"
+            )
             self._btn_wp.setToolTip("Toggle numbered Ctrl+Click waypoints (①②③)")
             self._op_slider.setToolTip("Overlay opacity")
-            self._btn_center.setToolTip("Reset overlay to screen center & default scale")
             self._cb_done.setToolTip("Mark current board completed")
             self._btn_close.setToolTip("Close in-game Paragon overlay")
 
     def _update_lock_button_style(self) -> None:
         if self._locked:
-            txt = "🔒 Kilitli (Tıkla-Geç)" if self.lang == "tr" else "🔒 Locked (Click-Through)"
+            txt = "🔒 Kilitli" if self.lang == "tr" else "🔒 Locked"
             self._btn_lock.setText(txt)
+            self._btn_lock.setToolTip(
+                "Tıklama geçirgen mod açık — doğrudan oyundaki düğümlere Ctrl+Tık yapabilirsin"
+                if self.lang == "tr"
+                else "Click-through active — Ctrl+Click nodes directly in Diablo IV"
+            )
             self._btn_lock.setStyleSheet(
-                "background: #1d4a31; color: #b7f5d0; border: 1px solid #39b56a; border-radius: 6px; padding: 4px 10px;"
+                "background: #1d4a31; color: #b7f5d0; border: 1px solid #39b56a; border-radius: 6px; padding: 4px 8px;"
             )
         else:
-            txt = "🔓 Hizala → Kilitle" if self.lang == "tr" else "🔓 Aligning → Lock"
+            txt = "🔓 Açık" if self.lang == "tr" else "🔓 Unlocked"
             self._btn_lock.setText(txt)
-            self._btn_lock.setStyleSheet(
-                "background: #523b16; color: #ffe299; border: 1px solid #e8b654; border-radius: 6px; padding: 4px 10px;"
+            self._btn_lock.setToolTip(
+                "Tıklama geçirgen moda geçmek için kilitle (veya '2 Noktayla Hizala' kullan)"
+                if self.lang == "tr"
+                else "Lock into click-through mode (or click '2-Point Align')"
             )
+            self._btn_lock.setStyleSheet(
+                "background: #3d3326; color: #e8dcc8; border: 1px solid #756550; border-radius: 6px; padding: 4px 8px;"
+            )
+
+    def start_two_point_calibration(self) -> None:
+        """Launch the full-screen 2-click landmark calibrator for the current Paragon board."""
+        boards = self._boards()
+        if not boards or self._build is None:
+            return
+        self._board_idx = max(0, min(self._board_idx, len(boards) - 1))
+        b = boards[self._board_idx]
+        vm = build_paragon_board_view(b, class_name=self._build.class_name, lang=self.lang)
+        # Hide the overlay canvas briefly while picking points so Diablo IV's board is 100% unobstructed
+        self.canvas.hide()
+        self.calibrator.begin(vm, lang=self.lang, target_screen_pos=self.frameGeometry().center())
+
+    def _on_two_point_calibrated(self, win_x: int, win_y: int, win_size: int, _cell: float) -> None:
+        self._board_size = win_size
+        self.canvas.resize(win_size, win_size)
+        self.canvas.move(win_x, win_y)
+        self._has_saved_pos = True
+        # Auto-lock into click-through mode immediately so player can Ctrl+Click right away!
+        self._locked = True
+        self._update_lock_button_style()
+        self._refresh()
+        self.canvas.setWindowOpacity(self._opacity_pct / 100.0)
+        self.canvas.show()
+        self.raise_()
+        self._schedule_save(immediate=True)
+
+    def _on_calibration_cancelled(self) -> None:
+        if self.isVisible():
+            self.canvas.show()
+            self.raise_()
 
     def _boards(self) -> list[ParagonBoardSpec]:
         if self._build is None or self._build.paragon is None:
@@ -773,6 +1311,7 @@ class ParagonGameOverlayController(QWidget):
 
     def hide_overlay(self) -> None:
         self._schedule_save(immediate=True)
+        self.calibrator.hide()
         self.canvas.hide()
         self.hide()
         if self._on_closed:
@@ -797,7 +1336,6 @@ class ParagonGameOverlayController(QWidget):
 
         self.canvas.resize(sz, sz)
         self.canvas.move(cx, cy)
-        self._lbl_size.setText(f"{sz}px")
         self.adjustSize()
         bar_x = max(12, cx + (sz - self.width()) // 2)
         bar_y = max(12, cy - self.height() - 8)
@@ -825,7 +1363,7 @@ class ParagonGameOverlayController(QWidget):
 
     def _adjust_scale(self, delta: int) -> None:
         old_sz = self.canvas.width() or self._board_size
-        new_sz = max(320, min(1800, old_sz + delta))
+        new_sz = max(280, min(3800, old_sz + delta))
         if new_sz == old_sz:
             return
         # Scale around board center so aligned Glyph Socket stays dead-center!
@@ -833,7 +1371,6 @@ class ParagonGameOverlayController(QWidget):
         self._board_size = new_sz
         self.canvas.resize(new_sz, new_sz)
         self.canvas.move(self.canvas.x() - half_diff, self.canvas.y() - half_diff)
-        self._lbl_size.setText(f"{new_sz}px")
         self._schedule_save()
 
     def _on_opacity_changed(self, value: int) -> None:
@@ -843,7 +1380,6 @@ class ParagonGameOverlayController(QWidget):
 
     def _on_canvas_geometry_changed(self) -> None:
         self._board_size = self.canvas.width()
-        self._lbl_size.setText(f"{self._board_size}px")
         self._has_saved_pos = True
         self._schedule_save()
 
@@ -875,6 +1411,7 @@ class ParagonGameOverlayController(QWidget):
             self._lbl_board.setText("Paragon Verisi Yok" if self.lang == "tr" else "No Paragon Boards")
             self._btn_prev.setEnabled(False)
             self._btn_next.setEnabled(False)
+            self._btn_calibrate.setEnabled(False)
             self._cb_done.setVisible(False)
             self.canvas.set_state(None, locked=self._locked, show_waypoints=self._show_waypoints, lang=self.lang)
             return
@@ -887,7 +1424,7 @@ class ParagonGameOverlayController(QWidget):
 
         glyph_part = f" • {b.glyph}" if b.glyph else ""
         self._lbl_board.setText(f"{self._board_idx + 1}/{len(boards)} {b.name} ({b.rotation}°){glyph_part}")
-        self._lbl_size.setText(f"{self.canvas.width() or self._board_size}px")
+        self._btn_calibrate.setEnabled(True)
 
         completed = self.progress.get_completed_boards(self._build.id)
         self._cb_done.blockSignals(True)
@@ -933,7 +1470,7 @@ class ParagonGameOverlayController(QWidget):
             return
         self._applying_layout = True
         try:
-            sz = max(320, min(1800, int(layout.get("size", 740))))
+            sz = max(280, min(3800, int(layout.get("size", 740))))
             op = max(25, min(100, int(layout.get("opacity", 92))))
             self._board_size = sz
             self._opacity_pct = op
@@ -942,7 +1479,6 @@ class ParagonGameOverlayController(QWidget):
             self._op_slider.setValue(op)
             self.canvas.setWindowOpacity(op / 100.0)
             self.canvas.resize(sz, sz)
-            self._lbl_size.setText(f"{sz}px")
             if "x" in layout and "y" in layout:
                 cx, cy = int(layout["x"]), int(layout["y"])
                 screens = QGuiApplication.screens()
@@ -967,6 +1503,12 @@ class ParagonGameOverlayController(QWidget):
             self._emit_layout_saved()
         else:
             self._save_timer.start()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._schedule_save(immediate=True)
+        self.calibrator.close()
+        self.canvas.close()
+        super().closeEvent(event)
 
     def _emit_layout_saved(self) -> None:
         if self._applying_layout or self._on_layout_changed is None:
