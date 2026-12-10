@@ -8,7 +8,7 @@
 
 1. Download **`SanctumForge-Windows-Portable.zip`** from GitHub Releases and extract it to any folder:  
    **[Download Latest Release (`releases/latest`)](https://github.com/beyazitisk/d4buildwatcher/releases/latest)**
-2. Double-click **`SanctumForge.exe`** — a crimson/gold **`D4`** icon appears in your Windows System Tray:
+2. Double-click **`SanctumForge.exe`** — on first launch, the **5-step Interactive Onboarding & Tutorial Wizard** opens automatically (UI/OCR language, DLC, 3 D4 settings, live build import, F2/F3 card simulator). Reopen anytime via **`? Tutorial`** in the Control Center top bar. A crimson/gold **`D4`** icon also appears in your Windows System Tray:
    - **Double-click `D4`:** Opens the **Control Center**.
    - **Right-click `D4`:** Opens the quick tray menu (Build, Strictness, Settings, Quit).
 
@@ -21,6 +21,8 @@
 1. **Options → Graphics → Display:** **`Windowed (Fullscreen)`** *(required so click-through overlays can render over Diablo IV).*
 2. **Options → Gameplay:** **`Advanced Tooltip Information`** → **ON**
 3. **Options → Gameplay:** **`Advanced Tooltip Compare`** → **ON** *(enables `Shift + F2` head-to-head comparison).*
+
+> **Independent Game OCR Language:** App UI language (`TR` / `EN`) and Diablo IV in-game tooltip OCR language (**English** [default, 100% accuracy] or **Turkish Beta** via Windows WinRT `tr-TR`) are completely independent — Turkish in-game tooltips evaluate directly against standard English Maxroll / Mobalytics build profiles!
 
 ---
 

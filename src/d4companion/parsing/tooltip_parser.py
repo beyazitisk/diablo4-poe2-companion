@@ -9,10 +9,12 @@ from d4companion.models import Affix, Aspect, Item, ItemStat, NumericRange, Sock
 from d4companion.ocr.base import OcrLine, OcrResult
 from d4companion.parsing.affix_catalog import (
     fix_common_ocr_typos,
+    has_turkish_skill_match,
     infer_rarity,
     infer_slot,
     match_affix_label,
     normalize_item_name,
+    tr_fold,
 )
 
 _FOOTER_PATTERNS = (
@@ -32,33 +34,79 @@ _FOOTER_PATTERNS = (
     re.compile(r"\bcompare\s+other\s+slot\b", re.I),
 )
 
+# Turkish footer patterns matched against tr_fold(text)
+_TR_FOOTER_PATTERNS = (
+    re.compile(r"\bgereken\s+seviye\b"),
+    re.compile(r"\bhesaba\s+bagli\b"),
+    re.compile(r"\bessiz\s+kusanildi\b"),
+    re.compile(r"\byeni\s+gorunum\s+acar\b"),
+    re.compile(r"\bsatis\s+degeri\b"),
+    re.compile(r"\bdayaniklilik\s*:"),
+    re.compile(r"\b(?:tavlama|sertlestirme)(?:\s+hakki)?\s*:"),
+    re.compile(r"\basagi\s+kaydir\b"),
+    re.compile(r"\bcop\s+olarak\s+isaretle\b"),
+    re.compile(r"\bfavori\s+olarak\s+isaretle\b"),
+    re.compile(r"\bisareti\s+kaldir\b"),
+    re.compile(r"\bkarsilastirmayi\s+gizle\b"),
+    re.compile(r"\bkusanildiginda\s+kaybedilen\b"),
+    re.compile(r"\bdiger\s+yuvayi\s+karsilastir\b"),
+    re.compile(r"^(?:[\W\da-z]{0,5}\s+)?(?:kusan|cikar)\b"),
+)
+
+_TR_AUTODETECT_RE = re.compile(
+    r"\b(?:esya\s+gucu|kusanildi|kusanilmis|efsanevi|essiz|mitik|saniye\s+basina\s+hasar|gereken\s+seviye|kusanildiginda)\b"
+)
+
 _TYPE_RARITY_RE = re.compile(
-    r"\b(?:mythic|unique|legendary|rare|magic|common|sacred|ancestral|gem)\b", re.I
-)
-_ITEM_POWER_RE = re.compile(r"(\d+)(?:\s*\+\s*(\d+))?\s*item\s*power", re.I)
-_QUALITY_RE = re.compile(r"(\d+)\s*\(?[^\d]*\+(\d+)(?:/(\d+))?\)?\s*quality", re.I)
-_UPGRADES_RE = re.compile(r"upgrades?\s*:\s*(\d+)\s*/\s*(\d+)", re.I)
-_TEMPERS_RE = re.compile(r"tempers?\s*:\s*(\d+)\s*/\s*(\d+)", re.I)
-_REQ_LEVEL_RE = re.compile(r"requires\s+level\s*(\d+)", re.I)
-
-_ARMOR_RE = re.compile(
-    r"^([\d,]+)\s*Armor(?:\s*\(\s*([+-]?[\d.]+)\s*(%?\s*Toughness)?\s*\))?", re.I
-)
-_DPS_RE = re.compile(
-    r"^([\d,]+)\s*Damage\s*Per\s*Second(?:\s*\(\s*([+-]?[\d,]+)\s*\))?", re.I
-)
-_DPH_RE = re.compile(r"\[([\d,]+)\s*-\s*([\d,]+)\]\s*Damage\s*per\s*Hit", re.I)
-_APS_RE = re.compile(r"([\d.]+)\s*Attacks\s*per\s*Second", re.I)
-
-_AFFIX_START_RE = re.compile(
-    r"^(?:(?:weapon|armor|jewelry)\s*:\s*)?(?:[+\-xX]?\s*\d[\d,\.]*%?|lucky\s+hit\s*:)",
+    r"\b(?:mythic|unique|legendary|rare|magic|common|sacred|ancestral|gem"
+    r"|mitik|essiz|benzersiz|efsanevi|nadir|ender|sihirli|buyulu|siradan|atasal|kadim|kutsal|mucevher)\b",
     re.I,
 )
-_SOCKET_START_RE = re.compile(r"^[+xX]\s*\d[\d,\.]*%?\s+[A-Za-z]", re.I)
-_RANGE_RE = re.compile(r"\[\s*([\d,\.]+)(?:\s*-\s*([\d,\.]+))?\s*\]%?")
-_EMPTY_SOCKET_RE = re.compile(r"^empty\s+socket\b", re.I)
-_COMPARISON_DELTA_ONLY_RE = re.compile(r"^\(?[+-]\s*[\d,\.]+%?\s*\)?$")
+_ITEM_POWER_RE = re.compile(
+    r"(?:(\d+)(?:\s*\+\s*(\d+))?\s*(?:item\s*power|esya\s*gucu)"
+    r"|(?:esya\s*gucu)\s*:?\s*(\d+)(?:\s*\+\s*(\d+))?)",
+    re.I,
+)
+_QUALITY_RE = re.compile(r"(\d+)\s*\(?[^\d]*\+(\d+)(?:/(\d+))?\)?\s*(?:quality|kalite)", re.I)
+_UPGRADES_RE = re.compile(r"(?:upgrades?|yukseltmeler?)\s*:\s*(\d+)\s*/\s*(\d+)", re.I)
+_TEMPERS_RE = re.compile(r"(?:tempers?|tavlama(?:\s+hakki)?|sertlestirme)\s*:\s*(\d+)\s*/\s*(\d+)", re.I)
+_REQ_LEVEL_RE = re.compile(r"(?:requires\s+level|gereken\s+seviye)\s*:?\s*(\d+)", re.I)
+
+_ARMOR_RE = re.compile(
+    r"^([\d,\.]+)\s*(?:Armor|Zırh|Zirh)(?:\s*\(\s*([+-]?%?\s*[\d,\.]+%?)\s*(%?\s*(?:Toughness|Dayanıklılık|Dayaniklilik))?\s*\))?",
+    re.I,
+)
+_DPS_RE = re.compile(
+    r"^([\d,\.]+)\s*(?:Damage\s*Per\s*Second|Saniye\s*Başına\s*Hasar|Saniye\s*Basina\s*Hasar)(?:\s*\(\s*([+-]?[\d,\.]+)\s*\))?",
+    re.I,
+)
+_DPH_RE = re.compile(
+    r"\[([\d,\.]+)\s*-\s*([\d,\.]+)\]\s*(?:Damage\s*per\s*Hit|Vuruş\s*Başına\s*Hasar|Vurus\s*Basina\s*Hasar)",
+    re.I,
+)
+_APS_RE = re.compile(
+    r"([\d,\.]+)\s*(?:Attacks\s*per\s*Second|Saniyede\s*Saldırı|Saniyede\s*Saldiri)",
+    re.I,
+)
+
+_AFFIX_START_RE = re.compile(
+    r"^(?:(?:weapon|armor|jewelry|silah|zırh|zirh|mücevher|mucevher|takı|taki)\s*:\s*)?"
+    r"(?:[+\-xX]?\s*%?\s*\d[\d,\.]*%?|lucky\s+hit\s*:|şanslı\s+vuruş\s*:|sansli\s+vurus\s*:)",
+    re.I,
+)
+_TR_SUFFIX_SKILL_RE = re.compile(
+    r"^([A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîû'\-\s]{3,52}?)\s*\+\s*(\d+)(?:\s*(?:\[|\(|$))"
+)
+_TR_SKILL_SUFFIX_HINT_RE = re.compile(
+    r"(?:yetenegine|yeteneklerine|becerisine|becerilerine|yeteneklere|becerilere|kademe|seviye)"
+)
+_SOCKET_START_RE = re.compile(r"^[+xX]\s*%?\s*\d[\d,\.]*%?\s+[A-Za-zÇĞİÖŞÜçğıöşü]", re.I)
+_RANGE_RE = re.compile(r"\[\s*%?\s*([\d,\.]+)(?:\s*-\s*%?\s*([\d,\.]+))?\s*%?\s*\]%?")
+_EMPTY_SOCKET_RE = re.compile(r"^(?:empty\s+socket|boş\s+yuva|bos\s+yuva)\b", re.I)
+_IMPRINTED_RE = re.compile(r"^(?:imprinted|işlenmiş|islenmis|damgalanmış|damgalanmis)\s*:", re.I)
+_COMPARISON_DELTA_ONLY_RE = re.compile(r"^\(?[+-]\s*%?\s*[\d,\.]+%?\s*\)?$")
 _CONTINUATION_START_WORDS = (
+    # EN
     "multiplier",
     "damage",
     "chance",
@@ -74,8 +122,33 @@ _CONTINUATION_START_WORDS = (
     "hits",
     "life",
     "armor",
+    # TR (folded)
+    "hasari",
+    "hasar",
+    "carpani",
+    "sansi",
+    "ihtimali",
+    "azaltma",
+    "suresi",
+    "uretimi",
+    "direnci",
+    "direnc",
+    "becerileri",
+    "becerilerine",
+    "becerisi",
+    "yetenekleri",
+    "yeteneklerine",
+    "yetenegine",
+    "dusmanlara",
+    "dusmanlardan",
+    "hizi",
+    "can",
+    "zirh",
+    "elementlere",
+    "verme",
 )
 _TRAILING_CONNECTORS = (
+    # EN
     "with",
     "to",
     "of",
@@ -91,15 +164,79 @@ _TRAILING_CONNECTORS = (
     "an",
     "the",
     "-",
+    # TR (folded)
+    "ile",
+    "ve",
+    "veya",
+    "icin",
+    "tum",
+    "en",
+    "fazla",
+    "kadar",
+    "altindaki",
+    "halindeyken",
+    "basina",
 )
 
 
-def _to_float(num_str: str) -> float:
-    return float(num_str.replace(",", "").strip())
+def _to_float(num_str: str, ocr_lang: str = "en") -> float:
+    s = num_str.replace("%", "").replace(" ", "").strip()
+    if ocr_lang == "tr":
+        if "." in s and "," in s:
+            # Turkish '1.040,5' -> 1040.5
+            s = s.replace(".", "").replace(",", ".")
+        elif "," in s:
+            parts = s.split(",")
+            # 1-2 digits after comma -> Turkish decimal ('12,5'); 3 digits -> thousands ('1,040')
+            if len(parts) == 2 and 1 <= len(parts[1]) <= 2:
+                s = f"{parts[0]}.{parts[1]}"
+            else:
+                s = s.replace(",", "")
+        elif "." in s:
+            parts = s.split(".")
+            # 3 digits after dot -> Turkish thousands ('1.040' or '1.000.000')
+            if len(parts) >= 2 and all(len(p) == 3 for p in parts[1:]) and parts[0].lstrip("+-").isdigit():
+                s = "".join(parts)
+        return float(s)
+    return float(s.replace(",", ""))
 
 
-def _is_footer_line(text: str) -> bool:
-    return any(p.search(text) for p in _FOOTER_PATTERNS)
+def _is_footer_line(text: str, ocr_lang: str = "en") -> bool:
+    if any(p.search(text) for p in _FOOTER_PATTERNS):
+        return True
+    if ocr_lang == "tr":
+        folded = tr_fold(text)
+        if any(p.search(folded) for p in _TR_FOOTER_PATTERNS):
+            return True
+    return False
+
+
+def _is_tr_suffix_skill_line(cleaned: str) -> bool:
+    m = _TR_SUFFIX_SKILL_RE.match(cleaned)
+    if not m:
+        return False
+    cand = m.group(1).strip()
+    if len(cand.split()) > 6:
+        return False
+    folded = tr_fold(cand)
+    if _TR_SKILL_SUFFIX_HINT_RE.search(folded):
+        return True
+    return has_turkish_skill_match(cand)
+
+
+def _is_tr_value_dropped_affix_line(cleaned: str) -> bool:
+    """Detect a Turkish affix line where WinRT dropped the leading '+%11,5' prefix
+    (e.g. 'Kritik Vuruş Şansı [%8,0 - %12,0]' or 'Kritik Vuruş Şansı -')."""
+    probe = _RANGE_RE.sub("", cleaned)
+    probe = re.sub(r"\[\s*%?\s*[\d,\.]+\s*-\s*$", "", probe)
+    probe = re.sub(r"\(\s*[+-]?\s*%?\s*[\d,\.]+%?[^)]*\)", "", probe)
+    probe = re.sub(r"\s*[-–—]\s*$", "", probe).strip()
+    if not probe or len(probe.split()) > 6 or probe.endswith("."):
+        return False
+    if tr_fold(probe) in ("zirh", "armor"):
+        return False
+    _k, _d, score = match_affix_label(probe, score_cutoff=92.0, ocr_lang="tr")
+    return score >= 92.0
 
 
 def _filter_noise_lines(lines: list[OcrLine], crop_w: int | None) -> list[OcrLine]:
@@ -166,21 +303,25 @@ def _inspect_line_visuals(line: OcrLine, crop_bgr: np.ndarray | None) -> _LineVi
     return vis
 
 
-def _looks_like_affix_continuation(prev_text: str, curr_text: str) -> bool:
+def _looks_like_affix_continuation(prev_text: str, curr_text: str, ocr_lang: str = "en") -> bool:
     curr = curr_text.strip()
     if not curr:
         return False
-    if _EMPTY_SOCKET_RE.match(curr) or re.match(r"^imprinted\s*:", curr, re.I):
+    if _EMPTY_SOCKET_RE.match(curr) or _IMPRINTED_RE.match(curr):
         return False
-    # Pure wrapped comparison delta: '(+43)', '+43)', '(+3,556)', '(+5.0%)'
+    # Pure wrapped comparison delta: '(+43)', '+43)', '(+3,556)', '(+5.0%)', '(+%12,5)'
     if _COMPARISON_DELTA_ONLY_RE.match(curr):
         return True
-    # Range-only continuation: '[78.4]%', '[46.2 - 65.8]%', '117.6]%', '2,800] (+2,677)', '[30 -'
-    if curr.startswith("[") or re.match(r"^[\d,\.]+\]%?(?:\s*\([+-]?[\d,\.%]+?\))?$", curr):
+    # Range-only continuation: '[78.4]%', '[46.2 - 65.8]%', '[%10 - %18]', '117.6]%', '2,800] (+2,677)', '[30 -'
+    if curr.startswith("[") or re.match(r"^%?\s*[\d,\.]+%?\]%?(?:\s*\([+-]?%?\s*[\d,\.%]+?\))?$", curr):
         return True
-    prev_low = prev_text.strip().lower()
+    prev_low = tr_fold(prev_text) if ocr_lang == "tr" else prev_text.strip().lower()
     # Never swallow a Unique/Legendary power prose sentence (e.g. '+ Defeating an Elite pack reduces your')
-    if re.match(r"^[+\*]?\s*[A-Z][a-z]+\s+[a-z]+\s+[A-Za-z]+\s+[a-z]+", curr) and not curr.startswith("Lucky Hit:"):
+    if (
+        re.match(r"^[+\*]?\s*[A-ZÇĞİÖŞÜ][a-zçğıöşü]+\s+[a-zçğıöşü]+\s+[A-Za-zÇĞİÖŞÜçğıöşü]+\s+[a-zçğıöşü]+", curr)
+        and not curr.lower().startswith("lucky hit:")
+        and not tr_fold(curr).startswith("sansli vurus:")
+    ):
         return False
     # Unclosed square bracket or parenthesis from previous line (only if current line carries digits/brackets)
     if (prev_low.count("[") > prev_low.count("]") or prev_low.count("(") > prev_low.count(")")) and re.search(
@@ -188,63 +329,88 @@ def _looks_like_affix_continuation(prev_text: str, curr_text: str) -> bool:
     ):
         return True
     # Wrapped affix tail containing a roll range (e.g. 'Multiplier [13 - 25]% (+21%)')
-    first_word = re.sub(r"[^a-z]", "", curr.split()[0].lower()) if curr.split() else ""
+    first_raw = curr.split()[0] if curr.split() else ""
+    first_word = re.sub(r"[^a-z]", "", tr_fold(first_raw) if ocr_lang == "tr" else first_raw.lower())
     if first_word in _CONTINUATION_START_WORDS and not curr.endswith("."):
         return True
-    if "[" in curr and re.search(r"\[\s*[\d,\.]+", curr) and not curr.endswith(".") and len(curr.split()) <= 6:
+    if "[" in curr and re.search(r"\[\s*%?\s*[\d,\.]+", curr) and not curr.endswith(".") and len(curr.split()) <= 6:
         return True
-    # Previous line ended with a connector word ('with', 'to', 'of', 'all', etc.)
+    # Previous line ended with a connector word ('with', 'to', 'of', 'all', 'ile', 've', etc.)
     last_word = prev_low.split()[-1].rstrip(",:") if prev_low.split() else ""
     if last_word in _TRAILING_CONNECTORS:
         return True
-    # Lucky Hit continuation ('Deal +3,000 Fire Damage')
+    # Lucky Hit continuation ('Deal +3,000 Fire Damage' / 'Ateş Hasarı verme')
     if prev_low.startswith("lucky hit:") and re.match(r"^(?:deal|restore|gain|stun|slow|make|heal)\b", curr, re.I):
         return True
-    # Short 1-2 word non-sentence wrap (e.g. 'Elements', 'Enemies')
+    if prev_low.startswith("sansli vurus:") and not curr.endswith(".") and len(curr.split()) <= 6:
+        return True
+    # Short 1-2 word non-sentence wrap (e.g. 'Elements', 'Enemies', 'Azaltma', 'Hasarı')
     words = curr.split()
-    if len(words) <= 2 and not curr.endswith(".") and not re.match(r"^(?:imprinted|when|you|your)\b", curr, re.I):
+    if len(words) <= 2 and not curr.endswith(".") and not re.match(r"^(?:imprinted|when|you|your|işlenmiş|islenmis)\b", curr, re.I):
         return True
     return False
 
 
-def _looks_like_aspect_prose_line(cleaned: str) -> bool:
-    """Detect Unique/Legendary power prose lines that happen to start with 'Lucky Hit:' or a percentage."""
-    low = cleaned.lower()
+def _looks_like_aspect_prose_line(cleaned: str, ocr_lang: str = "en") -> bool:
+    """Detect Unique/Legendary power prose lines that happen to start with 'Lucky Hit:' / 'Şanslı Vuruş:'."""
+    low = tr_fold(cleaned) if ocr_lang == "tr" else cleaned.lower()
     if low.startswith("lucky hit:") and not re.search(r"\bchance\s+to\s+(?:deal|restore|make|heal|stun|slow|execute)\b", low):
         # Standard Lucky Hit affixes say 'Lucky Hit: Up to a X% Chance to Deal/Restore...'
         # Unique powers say 'Lucky Hit: Imbued Skills have up to a 40% chance to trigger...'
         if re.search(r"\b(?:skills?\s+have|trigger|cast|explode|explosion|summon|grant)\b", low):
             return True
+    if ocr_lang == "tr" and low.startswith("sansli vurus:"):
+        if re.search(r"\b(?:tetikler|patlar|patlama|cagirir|saldirilar|becerileri\s+en\s+fazla)\b", low):
+            return True
     return False
 
 
-def _parse_affix_text(raw_text: str, is_ga: bool = False, is_enchanted: bool = False) -> Affix:
-    cleaned = fix_common_ocr_typos(raw_text)
+def _parse_affix_text(
+    raw_text: str,
+    is_ga: bool = False,
+    is_enchanted: bool = False,
+    ocr_lang: str = "en",
+) -> Affix:
+    cleaned = fix_common_ocr_typos(raw_text, ocr_lang=ocr_lang)
 
-    # Optional Gem slot scope prefix ('Weapon:', 'Armor:', 'Jewelry:')
+    # Optional Gem slot scope prefix ('Weapon:', 'Armor:', 'Jewelry:', 'Silah:', 'Zırh:', 'Mücevher:')
     slot_scope: str | None = None
-    m_scope = re.match(r"^(weapon|armor|jewelry)\s*:\s*(.+)$", cleaned, flags=re.I)
+    m_scope = re.match(r"^(weapon|armor|jewelry|silah|zırh|zirh|mücevher|mucevher|takı|taki)\s*:\s*(.+)$", cleaned, flags=re.I)
     if m_scope:
-        slot_scope = m_scope.group(1).lower()
+        scope_map = {
+            "weapon": "weapon",
+            "silah": "weapon",
+            "armor": "armor",
+            "zırh": "armor",
+            "zirh": "armor",
+            "jewelry": "jewelry",
+            "mücevher": "jewelry",
+            "mucevher": "jewelry",
+            "takı": "jewelry",
+            "taki": "jewelry",
+        }
+        slot_scope = scope_map.get(tr_fold(m_scope.group(1)), m_scope.group(1).lower())
         cleaned = m_scope.group(2).strip()
 
-    # Extract optional roll range '[min - max]%' or '[val]%'
+    # Extract optional roll range '[min - max]%', '[%min - %max]', or '[val]%'
     roll_range: NumericRange | None = None
     m_rng = _RANGE_RE.search(cleaned)
     if m_rng:
-        v1 = _to_float(m_rng.group(1))
-        v2 = _to_float(m_rng.group(2)) if m_rng.group(2) else v1
+        v1 = _to_float(m_rng.group(1), ocr_lang=ocr_lang)
+        v2 = _to_float(m_rng.group(2), ocr_lang=ocr_lang) if m_rng.group(2) else v1
         roll_range = NumericRange(min_value=v1, max_value=v2)
         cleaned_no_range = (cleaned[: m_rng.start()] + cleaned[m_rng.end() :]).strip()
     else:
-        # Handle partially clipped trailing range '[46.2 -'
-        cleaned_no_range = re.sub(r"\[\s*[\d,\.]+\s*-\s*$", "", cleaned).strip()
+        # Handle partially clipped trailing range '[46.2 -' or '[%10 -'
+        cleaned_no_range = re.sub(r"\[\s*%?\s*[\d,\.]+\s*-\s*$", "", cleaned).strip()
 
-    # Strip green/red comparison deltas like '(+284)', '(+21%)', '(-16.2% Toughness)', '( +43)' and stray trailing '+'
-    cleaned_no_range = re.sub(r"\(\s*[+-]?[\d,\.]+%?(?:\s+[A-Za-z]+)?\s*\)", "", cleaned_no_range)
-    cleaned_no_range = re.sub(r"\(\s*[+-]?[\d,\.]+%?\s*$", "", cleaned_no_range)
-    cleaned_no_range = re.sub(r"\[\s*[\d,\.]+\s*-\s*$", "", cleaned_no_range)
-    cleaned_no_range = re.sub(r"\s+\+\s*$", "", cleaned_no_range)
+    # Strip green/red comparison deltas like '(+284)', '(+21%)', '(+%12,5)', '(-16.2% Toughness)' and stray trailing '+'
+    cleaned_no_range = re.sub(
+        r"\(\s*[+-]?\s*%?\s*[\d,\.]+%?(?:\s+[A-Za-zÇĞİÖŞÜçğıöşü]+)?\s*\)", "", cleaned_no_range
+    )
+    cleaned_no_range = re.sub(r"\(\s*[+-]?\s*%?\s*[\d,\.]+%?\s*$", "", cleaned_no_range)
+    cleaned_no_range = re.sub(r"\[\s*%?\s*[\d,\.]+\s*-\s*$", "", cleaned_no_range)
+    cleaned_no_range = re.sub(r"\s+[+\-–—]\s*$", "", cleaned_no_range)
     cleaned_no_range = re.sub(r"\s+", " ", cleaned_no_range).strip()
 
     value: float | None = None
@@ -252,29 +418,35 @@ def _parse_affix_text(raw_text: str, is_ga: bool = False, is_enchanted: bool = F
     is_multiplicative = False
     label_part = cleaned_no_range
 
-    m_lead = re.match(r"^([+xX-])?\s*([\d,]+(?:\.\d+)?)\s*(%)?\s+(.+)$", cleaned_no_range)
+    # Support BOTH EN ('+14.5% Critical Strike Damage', 'x20% Shadow...') and TR ('+%14,5 Kritik...', 'x%20 Gölge...', '+1.040 Maksimum Can')
+    m_lead = re.match(r"^([+xX-])?\s*(%)?\s*(\d[\d,\.]*)\s*(%)?\s+(.+)$", cleaned_no_range)
     if m_lead:
-        sign_or_x, num_s, pct_s, rest = m_lead.groups()
-        value = _to_float(num_s)
+        sign_or_x, lead_pct, num_s, trail_pct, rest = m_lead.groups()
+        value = _to_float(num_s, ocr_lang=ocr_lang)
         if sign_or_x == "-":
             value = -value
         is_multiplicative = (sign_or_x or "").lower() == "x"
-        is_percent = pct_s == "%"
+        is_percent = (lead_pct == "%") or (trail_pct == "%")
         label_part = rest.strip()
-    elif cleaned_no_range.lower().startswith("lucky hit:"):
-        # Extract primary numeric value (prefer '+N' deal/restore value, else chance %)
-        m_deal = re.search(r"\+([\d,]+(?:\.\d+)?)\s*(%)?", cleaned_no_range)
+    elif ocr_lang == "tr" and _is_tr_suffix_skill_line(cleaned_no_range):
+        m_suf = _TR_SUFFIX_SKILL_RE.match(cleaned_no_range)
+        if m_suf:
+            label_part = m_suf.group(1).strip()
+            value = float(m_suf.group(2))
+    elif cleaned_no_range.lower().startswith("lucky hit:") or tr_fold(cleaned_no_range).startswith("sansli vurus:"):
+        # Extract primary numeric value (prefer '+N' / '+%N' deal/restore value, else chance %)
+        m_deal = re.search(r"\+\s*(%)?\s*(\d[\d,\.]*)\s*(%)?", cleaned_no_range)
         if m_deal:
-            value = _to_float(m_deal.group(1))
-            is_percent = m_deal.group(2) == "%"
+            value = _to_float(m_deal.group(2), ocr_lang=ocr_lang)
+            is_percent = (m_deal.group(1) == "%") or (m_deal.group(3) == "%")
         else:
-            m_pct = re.search(r"([\d,]+(?:\.\d+)?)\s*%", cleaned_no_range)
+            m_pct = re.search(r"(?:%\s*(\d[\d,\.]*)|(\d[\d,\.]*)\s*%)", cleaned_no_range)
             if m_pct:
-                value = _to_float(m_pct.group(1))
+                value = _to_float(m_pct.group(1) or m_pct.group(2), ocr_lang=ocr_lang)
                 is_percent = True
         label_part = cleaned_no_range
 
-    canonical_key, display_name, match_score = match_affix_label(label_part)
+    canonical_key, display_name, match_score = match_affix_label(label_part, ocr_lang=ocr_lang)
     return Affix(
         canonical_name=canonical_key,
         display_name=display_name or label_part,
@@ -290,8 +462,8 @@ def _parse_affix_text(raw_text: str, is_ga: bool = False, is_enchanted: bool = F
     )
 
 
-def _parse_socket_text(raw_text: str) -> SocketEntry:
-    aff = _parse_affix_text(raw_text)
+def _parse_socket_text(raw_text: str, ocr_lang: str = "en") -> SocketEntry:
+    aff = _parse_affix_text(raw_text, ocr_lang=ocr_lang)
     return SocketEntry(
         display_name=aff.display_name,
         raw_text=raw_text.strip(),
@@ -302,11 +474,17 @@ def _parse_socket_text(raw_text: str) -> SocketEntry:
     )
 
 
-def _extract_aspect_values(text: str) -> list[float]:
-    # Ignore bracketed ranges '[120 - 200]%' so we only capture rolled values
+def _extract_aspect_values(text: str, ocr_lang: str = "en") -> list[float]:
+    # Ignore bracketed ranges '[120 - 200]%' / '[%120 - %200]' so we only capture rolled values
     no_ranges = _RANGE_RE.sub("", text)
-    nums = re.findall(r"(?<![A-Za-z])(\d[\d,]*(?:\.\d+)?)", no_ranges)
-    return [_to_float(n) for n in nums]
+    nums = re.findall(r"(?<![A-Za-zÇĞİÖŞÜçğıöşü])(\d[\d,\.]*)", no_ranges)
+    out: list[float] = []
+    for n in nums:
+        try:
+            out.append(_to_float(n.rstrip(".,"), ocr_lang=ocr_lang))
+        except ValueError:
+            continue
+    return out
 
 
 def parse_tooltip(
@@ -314,21 +492,30 @@ def parse_tooltip(
     crop_bgr: np.ndarray | None = None,
     rarity_hint: str | None = None,
     is_equipped_hint: bool = False,
+    ocr_lang: str = "en",
 ) -> Item:
-    """Parse OCR lines (and optional tooltip image crop) into a structured Item."""
+    """Parse OCR lines (and optional tooltip image crop) into a structured Item (EN or TR)."""
     crop_w = crop_bgr.shape[1] if crop_bgr is not None else None
     crop_h = crop_bgr.shape[0] if crop_bgr is not None else None
 
     raw_ocr_lines = [ln.text for ln in ocr_result.lines]
+    eff_ocr_lang = "tr" if (ocr_lang or "").strip().lower() == "tr" else "en"
+    if eff_ocr_lang == "en":
+        # Safe auto-detect fallback ONLY when unmistakable Turkish D4 markers are present
+        joined_fold = " ".join(tr_fold(t) for t in raw_ocr_lines[:15])
+        if _TR_AUTODETECT_RE.search(joined_fold):
+            eff_ocr_lang = "tr"
+
     lines = _filter_noise_lines(ocr_result.lines, crop_w=crop_w)
     warnings: list[str] = list(ocr_result.warnings)
 
-    # Determine equipped status strictly from OCR cues ('EQUIPPED' banner or 'Unequip' vs 'Equip')
+    # Determine equipped status strictly from OCR cues ('EQUIPPED'/'KUŞANILDI' banner or 'Unequip'/'Çıkar' vs 'Equip'/'Kuşan')
     is_equipped = False
     saw_equip_action = False
-    # 1. Strip EQUIPPED banner and any stray HUD text above it
+    # 1. Strip EQUIPPED / KUŞANILDI banner and any stray HUD text above it
     for idx, ln in enumerate(lines[:5]):
-        if re.fullmatch(r"EQUIPPED", ln.text.strip(), flags=re.I):
+        f_txt = tr_fold(ln.text.strip())
+        if f_txt in ("equipped", "kusanildi", "kusanilmis"):
             is_equipped = True
             lines = lines[idx + 1 :]
             break
@@ -336,7 +523,7 @@ def parse_tooltip(
     # 2. Split body vs footer at first footer anchor
     footer_idx = len(lines)
     for idx, ln in enumerate(lines):
-        if _is_footer_line(ln.text):
+        if _is_footer_line(ln.text, ocr_lang=eff_ocr_lang):
             footer_idx = idx
             break
 
@@ -349,16 +536,21 @@ def parse_tooltip(
     tempers_max: int | None = None
     for ln in footer_lines:
         txt = ln.text.strip()
-        if re.search(r"\bunequip\b", txt, flags=re.I):
+        f_txt = tr_fold(txt)
+        if re.search(r"\bunequip\b", txt, flags=re.I) or (
+            eff_ocr_lang == "tr" and re.search(r"\bcikar\b", f_txt)
+        ):
             is_equipped = True
-        elif re.search(r"\bequip\b", txt, flags=re.I):
+        elif re.search(r"\bequip\b", txt, flags=re.I) or (
+            eff_ocr_lang == "tr" and re.search(r"\bkusan\b", f_txt) and "kusanildiginda" not in f_txt
+        ):
             saw_equip_action = True
         if required_level is None:
-            m_lvl = _REQ_LEVEL_RE.search(txt)
+            m_lvl = _REQ_LEVEL_RE.search(f_txt)
             if m_lvl:
                 required_level = int(m_lvl.group(1))
         if tempers_current is None:
-            m_tmp = _TEMPERS_RE.search(txt)
+            m_tmp = _TEMPERS_RE.search(f_txt)
             if m_tmp:
                 tempers_current = int(m_tmp.group(1))
                 tempers_max = int(m_tmp.group(2))
@@ -366,22 +558,25 @@ def parse_tooltip(
     if not is_equipped and not saw_equip_action and is_equipped_hint:
         is_equipped = True
 
-    # 3. Locate Item Power (or Gem marker) to separate header from body
+    # 3. Locate Item Power / Eşya Gücü (or Gem / Mücevher marker) to separate header from body
     ip_idx = -1
     item_power: int | None = None
     item_power_bonus: int | None = None
     for idx, ln in enumerate(main_lines):
-        m_ip = _ITEM_POWER_RE.search(fix_common_ocr_typos(ln.text))
+        cleaned_ip = fix_common_ocr_typos(ln.text, ocr_lang=eff_ocr_lang)
+        m_ip = _ITEM_POWER_RE.search(tr_fold(cleaned_ip))
         if m_ip:
             ip_idx = idx
-            item_power = int(m_ip.group(1))
-            item_power_bonus = int(m_ip.group(2)) if m_ip.group(2) else None
+            ip_s = m_ip.group(1) or m_ip.group(3)
+            bonus_s = m_ip.group(2) or m_ip.group(4)
+            item_power = int(ip_s)
+            item_power_bonus = int(bonus_s) if bonus_s else None
             break
 
     gem_idx = -1
     if ip_idx == -1:
         for idx, ln in enumerate(main_lines):
-            if re.fullmatch(r"gem", ln.text.strip(), flags=re.I):
+            if tr_fold(ln.text.strip()) in ("gem", "mucevher"):
                 gem_idx = idx
                 break
 
@@ -401,9 +596,10 @@ def parse_tooltip(
     type_start = -1
     for idx, ln in enumerate(header_lines):
         txt = ln.text.strip()
-        # Item type is Title Case (not ALL CAPS) OR explicitly 'Gem'
+        f_txt = tr_fold(txt)
+        # Item type is Title Case (not ALL CAPS) OR explicitly 'Gem' / 'Mücevher'
         is_all_caps = txt == txt.upper() and any(c.isalpha() for c in txt)
-        if re.fullmatch(r"gem", txt, flags=re.I) or (_TYPE_RARITY_RE.search(txt) and not is_all_caps):
+        if f_txt in ("gem", "mucevher") or (_TYPE_RARITY_RE.search(f_txt) and not is_all_caps):
             type_start = idx
             break
 
@@ -417,15 +613,18 @@ def parse_tooltip(
         name_lines = header_lines
         type_lines = []
 
-    raw_item_type = fix_common_ocr_typos(" ".join(ln.text.strip() for ln in type_lines))
-    rarity = infer_rarity(raw_item_type, rarity_hint=rarity_hint)
-    slot = infer_slot(raw_item_type)
+    raw_item_type = fix_common_ocr_typos(
+        " ".join(ln.text.strip() for ln in type_lines), ocr_lang=eff_ocr_lang
+    )
+    raw_type_fold = tr_fold(raw_item_type)
+    rarity = infer_rarity(raw_item_type, rarity_hint=rarity_hint, ocr_lang=eff_ocr_lang)
+    slot = infer_slot(raw_item_type, ocr_lang=eff_ocr_lang)
     is_gem = rarity == "gem" or slot == "gem"
-    is_ancestral = bool(re.search(r"\bancestral\b", raw_item_type, flags=re.I))
-    is_sacred = bool(re.search(r"\bsacred\b", raw_item_type, flags=re.I))
+    is_ancestral = bool(re.search(r"\b(?:ancestral|atasal|kadim)\b", raw_type_fold))
+    is_sacred = bool(re.search(r"\b(?:sacred|kutsal)\b", raw_type_fold))
 
     raw_name = " ".join(ln.text.strip() for ln in name_lines)
-    item_name = normalize_item_name(raw_name, is_gem=is_gem, rarity=rarity)
+    item_name = normalize_item_name(raw_name, is_gem=is_gem, rarity=rarity, ocr_lang=eff_ocr_lang)
 
     # 5. Parse optional Quality / Upgrades lines right after Item Power
     quality: int | None = None
@@ -434,39 +633,40 @@ def parse_tooltip(
     upgrades_max: int | None = None
 
     while body_lines:
-        first_clean = fix_common_ocr_typos(body_lines[0].text)
-        m_q = _QUALITY_RE.search(first_clean)
+        first_clean = fix_common_ocr_typos(body_lines[0].text, ocr_lang=eff_ocr_lang)
+        first_fold = tr_fold(first_clean)
+        m_q = _QUALITY_RE.search(first_fold)
         if m_q:
             quality = int(m_q.group(1))
             quality_max = int(m_q.group(3)) if m_q.group(3) else quality
             body_lines = body_lines[1:]
             continue
-        m_u = _UPGRADES_RE.search(first_clean)
+        m_u = _UPGRADES_RE.search(first_fold)
         if m_u:
             upgrades_current = int(m_u.group(1))
             upgrades_max = int(m_u.group(2))
             body_lines = body_lines[1:]
             continue
         # For Gems, skip instructional line 'Can be inserted into equipment with sockets.'
-        if is_gem and re.search(r"can be inserted|sockets\.?$", first_clean, flags=re.I):
+        if is_gem and re.search(r"can be inserted|sockets\.?$|yuvali ekipman|yuvalara yerlestirilebilir", first_fold):
             body_lines = body_lines[1:]
             continue
         break
 
-    # 6. Parse Base Stats (Armor / DPS / Damage per Hit / Attacks per Second)
+    # 6. Parse Base Stats (Armor / Zırh / DPS / Damage per Hit / Attacks per Second)
     stats: list[ItemStat] = []
     consumed = 0
     for idx, ln in enumerate(body_lines):
-        cleaned = fix_common_ocr_typos(ln.text)
+        cleaned = fix_common_ocr_typos(ln.text, ocr_lang=eff_ocr_lang)
         m_arm = _ARMOR_RE.search(cleaned)
         if m_arm:
-            delta = _to_float(m_arm.group(2)) if m_arm.group(2) else None
+            delta = _to_float(m_arm.group(2), ocr_lang=eff_ocr_lang) if m_arm.group(2) else None
             unit = m_arm.group(3).strip() if m_arm.group(3) else None
             stats.append(
                 ItemStat(
                     kind="armor",
                     raw_text=cleaned,
-                    value=_to_float(m_arm.group(1)),
+                    value=_to_float(m_arm.group(1), ocr_lang=eff_ocr_lang),
                     comparison_delta=delta,
                     comparison_unit=unit,
                 )
@@ -476,12 +676,12 @@ def parse_tooltip(
 
         m_dps = _DPS_RE.search(cleaned)
         if m_dps:
-            delta = _to_float(m_dps.group(2)) if m_dps.group(2) else None
+            delta = _to_float(m_dps.group(2), ocr_lang=eff_ocr_lang) if m_dps.group(2) else None
             stats.append(
                 ItemStat(
                     kind="dps",
                     raw_text=cleaned,
-                    value=_to_float(m_dps.group(1)),
+                    value=_to_float(m_dps.group(1), ocr_lang=eff_ocr_lang),
                     comparison_delta=delta,
                     comparison_unit="dps" if delta is not None else None,
                 )
@@ -491,7 +691,8 @@ def parse_tooltip(
 
         m_dph = _DPH_RE.search(cleaned)
         if m_dph:
-            rmin, rmax = _to_float(m_dph.group(1)), _to_float(m_dph.group(2))
+            rmin = _to_float(m_dph.group(1), ocr_lang=eff_ocr_lang)
+            rmax = _to_float(m_dph.group(2), ocr_lang=eff_ocr_lang)
             stats.append(
                 ItemStat(
                     kind="damage_per_hit",
@@ -508,14 +709,14 @@ def parse_tooltip(
                 ItemStat(
                     kind="attacks_per_second",
                     raw_text=cleaned,
-                    value=_to_float(m_aps.group(1)),
+                    value=_to_float(m_aps.group(1), ocr_lang=eff_ocr_lang),
                 )
             )
             consumed = idx + 1
             continue
 
-        # Handle wrapped 'Weapon)' line right after '0.90 Attacks per Second (Slow'
-        if stats and stats[-1].kind == "attacks_per_second" and re.fullmatch(r"weapon\)", cleaned, flags=re.I):
+        # Handle wrapped 'Weapon)' / 'Silah)' line right after '0.90 Attacks per Second (Slow'
+        if stats and stats[-1].kind == "attacks_per_second" and re.fullmatch(r"(?:weapon|silah)\)", tr_fold(cleaned)):
             stats[-1].raw_text = f"{stats[-1].raw_text} {cleaned}"
             consumed = idx + 1
             continue
@@ -538,26 +739,26 @@ def parse_tooltip(
 
     for ln in rest_lines:
         raw = ln.text.strip()
-        cleaned = fix_common_ocr_typos(raw)
+        cleaned = fix_common_ocr_typos(raw, ocr_lang=eff_ocr_lang)
         vis = _inspect_line_visuals(ln, crop_bgr)
 
         if state == "lore":
             continue
 
         if state == "affixes":
-            # Skip Empty Socket lines (never attach to affixes or trigger aspect)
+            # Skip Empty Socket / Boş Yuva lines (never attach to affixes or trigger aspect)
             if _EMPTY_SOCKET_RE.match(cleaned):
                 state = "sockets"
                 continue
 
-            # Pure comparison delta wrapped onto its own line ('(+43)', '+3,556)', '(+5.0%)')
+            # Pure comparison delta wrapped onto its own line ('(+43)', '+3,556)', '(+5.0%)', '(+%12,5)')
             if _COMPARISON_DELTA_ONLY_RE.match(cleaned):
                 if affix_buffers:
                     affix_buffers[-1][0].append(cleaned)
                 continue
 
             # Explicit Legendary Imprinted aspect
-            if re.match(r"^imprinted\s*:", cleaned, flags=re.I):
+            if _IMPRINTED_RE.match(cleaned):
                 state = "aspect"
                 aspect_is_imprinted = True
                 aspect_x1 = ln.bbox.x1
@@ -569,7 +770,7 @@ def parse_tooltip(
             if (
                 rarity in ("unique", "mythic", "legendary")
                 and affix_buffers
-                and (vis.is_orange_or_gold_text or _looks_like_aspect_prose_line(cleaned))
+                and (vis.is_orange_or_gold_text or _looks_like_aspect_prose_line(cleaned, ocr_lang=eff_ocr_lang))
             ):
                 state = "aspect"
                 aspect_is_unique = rarity in ("unique", "mythic")
@@ -577,10 +778,13 @@ def parse_tooltip(
                 aspect_lines.append(cleaned)
                 continue
 
-            # New affix line?
-            if _AFFIX_START_RE.match(cleaned):
+            # New affix line? (Supports EN leading numbers, TR '+%N', 'x%N', TR suffix-number skills, and TR value-dropped lines)
+            if _AFFIX_START_RE.match(cleaned) or (
+                eff_ocr_lang == "tr"
+                and (_is_tr_suffix_skill_line(cleaned) or _is_tr_value_dropped_affix_line(cleaned))
+            ):
                 # Avoid mistaking a trailing range-only line like '117.6]%' or '2,800] (+2,677)' for a new affix
-                if affix_buffers and re.match(r"^[\d,\.]+\]%?(?:\s*\([+-]?[\d,\.%]+?\))?$", cleaned):
+                if affix_buffers and re.match(r"^%?\s*[\d,\.]+%?\]%?(?:\s*\([+-]?%?\s*[\d,\.%]+?\))?$", cleaned):
                     affix_buffers[-1][0].append(cleaned)
                     continue
                 is_ga = vis.has_red_icon and not is_gem
@@ -590,7 +794,9 @@ def parse_tooltip(
                 continue
 
             # Wrapped continuation of current affix?
-            if affix_buffers and _looks_like_affix_continuation(" ".join(affix_buffers[-1][0]), cleaned):
+            if affix_buffers and _looks_like_affix_continuation(
+                " ".join(affix_buffers[-1][0]), cleaned, ocr_lang=eff_ocr_lang
+            ):
                 affix_buffers[-1][0].append(cleaned)
                 continue
 
@@ -620,7 +826,12 @@ def parse_tooltip(
                 continue
 
             # Guard against false aspect transition: sockets NEVER carry '[min - max]' roll ranges, only affixes do!
-            if _AFFIX_START_RE.match(cleaned) and ("[" in cleaned) and not vis.is_orange_or_gold_text and len(aspect_lines) <= 1:
+            if (
+                (_AFFIX_START_RE.match(cleaned) or (eff_ocr_lang == "tr" and _is_tr_suffix_skill_line(cleaned)))
+                and ("[" in cleaned)
+                and not vis.is_orange_or_gold_text
+                and len(aspect_lines) <= 1
+            ):
                 if aspect_lines and affix_buffers:
                     affix_buffers[-1][0].extend(aspect_lines)
                     aspect_lines.clear()
@@ -630,7 +841,7 @@ def parse_tooltip(
                 affix_buffers.append(([cleaned], is_ga, is_ench))
                 continue
 
-            # Socket line right after aspect/unique power (e.g. '+450 Lightning Resistance', 'x20% Shadow Damage Multiplier')
+            # Socket line right after aspect/unique power (e.g. '+450 Lightning Resistance', 'x%20 Gölge Hasarı Çarpanı')
             if _SOCKET_START_RE.match(cleaned) and not vis.is_orange_or_gold_text and "[" not in cleaned:
                 state = "sockets"
                 socket_buffers.append([cleaned])
@@ -659,23 +870,23 @@ def parse_tooltip(
                 socket_buffers[-1].append(cleaned)
 
     affixes = [
-        _parse_affix_text(" ".join(buf), is_ga=is_ga, is_enchanted=is_ench)
+        _parse_affix_text(" ".join(buf), is_ga=is_ga, is_enchanted=is_ench, ocr_lang=eff_ocr_lang)
         for buf, is_ga, is_ench in affix_buffers
     ]
 
     aspect: Aspect | None = None
     if aspect_lines:
-        aspect_text = fix_common_ocr_typos(" ".join(aspect_lines))
+        aspect_text = fix_common_ocr_typos(" ".join(aspect_lines), ocr_lang=eff_ocr_lang)
         # Strip leading OCR'd starburst/bullet icon ('+ Every consecutive...' -> 'Every consecutive...')
         aspect_text = re.sub(r"^[+\*•·\u2736\u2738]+\s+", "", aspect_text).strip()
         aspect = Aspect(
             text=aspect_text,
             is_imprinted=aspect_is_imprinted,
             is_unique_power=aspect_is_unique,
-            values=_extract_aspect_values(aspect_text),
+            values=_extract_aspect_values(aspect_text, ocr_lang=eff_ocr_lang),
         )
 
-    sockets = [_parse_socket_text(" ".join(buf)) for buf in socket_buffers]
+    sockets = [_parse_socket_text(" ".join(buf), ocr_lang=eff_ocr_lang) for buf in socket_buffers]
 
     return Item(
         name=item_name,

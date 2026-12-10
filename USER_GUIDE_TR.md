@@ -8,7 +8,7 @@
 
 1. GitHub Releases sayfasından **`SanctumForge-Windows-Portable.zip`** dosyasını indir ve bir klasöre çıkar:  
    **[Son Sürümü İndir (`releases/latest`)](https://github.com/beyazitisk/d4buildwatcher/releases/latest)**
-2. Klasör içindeki **`SanctumForge.exe`** dosyasına çift tıkla.
+2. Klasör içindeki **`SanctumForge.exe`** dosyasına çift tıkla — ilk açılışta **5 adımlı Etkileşimli Başlangıç Sihirbazı** otomatik açılır (dil, oyun OCR dili, DLC, 3 D4 ayarı, build aktarımı, canlı F2/F3 kart önizleme). İstediğin zaman Kontrol Merkezi üst çubuğundaki **`? Eğitim`** butonundan tekrar açabilirsin.
 3. Windows saat yanındaki sistem tepsisinde kırmızı/altın **`D4`** simgesi görünür:
    - **`D4` simgesine çift tıkla:** **Kontrol Merkezi** açılır.
    - **`D4` simgesine sağ tıkla:** Hızlı menü (Build, Katılık Modu, Ayarlar, Çıkış) açılır.
@@ -25,7 +25,7 @@ Overlay'in oyun üstünde görünmesi ve tüm statların doğru okunması için 
 2. **Options → Gameplay:** **`Advanced Tooltip Information`** → **AÇIK (ON)**
 3. **Options → Gameplay:** **`Advanced Tooltip Compare`** → **AÇIK (ON)** *(`Shift + F2` ile üstündeki eşyayla yan yana karşılaştırma için).*
 
-> **Dil Notu:** Diablo IV eşya metinleri İngilizce okunur (OCR motoru İngilizce eşya pencerelerine ayarlıdır), ancak SanctumForge'un tüm kararları, arayüzü, craft yönlendirmeleri ve rehberleri **tamamen Türkçe** çalışır.
+> **Dil Notu (Bağımsız Arayüz & Oyun OCR Dili):** SanctumForge arayüz dili (`TR` / `EN`) ile Diablo IV oyun içi eşya okuma dili (**Oyun İçi Kart Dili / OCR**: **`İngilizce`** [varsayılan, %100 doğruluk] veya **`Türkçe Beta`** — Windows WinRT `tr-TR`) birbirinden tamamen bağımsızdır. Türkçe oyun kartlarını okusan bile tüm İngilizce Maxroll / Mobalytics build profilleriyle doğrudan eşleşir!
 
 ---
 

@@ -38,6 +38,7 @@ from d4companion.live import (
 from d4companion.models import Item
 from d4companion.overlay.control_center import ControlCenterDialog
 from d4companion.overlay.monitor_utils import place_helper_on_secondary_monitor
+from d4companion.overlay.onboarding_wizard import OnboardingWizardDialog
 from d4companion.overlay.overlay_window import MiniHudStrip, OverlayCard
 from d4companion.overlay.paragon_helper import ParagonHelperWindow
 from d4companion.overlay.poe2_helpers import (
@@ -219,6 +220,9 @@ class CompanionController:
 
         self.dlc_adaptation: DlcBuildAdaptation | None = None
         self.lang = self.settings.language
+        self.game_ocr_language: str = (
+            self.settings.game_ocr_language if self.settings.game_ocr_language in ("en", "tr") else "en"
+        )
         self.active_character = self.settings.active_character or "Default"
         self.triage_full_card = bool(self.settings.triage_full_card)
         self.event_alerts = bool(self.settings.event_alerts)
@@ -230,12 +234,14 @@ class CompanionController:
         self._scan_lock = threading.Lock()
         self._scanner_lock = threading.Lock()
         self._scanner: TooltipScanner | None = None
+        self._scanner_ocr_lang: str = self.game_ocr_language
         self._last_triage_fp: str | None = None
         self._last_card_fp: str | None = None
         self._last_card_item_key: tuple[str, str] | None = None
         self._hotkeys_started: bool = False
         self._last_event_alert_key: str | None = None
         self._control_center: ControlCenterDialog | None = None
+        self._onboarding_wizard: OnboardingWizardDialog | None = None
 
         self.ledger = GearLedger(ledger_path) if ledger_path is not None else GearLedger()
         self.codex = CodexTracker()
@@ -396,13 +402,22 @@ class CompanionController:
 
     def _get_scanner(self) -> TooltipScanner:
         with self._scanner_lock:
-            expected_name = "winrt" if self.engine_name == "winrt" else "rapidocr_d4"
-            if self._scanner is None or self._scanner.backend.name != expected_name:
+            ocr_lang = self.game_ocr_language if self.game_ocr_language in ("en", "tr") else "en"
+            # RapidOCR D4 ONNX model is English-charset only; Turkish OCR uses WinRT (tr-TR) automatically.
+            effective_engine = "winrt" if ocr_lang == "tr" else self.engine_name
+            expected_name = "winrt" if effective_engine == "winrt" else "rapidocr_d4"
+            if (
+                self._scanner is None
+                or self._scanner.backend.name != expected_name
+                or self._scanner_ocr_lang != ocr_lang
+            ):
                 self._scanner = TooltipScanner(
-                    engine=self.engine_name,
+                    engine=effective_engine,
                     ledger=self.ledger,
                     codex_tracker=self.codex,
+                    ocr_lang=ocr_lang,
                 )
+                self._scanner_ocr_lang = ocr_lang
             return self._scanner
 
     def _on_tray_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
@@ -498,6 +513,13 @@ class CompanionController:
             panels_menu.addAction(act_nxt_sk)
 
         panels_menu.addSeparator()
+        if not is_p2:
+            act_wiz = QAction(
+                "? Hızlı Eğitim / Sihirbaz" if lang == "tr" else "? Quick Tutorial / Onboarding",
+                panels_menu,
+            )
+            act_wiz.triggered.connect(self.open_onboarding_wizard)
+            panels_menu.addAction(act_wiz)
         act_hide = QAction(tr("tray_hide_overlay", lang), panels_menu)
         act_hide.triggered.connect(self.overlay.hide)
         panels_menu.addAction(act_hide)
@@ -603,6 +625,22 @@ class CompanionController:
             al.triggered.connect(lambda _=False, c=code: self._set_language(c))
             l_grp.addAction(al)
             lang_sub.addAction(al)
+
+        ocr_lang_sub = set_menu.addMenu(
+            "Oyun Dili (OCR)" if lang == "tr" else "Game Text Language (OCR)"
+        )
+        ocr_lang_sub.setStyleSheet(DESKTOP_THEME_QSS)
+        ol_grp = QActionGroup(ocr_lang_sub)
+        ol_grp.setExclusive(True)
+        for ocode, olabel in (
+            ("en", "İngilizce / English (Önerilen)" if lang == "tr" else "English (Recommended)"),
+            ("tr", "Türkçe / Turkish (Beta — WinRT)" if lang == "tr" else "Turkish (Beta — WinRT)"),
+        ):
+            aol = QAction(olabel, ocr_lang_sub, checkable=True)
+            aol.setChecked(self.game_ocr_language == ocode)
+            aol.triggered.connect(lambda _=False, c=ocode: self._set_game_ocr_language(c))
+            ol_grp.addAction(aol)
+            ocr_lang_sub.addAction(aol)
 
         dlc_sub = set_menu.addMenu(tr("tray_dlc", lang))
         dlc_sub.setStyleSheet(DESKTOP_THEME_QSS)
@@ -757,6 +795,7 @@ class CompanionController:
                 existing.next_skill_hotkey = self.next_skill_hotkey_spec
                 existing.trade_hotkey = self.trade_hotkey_spec
                 existing.lang = self.lang
+                existing.game_ocr_language = self.game_ocr_language
                 existing.game_mode = self.game_mode
                 existing.effective_game = self.effective_game
                 existing.triage_enabled = self.triage_enabled
@@ -782,6 +821,7 @@ class CompanionController:
             lang=self.lang,
             torment_tier=self.settings.torment_tier,
             engine_name=self.engine_name,
+            game_ocr_language=self.game_ocr_language,
             loot_strictness=self.loot_strictness,
             overlay_compact_mode=self.overlay_compact_mode,
             overlay_manual_dismiss=self.overlay_manual_dismiss,
@@ -828,6 +868,8 @@ class CompanionController:
             on_toggle_voh=self._toggle_voh,
             on_toggle_loh=self._toggle_loh,
             on_set_language=self._set_language,
+            on_set_game_ocr_language=self._set_game_ocr_language,
+            on_open_onboarding=self.open_onboarding_wizard,
             on_set_engine=self._set_engine,
             on_set_strictness=self._set_strictness,
             on_toggle_overlay_compact=self._toggle_overlay_compact,
@@ -871,6 +913,64 @@ class CompanionController:
         if self._control_center is not None:
             self._control_center = None
             self._rebuild_tray_menu()
+
+    def open_onboarding_wizard(self) -> None:
+        existing = self._onboarding_wizard
+        if existing is not None:
+            try:
+                existing.showNormal()
+                existing.raise_()
+                existing.activateWindow()
+                return
+            except RuntimeError:
+                self._onboarding_wizard = None
+
+        wiz = OnboardingWizardDialog(
+            builds_dir=self.builds_dir,
+            lang=self.lang,
+            game_ocr_language=self.game_ocr_language,
+            dlc_config=self.dlc_config,
+            loot_strictness=self.loot_strictness,
+            prefer_secondary_monitor=self.prefer_secondary_monitor,
+            bridge_port=self.bridge_port,
+            scan_hotkey=self.hotkey_spec,
+            triage_hotkey=self.triage_hotkey_spec,
+            skill_hotkey=self.skill_hotkey_spec,
+            paragon_hotkey=self.paragon_hotkey_spec,
+            next_skill_hotkey=self.next_skill_hotkey_spec,
+            on_set_language=self._set_language,
+            on_set_game_ocr_language=self._set_game_ocr_language,
+            on_toggle_voh=self._toggle_voh,
+            on_toggle_loh=self._toggle_loh,
+            on_toggle_prefer_secondary=self._toggle_prefer_secondary_monitor,
+            on_set_strictness=self._set_strictness,
+            on_activate_build=self._set_active_build,
+            on_test_demo_card=lambda ev: self.overlay.show_evaluation(
+                ev, elapsed_ms=48.0, duration_ms=5200, compact=True
+            ),
+            on_finished_onboarding=self._on_onboarding_finished,
+        )
+        wiz.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self._onboarding_wizard = wiz
+        wiz.finished.connect(self._on_onboarding_closed)
+        wiz.destroyed.connect(self._on_onboarding_closed)
+        place_helper_on_secondary_monitor(
+            wiz,
+            prefer_secondary=self.prefer_secondary_monitor,
+            role="center",
+        )
+        wiz.show()
+        wiz.raise_()
+        wiz.activateWindow()
+
+    def _on_onboarding_closed(self, *_args) -> None:
+        self._onboarding_wizard = None
+
+    def _on_onboarding_finished(self, open_hub: bool) -> None:
+        self.settings.onboarding_seen = True
+        self.settings.save()
+        if open_hub:
+            self.open_control_center(initial_page=0)
 
     def _on_f4_hotkey(self) -> None:
         if self.effective_game == "poe2":
@@ -1396,6 +1496,47 @@ class CompanionController:
             duration_ms=2400,
         )
 
+    def _set_game_ocr_language(self, code: str) -> None:
+        clean = code if code in ("en", "tr") else "en"
+        self.game_ocr_language = clean
+        self.settings.game_ocr_language = clean
+        self.settings.save()
+        with self._scanner_lock:
+            self._scanner = None
+        self._rebuild_tray_menu()
+        if self._control_center is not None:
+            try:
+                self._control_center.game_ocr_language = clean
+            except RuntimeError:
+                pass
+        if clean == "tr":
+            from d4companion.ocr.winrt_backend import is_winrt_language_available
+
+            if is_winrt_language_available("tr-TR"):
+                detail = (
+                    "Türkçe oyun kartı okuma (WinRT tr-TR) aktif — arayüz dilinden bağımsızdır."
+                    if self.lang == "tr"
+                    else "Turkish in-game tooltip OCR (WinRT tr-TR) enabled — independent of UI language."
+                )
+            else:
+                detail = (
+                    "Türkçe OCR aktif ancak Windows'ta 'Türkçe (tr-TR)' OCR dil paketi görünmüyor! "
+                    "Ayarlar → Dil → Türkçe paketini eklemen önerilir."
+                    if self.lang == "tr"
+                    else "Turkish OCR enabled, but Windows 'tr-TR' OCR pack was not detected in WinRT."
+                )
+        else:
+            detail = (
+                "İngilizce oyun kartı okuma (Önerilen — %100 doğruluk) aktif."
+                if self.lang == "tr"
+                else "English in-game tooltip OCR (Recommended) enabled."
+            )
+        self.overlay.show_notice(
+            "Oyun Dili (OCR) Güncellendi" if self.lang == "tr" else "Game OCR Language Updated",
+            detail,
+            duration_ms=3400,
+        )
+
     def _on_triage_hotkey(self) -> None:
         self._toggle_triage_mode(not self.triage_enabled)
 
@@ -1567,6 +1708,8 @@ class CompanionController:
         if self.bridge_enabled:
             self.local_bridge.start()
         self._refresh_mini_hud()
+        if not self.settings.onboarding_seen and self.effective_game != "poe2":
+            QTimer.singleShot(350, self.open_onboarding_wizard)
         if ok:
             if self.effective_game == "poe2":
                 b_lbl = self.active_poe2_build.name if self.active_poe2_build else "—"
@@ -1676,6 +1819,7 @@ class CompanionController:
                 character=self.active_character,
                 dlc_config=self.dlc_config,
                 lang=self.lang,
+                ocr_lang=self.game_ocr_language,
                 other_builds=other_builds,
                 strictness=self.loot_strictness,
             )
@@ -1931,6 +2075,12 @@ class CompanionController:
             except RuntimeError:
                 pass
             self._control_center = None
+        if self._onboarding_wizard is not None:
+            try:
+                self._onboarding_wizard.close()
+            except RuntimeError:
+                pass
+            self._onboarding_wizard = None
         self.skill_helper.hide()
         self.paragon_helper.hide_game_overlay()
         self.paragon_helper.hide()

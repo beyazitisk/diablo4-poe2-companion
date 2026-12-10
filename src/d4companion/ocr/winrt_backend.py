@@ -28,12 +28,33 @@ _DIACRITIC_FOLD = str.maketrans(
 )
 
 
+def is_winrt_language_available(lang_tag: str) -> bool:
+    """Return True if Windows.Media.Ocr has a recognizer installed for lang_tag (e.g. 'tr-TR', 'en-US')."""
+    tag = (lang_tag or "").strip()
+    if not tag:
+        return False
+    try:
+        from winrt.windows.globalization import Language
+        from winrt.windows.media.ocr import OcrEngine
+
+        if OcrEngine.is_language_supported(Language(tag)):
+            return True
+        prefix = tag.split("-")[0].lower()
+        for avail in list(OcrEngine.available_recognizer_languages):
+            if avail.language_tag.lower().startswith(prefix):
+                return True
+        return False
+    except Exception:
+        return False
+
+
 def _clean_winrt_text(raw: str, fold_diacritics: bool) -> str:
     text = raw.translate(_DIACRITIC_FOLD) if fold_diacritics else raw
-    # Normalize WinRT spacing around commas, decimals, signs, and %
+    # Normalize WinRT spacing around commas, decimals, signs, and % (both EN '14 %' and TR '+% 14')
     text = re.sub(r"(?<=\d)\s*,\s*(?=\d)", ",", text)
     text = re.sub(r"(?<=\d)\s*\.\s*(?=\d)", ".", text)
     text = re.sub(r"(?<=\d)\s+%", "%", text)
+    text = re.sub(r"([+xX\-\[])\s*%\s+(?=\d)", r"\1%", text)
     text = re.sub(r"(?<=\()\s*-\s*(?=\d)", "-", text)
     text = re.sub(r"\s+", " ", text).strip()
     return text
@@ -41,7 +62,7 @@ def _clean_winrt_text(raw: str, fold_diacritics: bool) -> str:
 
 def _needs_dropped_word_retry(line: OcrLine, img_w: int) -> bool:
     """Detect a WinRT affix line where the value/range was read but the stat name words were dropped
-    (e.g. '• +174 [153-255]', '• +87 +[83 - 99]', '+1,591')."""
+    (e.g. '• +174 [153-255]', '• +87 +[83 - 99]', '+1,591', '+%14 [%10 - %18]')."""
     txt = line.text.strip()
     if len(txt) < 4 or line.bbox.x1 > (img_w - 45):
         return False
@@ -49,11 +70,11 @@ def _needs_dropped_word_retry(line: OcrLine, img_w: int) -> bool:
     # Ignore pure comparison deltas like '(+43)' or range-only lines like '[30 -'
     if stripped.startswith(("(", "[")):
         return False
-    if not re.match(r"^[+xX]\s*\d[\d,\.]*%?(?:\s|$|\[)", stripped):
+    if not re.match(r"^[+xX]\s*%?\s*\d[\d,\.]*%?(?:\s|$|\[)", stripped):
         return False
     no_rng = re.sub(r"\[[^\]]*\]?", "", stripped)
-    no_delta = re.sub(r"\([+-]?[\d,\.%]+?\)", "", no_rng)
-    words = re.findall(r"[A-Za-z]{3,}", no_delta)
+    no_delta = re.sub(r"\([+-]?%?\s*[\d,\.%]+?\)", "", no_rng)
+    words = re.findall(r"[A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîû]{3,}", no_delta)
     return len(words) == 0
 
 
@@ -82,13 +103,20 @@ class WinRtOcrBackend:
         scale: float = 2.0,
         invert_max_channel: bool = True,
         preferred_language: str = "en-US",
+        fold_diacritics: bool | None = None,
     ) -> None:
         self.scale = scale
         self.invert_max_channel = invert_max_channel
         self.preferred_language = preferred_language
         self._warnings: list[str] = []
         self._engine, self._language = self._init_engine(preferred_language)
-        self._fold_diacritics = not (self._language or "").lower().startswith("en")
+        if fold_diacritics is not None:
+            self._fold_diacritics = bool(fold_diacritics)
+        elif preferred_language.lower().startswith("tr"):
+            # Preserve Turkish diacritics (ğ, ş, ı, İ, ö, ü, ç) when reading Turkish tooltips
+            self._fold_diacritics = False
+        else:
+            self._fold_diacritics = not (self._language or "").lower().startswith("en")
 
     def _init_engine(self, preferred: str) -> tuple[Any, str]:
         try:
@@ -99,22 +127,23 @@ class WinRtOcrBackend:
                 "WinRT OCR packages are not installed. Install winrt-Windows.Media.Ocr on Windows."
             ) from exc
 
-        # 1. Try preferred language (default en-US)
+        # 1. Try exact preferred language (e.g. en-US or tr-TR)
         lang = Language(preferred)
         if OcrEngine.is_language_supported(lang):
             engine = OcrEngine.try_create_from_language(lang)
             if engine is not None:
                 return engine, preferred
 
-        # 2. Try any available English recognizer
+        # 2. Try any available recognizer sharing the preferred primary language prefix
+        pref_prefix = preferred.split("-")[0].lower()
         available = list(OcrEngine.available_recognizer_languages)
         for avail in available:
-            if avail.language_tag.lower().startswith("en"):
+            if avail.language_tag.lower().startswith(pref_prefix):
                 engine = OcrEngine.try_create_from_language(avail)
                 if engine is not None:
                     return engine, avail.language_tag
 
-        # 3. Fallback to user profile language with warning
+        # 3. Fallback to user profile language with clear warning
         engine = OcrEngine.try_create_from_user_profile_languages()
         if engine is None:
             raise RuntimeError("No Windows OCR language pack is available on this system.")
@@ -122,7 +151,7 @@ class WinRtOcrBackend:
         used_tag = engine.recognizer_language.language_tag
         self._warnings.append(
             f"Windows OCR language '{preferred}' is not installed; fell back to '{used_tag}'. "
-            "Installing the Windows English (United States) language pack will further improve accuracy."
+            f"Installing the Windows '{preferred}' language pack will further improve accuracy."
         )
         return engine, used_tag
 
@@ -205,7 +234,7 @@ class WinRtOcrBackend:
             )
             # Accept retried line only if it genuinely recovered at least one alphabetic stat word
             no_rng = re.sub(r"\[[^\]]*\]?", "", joined)
-            if len(re.findall(r"[A-Za-z]{3,}", no_rng)) >= 1:
+            if len(re.findall(r"[A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîû]{3,}", no_rng)) >= 1:
                 lines[idx] = OcrLine(
                     text=joined,
                     raw_text=joined,

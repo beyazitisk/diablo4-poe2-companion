@@ -60,9 +60,13 @@ class TooltipScanner:
         owns_dlc: bool = False,
         dlc_config: DlcConfig | None = None,
         lang: str = "en",
+        ocr_lang: str = "en",
         strictness: LootStrictness = "balanced",
         **backend_kwargs,
     ) -> None:
+        self.ocr_lang = "tr" if (ocr_lang or "").strip().lower() == "tr" else "en"
+        if backend is None and engine.strip().lower() == "winrt" and self.ocr_lang == "tr":
+            backend_kwargs.setdefault("preferred_language", "tr-TR")
         self.backend = backend if backend is not None else create_ocr_backend(engine, **backend_kwargs)
         self.build = build.with_stage(stage) if (build is not None and stage) else build
         self.ledger = ledger
@@ -87,6 +91,7 @@ class TooltipScanner:
         owns_dlc: bool | None = None,
         dlc_config: DlcConfig | None = None,
         lang: str | None = None,
+        ocr_lang: str | None = None,
         other_builds: list[BuildProfile] | None = None,
         strictness: LootStrictness | None = None,
     ) -> ScanResult:
@@ -115,6 +120,11 @@ class TooltipScanner:
             else (DlcConfig.from_bool(owns_dlc) if owns_dlc is not None else self.dlc_config)
         )
         effective_lang = lang if lang is not None else self.lang
+        effective_ocr_lang = (
+            ("tr" if ocr_lang.strip().lower() == "tr" else "en")
+            if ocr_lang is not None
+            else self.ocr_lang
+        )
         effective_strictness: LootStrictness = (
             strictness if strictness is not None else self.strictness
         )
@@ -127,6 +137,7 @@ class TooltipScanner:
                 crop_bgr=tt.crop,
                 rarity_hint=tt.rarity_hint,
                 is_equipped_hint=tt.is_equipped,
+                ocr_lang=effective_ocr_lang,
             )
             items.append(item)
 
@@ -274,6 +285,7 @@ class TooltipScanner:
         owns_dlc: bool | None = None,
         dlc_config: DlcConfig | None = None,
         lang: str | None = None,
+        ocr_lang: str | None = None,
         other_builds: list[BuildProfile] | None = None,
         strictness: LootStrictness | None = None,
     ) -> ScanResult:
@@ -302,6 +314,7 @@ class TooltipScanner:
             owns_dlc=owns_dlc,
             dlc_config=dlc_config,
             lang=lang,
+            ocr_lang=ocr_lang,
             other_builds=other_builds,
             strictness=strictness,
         )

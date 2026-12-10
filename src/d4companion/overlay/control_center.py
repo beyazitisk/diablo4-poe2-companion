@@ -368,6 +368,7 @@ class ControlCenterDialog(QDialog):
         lang: str = "en",
         torment_tier: int = 1,
         engine_name: str = "winrt",
+        game_ocr_language: str = "en",
         loot_strictness: str = "balanced",
         overlay_compact_mode: bool = True,
         overlay_manual_dismiss: bool = True,
@@ -414,6 +415,8 @@ class ControlCenterDialog(QDialog):
         on_toggle_voh: Callable[[bool], None] | None = None,
         on_toggle_loh: Callable[[bool], None] | None = None,
         on_set_language: Callable[[str], None] | None = None,
+        on_set_game_ocr_language: Callable[[str], None] | None = None,
+        on_open_onboarding: Callable[[], None] | None = None,
         on_set_engine: Callable[[str], None] | None = None,
         on_set_strictness: Callable[[str], None] | None = None,
         on_toggle_overlay_compact: Callable[[bool], None] | None = None,
@@ -458,6 +461,7 @@ class ControlCenterDialog(QDialog):
         self.lang = lang
         self.torment_tier = torment_tier
         self.engine_name = engine_name
+        self.game_ocr_language = game_ocr_language if game_ocr_language in ("en", "tr") else "en"
         self.loot_strictness = (
             loot_strictness if loot_strictness in ("relaxed", "balanced", "strict") else "balanced"
         )
@@ -511,6 +515,8 @@ class ControlCenterDialog(QDialog):
         self._cb_toggle_voh = on_toggle_voh
         self._cb_toggle_loh = on_toggle_loh
         self._cb_set_language = on_set_language
+        self._cb_set_game_ocr_language = on_set_game_ocr_language
+        self._cb_open_onboarding = on_open_onboarding
         self._cb_set_engine = on_set_engine
         self._cb_set_strictness = on_set_strictness
         self._cb_toggle_overlay_compact = on_toggle_overlay_compact
@@ -842,6 +848,18 @@ class ControlCenterDialog(QDialog):
             if adapt_info is not None and adapt_info.changes:
                 dlc_pill.setToolTip("\n".join(f"• {c}" for c in adapt_info.changes))
             tb_l.addWidget(dlc_pill)
+
+        # Re-open Interactive Tutorial / Onboarding Wizard anytime
+        if not is_poe2:
+            self._tutorial_btn = QPushButton("? Eğitim" if tr_mode else "? Tutorial")
+            self._tutorial_btn.setToolTip(
+                "5 adımlı etkileşimli başlangıç sihirbazını tekrar aç"
+                if tr_mode
+                else "Reopen the 5-step interactive onboarding tutorial"
+            )
+            self._tutorial_btn.setFixedWidth(82)
+            self._tutorial_btn.clicked.connect(self._on_open_onboarding_click)
+            tb_l.addWidget(self._tutorial_btn)
 
         # Instant TR / EN Switch Pill right in top bar
         lang_btn = QPushButton("TR" if self.lang == "en" else "EN")
@@ -2569,6 +2587,45 @@ class ControlCenterDialog(QDialog):
         erow.addStretch(1)
         c2l.addLayout(erow)
 
+        # Independent In-Game OCR Language (EN / TR) — independent of App UI language!
+        orow = QHBoxLayout()
+        orow.addWidget(
+            QLabel(
+                "Oyun İçi Kart Dili (OCR):" if self.lang == "tr" else "In-Game Text Language (OCR):"
+            )
+        )
+        self._ocr_lang_cb = QComboBox()
+        self._ocr_lang_cb.addItem(
+            "İngilizce / English (Önerilen — %100 Doğruluk)"
+            if self.lang == "tr"
+            else "English (Recommended — 100% Accuracy)",
+            "en",
+        )
+        self._ocr_lang_cb.addItem(
+            "Türkçe / Turkish (Beta — WinRT tr-TR)"
+            if self.lang == "tr"
+            else "Turkish (Beta — WinRT tr-TR)",
+            "tr",
+        )
+        self._ocr_lang_cb.setCurrentIndex(0 if self.game_ocr_language == "en" else 1)
+        self._ocr_lang_cb.currentIndexChanged.connect(
+            lambda _i: self._on_ocr_lang_pick(str(self._ocr_lang_cb.currentData() or "en"))
+        )
+        orow.addWidget(self._ocr_lang_cb)
+        orow.addStretch(1)
+        c2l.addLayout(orow)
+
+        ocr_hint = QLabel(
+            "Not: Arayüz dili (TR/EN) ile oyun içi eşya okuma dili birbirinden tamamen bağımsızdır. "
+            "Türkçe oyun seçildiğinde otomatik olarak Windows WinRT (tr-TR) kullanılır."
+            if self.lang == "tr"
+            else "Note: App UI language and in-game OCR language are completely independent. "
+            "Turkish OCR automatically uses Windows WinRT (tr-TR)."
+        )
+        ocr_hint.setWordWrap(True)
+        ocr_hint.setStyleSheet("color: #8f857a; font-size: 10.5px;")
+        c2l.addWidget(ocr_hint)
+
         # Loot Evaluation Strictness (Relaxed / Balanced / Strict)
         srow = QHBoxLayout()
         srow.addWidget(
@@ -2877,6 +2934,18 @@ class ControlCenterDialog(QDialog):
         self.engine_name = str(engine_key)
         if self._cb_set_engine is not None:
             self._cb_set_engine(self.engine_name)
+
+    def _on_ocr_lang_pick(self, code: str) -> None:
+        clean = code if code in ("en", "tr") else "en"
+        if clean == self.game_ocr_language:
+            return
+        self.game_ocr_language = clean
+        if self._cb_set_game_ocr_language is not None:
+            self._cb_set_game_ocr_language(clean)
+
+    def _on_open_onboarding_click(self) -> None:
+        if self._cb_open_onboarding is not None:
+            self._cb_open_onboarding()
 
     def _call_opt(self, cb: Callable[[bool], None] | None, val: bool, attr: str) -> None:
         setattr(self, attr, val)

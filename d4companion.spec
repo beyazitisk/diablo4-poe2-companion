@@ -20,6 +20,7 @@ datas = [
     (str(ROOT / "src" / "d4companion" / "data" / "skill_notes.yaml"), "d4companion/data"),
     (str(ROOT / "src" / "d4companion" / "data" / "season_blessings.yaml"), "d4companion/data"),
     (str(ROOT / "src" / "d4companion" / "data" / "paragon_layouts.json"), "d4companion/data"),
+    (str(ROOT / "src" / "d4companion" / "parsing" / "tr_catalog.yaml"), "d4companion/parsing"),
     (str(ROOT / "builds"), "builds"),
     (str(ROOT / "models"), "models"),
 ] + collect_data_files("rapidocr_onnxruntime")

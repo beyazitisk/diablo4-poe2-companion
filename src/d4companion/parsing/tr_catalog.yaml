@@ -1,0 +1,310 @@
+# Diablo IV Turkish (tr-TR) Localization Catalog for SanctumForge
+# Maps official Blizzard Diablo IV Turkish tooltip terminology to SanctumForge's
+# canonical English keys so ALL English Maxroll / Mobalytics / D4Builds profiles
+# evaluate Turkish in-game tooltips identically with zero build duplication.
+
+rarities:
+  mitik: mythic
+  eşsiz: unique
+  benzersiz: unique
+  efsanevi: legendary
+  nadir: rare
+  ender: rare
+  sihirli: magic
+  büyülü: magic
+  sıradan: common
+  normal: common
+  mücevher: gem
+  taş: gem
+
+# Ordered from most specific (two-handed) to general (one-handed)
+slots:
+  - ["iki elli", two_handed_weapon]
+  - ["çift elli", two_handed_weapon]
+  - ["sırıklı silah", two_handed_weapon]
+  - ["çeyrek asa", two_handed_weapon]
+  - ["arbalet", two_handed_weapon]
+  - ["tatar yayı", two_handed_weapon]
+  - ["yay", two_handed_weapon]
+  - ["kargı", two_handed_weapon]
+  - ["glave", two_handed_weapon]
+  - ["asa", two_handed_weapon]
+  - ["miğfer", helm]
+  - ["başlık", helm]
+  - ["göğüs zırhı", chest]
+  - ["gövde zırhı", chest]
+  - ["göğüslük", chest]
+  - ["zırh", chest]
+  - ["eldiven", gloves]
+  - ["pantolon", pants]
+  - ["tozluk", pants]
+  - ["çizme", boots]
+  - ["bot", boots]
+  - ["muska", amulet]
+  - ["tılsım", amulet]
+  - ["kolye", amulet]
+  - ["yüzük", ring]
+  - ["kalkan", offhand]
+  - ["odak", offhand]
+  - ["totem", offhand]
+  - ["tek elli", one_handed_weapon]
+  - ["kılıç", one_handed_weapon]
+  - ["balta", one_handed_weapon]
+  - ["gürz", one_handed_weapon]
+  - ["hançer", one_handed_weapon]
+  - ["değnek", one_handed_weapon]
+  - ["tırpan", one_handed_weapon]
+  - ["kabus mührü", nightmare_sigil]
+  - ["mühür", nightmare_sigil]
+  - ["mücevher", gem]
+
+# Turkish affix labels & Blizzard/community phrasing aliases -> canonical key from AFFIX_CATALOG
+affixes:
+  # Core Attributes
+  güç: strength
+  kuvvet: strength
+  zekâ: intelligence
+  zeka: intelligence
+  irade: willpower
+  çeviklik: dexterity
+  tüm nitelikler: all_stats
+  tüm özellikler: all_stats
+  bütün nitelikler: all_stats
+  bütün özellikler: all_stats
+
+  # Defensive
+  maksimum can: maximum_life
+  azami can: maximum_life
+  en yüksek can: maximum_life
+  zırh: armor
+  toplam zırh: total_armor
+  vuruşta can: life_on_hit
+  vuruş başına can: life_on_hit
+  can yenilenmesi: life_regeneration
+  saniye başına can: life_per_second
+  saniyede can: life_per_second
+  öldürmede can: life_on_kill
+  öldürme başına can: life_on_kill
+  bariyer üretimi: barrier_generation
+  kalkan üretimi: barrier_generation
+  tahkimat üretimi: fortify_generation
+  pekiştirme üretimi: fortify_generation
+  kaçınma şansı: dodge_chance
+  kaçınma ihtimali: dodge_chance
+  sıyrılma şansı: dodge_chance
+  alınan iyileştirme: healing_received
+  iyileştirme alımı: healing_received
+  iksir kapasitesi: potion_capacity
+  maksimum tüm elementlere direnç: maximum_resistance_to_all_elements
+  tüm elementlere maksimum direnç: maximum_resistance_to_all_elements
+  tüm elementlere direnç: resistance_to_all_elements
+  tüm element direnci: resistance_to_all_elements
+  tüm dirençler: resistance_to_all_elements
+  ateş direnci: fire_resistance
+  buz direnci: cold_resistance
+  soğuk direnci: cold_resistance
+  yıldırım direnci: lightning_resistance
+  şimşek direnci: lightning_resistance
+  zehir direnci: poison_resistance
+  gölge direnci: shadow_resistance
+  hasar azaltma: damage_reduction
+  yakındaki düşmanlardan hasar azaltma: damage_reduction_from_close_enemies
+  yakın düşmanlardan hasar azaltma: damage_reduction_from_close_enemies
+  uzaktaki düşmanlardan hasar azaltma: damage_reduction_from_distant_enemies
+  uzak düşmanlardan hasar azaltma: damage_reduction_from_distant_enemies
+  tahkimatlıyken hasar azaltma: damage_reduction_while_fortified
+  pekiştirilmişken hasar azaltma: damage_reduction_while_fortified
+  yaralıyken hasar azaltma: damage_reduction_while_injured
+  dikenler: thorns
+  diken hasarı: thorns
+
+  # Offensive
+  silah hasarı: weapon_damage
+  hasar: damage
+  tüm hasar çarpanı: all_damage_multiplier
+  fiziksel hasar çarpanı: physical_damage_multiplier
+  ateş hasarı çarpanı: fire_damage_multiplier
+  buz hasarı çarpanı: cold_damage_multiplier
+  soğuk hasarı çarpanı: cold_damage_multiplier
+  yıldırım hasarı çarpanı: lightning_damage_multiplier
+  zehir hasarı çarpanı: poison_damage_multiplier
+  gölge hasarı çarpanı: shadow_damage_multiplier
+  saldırı hızı: attack_speed
+  kritik vuruş şansı: critical_strike_chance
+  kritik vuruş ihtimali: critical_strike_chance
+  kritik şans: critical_strike_chance
+  kritik vuruş hasarı: critical_strike_damage
+  kritik vuruş hasarı çarpanı: critical_strike_damage
+  kritik hasar: critical_strike_damage
+  toprak becerileriyle kritik vuruş hasarı: critical_strike_damage_with_earth_skills
+  savunmasız hasarı: vulnerable_damage
+  savunmasız hasarı çarpanı: vulnerable_damage
+  savunmasız düşmanlara hasar: vulnerable_damage
+  hassas hasar: vulnerable_damage
+  hassas düşmanlara hasar: vulnerable_damage
+  aşırı güç hasarı: overpower_damage
+  aşırı güç hasarı çarpanı: overpower_damage
+  ezici vuruş hasarı: overpower_damage
+  zamanla hasar: damage_over_time
+  zamanla hasar çarpanı: damage_over_time
+  süreğen hasar: damage_over_time
+  şanslı vuruş şansı: lucky_hit_chance
+  şanslı vuruş ihtimali: lucky_hit_chance
+  şanslı vuruş ateş hasarı verme şansı: lucky_hit_deal_fire_damage
+  şanslı vuruş buz hasarı verme şansı: lucky_hit_deal_cold_damage
+  şanslı vuruş yıldırım hasarı verme şansı: lucky_hit_deal_lightning_damage
+  şanslı vuruş zehir hasarı verme şansı: lucky_hit_deal_poison_damage
+  şanslı vuruş gölge hasarı verme şansı: lucky_hit_deal_shadow_damage
+  şanslı vuruş fiziksel hasar verme şansı: lucky_hit_deal_physical_damage
+  şanslı vuruş birincil kaynak yenileme şansı: lucky_hit_restore_resource
+  şanslı vuruş kaynak yenileme şansı: lucky_hit_restore_resource
+  şanslı vuruş düşmanları savunmasız bırakma şansı: lucky_hit_make_enemies_vulnerable
+  yakındaki düşmanlara hasar: damage_to_close_enemies
+  yakın düşmanlara hasar: damage_to_close_enemies
+  uzaktaki düşmanlara hasar: damage_to_distant_enemies
+  uzak düşmanlara hasar: damage_to_distant_enemies
+  sağlıklı düşmanlara hasar: damage_to_healthy_enemies
+  yaralı düşmanlara hasar: damage_to_injured_enemies
+  kitle kontrolü altındaki düşmanlara hasar: damage_to_crowd_controlled_enemies
+  kalabalık kontrolü altındaki düşmanlara hasar: damage_to_crowd_controlled_enemies
+  vahşileşirken hasar: damage_while_berserking
+  çılgınlık halindeyken hasar: damage_while_berserking
+  kanayan düşmanlara hasar: damage_to_bleeding_enemies
+  seçkinlere hasar: damage_to_elites
+  seçkin düşmanlara hasar: damage_to_elites
+  elit düşmanlara hasar: damage_to_elites
+  çekirdek beceri hasarı: core_skill_damage
+  çekirdek yetenek hasarı: core_skill_damage
+  temel beceri hasarı: basic_skill_damage
+  temel yetenek hasarı: basic_skill_damage
+  nihai beceri hasarı: ultimate_skill_damage
+  nihai yetenek hasarı: ultimate_skill_damage
+  toprak becerisi hasarı: earth_skill_damage
+  fiziksel hasar: physical_damage
+  ateş hasarı: fire_damage
+  buz hasarı: cold_damage
+  soğuk hasarı: cold_damage
+  yıldırım hasarı: lightning_damage
+  şimşek hasarı: lightning_damage
+  zehir hasarı: poison_damage
+  gölge hasarı: shadow_damage
+
+  # Utility & Resource
+  bekleme süresi azaltma: cooldown_reduction
+  soğuma süresi azaltma: cooldown_reduction
+  kaynak maliyeti azaltma: resource_cost_reduction
+  öfke maliyeti azaltma: fury_cost_reduction
+  mana maliyeti azaltma: mana_cost_reduction
+  ruh maliyeti azaltma: spirit_cost_reduction
+  enerji maliyeti azaltma: energy_cost_reduction
+  öz maliyeti azaltma: essence_cost_reduction
+  maksimum kaynak: maximum_resource
+  maksimum öfke: maximum_fury
+  maksimum mana: maximum_mana
+  maksimum ruh: maximum_spirit
+  maksimum enerji: maximum_energy
+  maksimum öz: maximum_essence
+  saniye başına öfke: fury_per_second
+  saniyede öfke: fury_per_second
+  öldürmede öfke: fury_on_kill
+  saniye başına mana: mana_per_second
+  saniyede mana: mana_per_second
+  kaynak üretimi: resource_generation
+  enerji yenilenmesi: energy_regeneration
+  zayıflatma azaltma: impairment_reduction
+  kontrol kaybı azaltma: impairment_reduction
+  tüm becerilere: to_all_skills
+  tüm yeteneklere: to_all_skills
+  tüm beceriler: to_all_skills
+  tüm yetenekler: to_all_skills
+  hareket hızı: movement_speed
+  kaçınma bekleme süresi azaltma: evade_cooldown_reduction
+  sıyrılma bekleme süresi azaltma: evade_cooldown_reduction
+  maksimum kaçınma yükü: maximum_evade_charges
+  maksimum sıyrılma yükü: maximum_evade_charges
+
+# Turkish skill names & skill categories -> canonical to_<skill> key & English display
+skills:
+  tüm beceriler: [to_all_skills, to All Skills]
+  tüm yetenekler: [to_all_skills, to All Skills]
+  temel beceriler: [to_basic_skills, to Basic Skills]
+  temel yetenekler: [to_basic_skills, to Basic Skills]
+  çekirdek beceriler: [to_core_skills, to Core Skills]
+  çekirdek yetenekler: [to_core_skills, to Core Skills]
+  savunma becerileri: [to_defensive_skills, to Defensive Skills]
+  savunma yetenekleri: [to_defensive_skills, to Defensive Skills]
+  çeviklik becerileri: [to_agility_skills, to Agility Skills]
+  gizlilik becerileri: [to_subterfuge_skills, to Subterfuge Skills]
+  aşılama becerileri: [to_imbuement_skills, to Imbuement Skills]
+  aşılama yetenekleri: [to_imbuement_skills, to Imbuement Skills]
+  gölge aşılama: [to_shadow_imbuement, to Shadow Imbuement]
+  zehir aşılama: [to_poison_imbuement, to Poison Imbuement]
+  buz aşılama: [to_cold_imbuement, to Cold Imbuement]
+  hızlı ateş: [to_rapid_fire, to Rapid Fire]
+  bıçak dansı: [to_dance_of_knives, to Dance of Knives]
+  kalp arayan: [to_heartseeker, to Heartseeker]
+  bükülü bıçaklar: [to_twisting_blades, to Twisting Blades]
+  yaylım ateşi: [to_barrage, to Barrage]
+  kasırga: [to_whirlwind, to Whirlwind]
+  kadimlerin çekici: [to_hammer_of_the_ancients, to Hammer of the Ancients]
+  savaş çığlığı: [to_war_cry, to War Cry]
+  ölüm darbesi: [to_death_blow, to Death Blow]
+  deprem: [to_earthquake, to Earthquake]
+  toz şeytanları: [to_dust_devils, to Dust Devils]
+  yıldırım fırtınası: [to_lightning_storm, to Lightning Storm]
+  heyelan: [to_landslide, to Landslide]
+  hortum: [to_tornado, to Tornado]
+  pençe: [to_claw, to Claw]
+  ateş topu: [to_fireball, to Fireball]
+  zincirleme yıldırım: [to_chain_lightning, to Chain Lightning]
+  yıldırım mızrağı: [to_lightning_spear, to Lightning Spear]
+  donmuş küre: [to_frozen_orb, to Frozen Orb]
+  hidra: [to_hydra, to Hydra]
+  kemik mızrağı: [to_bone_spear, to Bone Spear]
+  kan dalgası: [to_blood_wave, to Blood Wave]
+  ceset patlaması: [to_corpse_explosion, to Corpse Explosion]
+  karanlık örtü: [to_dark_shroud, to Dark Shroud]
+  gölge adımı: [to_shadow_step, to Shadow Step]
+  atılma: [to_dash, to Dash]
+
+# Popular Mythic & Base-Game Unique Turkish item titles -> canonical English Unique name
+uniques:
+  büyükbaba: THE GRANDFATHER
+  kıyamet getiren: DOOMBRINGER
+  tyrael'in gücü: TYRAEL'S MIGHT
+  tyrael'in hamlesi: TYRAEL'S MIGHT
+  soytarı tacı: HARLEQUIN CREST
+  yıldızsız göklerin yüzüğü: RING OF STARLESS SKIES
+  andariel'in çehresi: ANDARIEL'S VISAGE
+  sahte ölüm kefeni: SHROUD OF FALSE DEATH
+  kayıp varisi: HEIR OF PERDITION
+  helak varisi: HEIR OF PERDITION
+  selig'in erimiş kalbi: MELTED HEART OF SELIG
+  nesekem müjdeci: NESEKEM, THE HERALD
+  parçalanmış yemin: SHATTERED VOW
+  kaderin yumrukları: FISTS OF FATE
+  isimsizlerin kukuletası: COWL OF THE NAMELESS
+  isimsizin kukuletası: COWL OF THE NAMELESS
+  gök avcısı: SKYHUNTER
+  mahkûmiyet: CONDEMNATION
+  mahkumiyet: CONDEMNATION
+  tibault'un iradesi: TIBAULT'S WILL
+  tanrı katili tacı: GODSLAYER CROWN
+  titreşim adımı: FLICKERSTEP
+  tal rasha'nın yanardöner halkası: TAL RASHA'S IRIDESCENT LOOP
+  ölümsüz yüz: DEATHLESS VISAGE
+  fırtına kükremesi: TEMPEST ROAR
+  vasily'nin duası: VASILY'S PRAYER
+  deli kurdun neşesi: MAD WOLF'S GLEE
+  arreat'ın dayanağı: ARREAT'S BEARING
+  sürgün lordunun tılsımı: BANISHED LORD'S TALISMAN
+  ramaladni'nin başyapıtı: RAMALADNI'S MAGNUM OPUS
+  yen'in kutsaması: YEN'S BLESSING
+  rakanoth'un izi: RAKANOTH'S WAKE
+  tövbekarın dizlikleri: PENITENT GREAVES
+  siyah nehir: BLACK RIVER
+  halkasız duvar: LIDLESS WALL
+  yıldırım eldivenleri: PAINGORGER'S GAUNTLETS
+  acı çekenin eldivenleri: PAINGORGER'S GAUNTLETS
+  mavi gül: BLUE ROSE
+  yılanın gözü: ESADORA'S OVERFLOWING CAMEO

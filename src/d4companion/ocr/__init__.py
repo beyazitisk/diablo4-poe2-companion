@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from .base import BBox, OcrBackend, OcrLine, OcrResult
 from .rapidocr_backend import RapidOcrBackend
-from .winrt_backend import WinRtOcrBackend
+from .winrt_backend import WinRtOcrBackend, is_winrt_language_available
 
 
 def create_ocr_backend(engine: str = "winrt", **kwargs) -> OcrBackend:
@@ -23,4 +23,5 @@ __all__ = [
     "RapidOcrBackend",
     "WinRtOcrBackend",
     "create_ocr_backend",
+    "is_winrt_language_available",
 ]

@@ -13,7 +13,8 @@ _DEFAULT_SETTINGS_PATH = get_runtime_root() / "user_settings.json"
 
 @dataclass
 class UserSettings:
-    language: str = "en"  # "en" | "tr"
+    language: str = "en"  # "en" | "tr" (UI / Coach language)
+    game_ocr_language: str = "en"  # "en" | "tr" (Diablo IV in-game text OCR language — independent of UI!)
     game_mode: str = "auto"  # "auto" | "d4" | "poe2"
     last_active_game: str = "d4"  # "d4" | "poe2"
     active_d4_build_id: str = ""
@@ -74,6 +75,9 @@ class UserSettings:
             lang = str(raw.get("language", "en")).strip().lower()
             if lang not in ("en", "tr"):
                 lang = "en"
+            ocr_lang = str(raw.get("game_ocr_language", "en")).strip().lower()
+            if ocr_lang not in ("en", "tr"):
+                ocr_lang = "en"
             gmode = str(raw.get("game_mode", "auto")).strip().lower()
             if gmode not in ("auto", "d4", "poe2"):
                 gmode = "auto"
@@ -99,6 +103,7 @@ class UserSettings:
 
             obj = cls(
                 language=lang,
+                game_ocr_language=ocr_lang,
                 game_mode=gmode,
                 last_active_game=last_g,
                 active_d4_build_id=str(raw.get("active_d4_build_id", "")).strip(),

@@ -843,9 +843,30 @@ def _evaluate_item_core(
     slbl = slot_label(item.slot, lang)
     rlbl = rarity_label(item.rarity, lang)
 
-    # 2. Missing slot rules -> refuse to guess
+    # 2. Missing slot rules -> still protect Mythic Uniques, otherwise refuse to guess
     rules = build.get_slot_rules(item.slot)
     if rules is None:
+        if is_mythic_unique(item.name, item.rarity):
+            return EvaluationResult(
+                verdict="KEEP",
+                headline=(
+                    f"Mythic Unique ({item.name}) — ASLA rastgele parçalama!"
+                    if lang == "tr"
+                    else f"Mythic Unique ({item.name}) — NEVER salvage!"
+                ),
+                build_id=build.id,
+                build_name=build.name,
+                item_name=item.name,
+                slot=item.slot,
+                rarity="mythic",
+                stage=stage_name,
+                strictness=eff_strictness,
+                reasons=[
+                    "Mythic Unique eşyalar son derece nadirdir; başka karakterlerde kullanılabilir veya Resplendent Spark için saklanır."
+                    if lang == "tr"
+                    else "Mythic Uniques are ultra-rare — usable across builds or salvaged purposefully for a Resplendent Spark."
+                ],
+            )
         return EvaluationResult(
             verdict="UNKNOWN",
             headline=(
