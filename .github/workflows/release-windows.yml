@@ -78,7 +78,7 @@ jobs:
           - **100% No-DLC Base-Game Converter:** Automatically adapts Vessel of Hatred / Lord of Hatred builds to Base-Game Uniques & Gems.
           - **Manual `F2` Card & `F3` Cursor Badge:** 1st `F2` = Compact Card → 2nd `F2` = Detailed View → 3rd `F2` = Close; `F3` = 1-line cursor triage pill (silent on Salvage).
           - **2-Point Click-to-Align Transparent Paragon Overlay (`F5`):** 80 real D4 board silhouettes, zero manual scaling, auto-locks click-through + 1-click `Next & Align`.
-          - **Path of Exile 2 Support:** Passive `Ctrl+C` / `Ctrl+Alt+C` evaluator (<5 ms), Waystone Danger Scanner, Safe Crafting, PoB2 Importer, `F4` Gems/Spirit, `F5` Passives/Atlas.
+          - **Full Path of Exile 2 Support:** Passive `Ctrl+C` / `Ctrl+Alt+C` evaluator (<5 ms, incl. Fractured/Desecrated mods & Druid Talismans), `F3` Mark Equipped (`↑ UPGRADE` deltas), Waystone Danger Scanner, Safe Crafting, PoB2/Mobalytics Importer, `F4/F6` Gems/Spirit & Leveling Order, `F5` Passives/Atlas (`.build` export), and `F7` Smart `trade2` Search.
           - **Persistent Data:** Settings and builds live in `%LOCALAPPDATA%\SanctumForge` — upgrading never deletes your data.
 
           ---

@@ -10,6 +10,7 @@ APP_NAME = "SanctumForge"
 _LEGACY_DATA_FILES: tuple[str, ...] = (
     "user_settings.json",
     "character_gear.json",
+    "poe2_gear.json",
     "character_progress.json",
     "codex_rolls.json",
 )

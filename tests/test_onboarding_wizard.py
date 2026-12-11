@@ -97,10 +97,10 @@ def test_onboarding_wizard_five_steps_and_callbacks(tmp_path: Path) -> None:
         wiz._on_copy_bookmarklet()
         assert "18444" in (QApplication.clipboard().text() or "")
 
-        # Step 4: 3-tab simulator + strictness picker
+        # Step 4: 4-tab simulator (D4 Compact, Detailed, Triage + PoE 2 Ctrl+Alt+C) + strictness picker
         wiz.next_step()
         assert wiz.current_step == 3
-        assert wiz._preview_tabs.count() == 3
+        assert wiz._preview_tabs.count() == 4
         wiz._wiz_strict_cb.setCurrentIndex(0)  # relaxed
         assert events["strict"] == "relaxed"
 

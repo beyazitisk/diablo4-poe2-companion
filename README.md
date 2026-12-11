@@ -38,7 +38,9 @@
    - `Options → Graphics → Display:` **`Windowed (Fullscreen)`** *(required for click-through overlays)*
    - `Options → Gameplay:` **`Advanced Tooltip Information`** → **ON**
    - `Options → Gameplay:` **`Advanced Tooltip Compare`** → **ON**
-4. **Import Any Build:** Open **Control Center → Build & Gear → Builds & Importer** and paste a **Maxroll**, **D4Builds**, or **PoB2** link — or use the **1-Click Browser Bookmarklet** for **Mobalytics** (imports full Gear + Skills + Spirit Boons + 21×21 Paragon!).
+4. **Import Any Build:**
+   - **Diablo IV:** Open **Control Center → Build & Gear → Builds & Importer** and paste a **Maxroll** or **D4Builds** link — or use the **1-Click Browser Bookmarklet** for **Mobalytics** (imports full Gear + Skills + Spirit Boons + 21×21 Paragon!).
+   - **Path of Exile 2:** Switch to **PoE 2** in the sidebar → **Builds & PoB2 Importer** and paste a **PoB2 share code**, **`pobb.in` URL**, or official **`.build` JSON** — or click the **1-Click Browser Bookmarklet** on **pobb.in**, **Maxroll PoE 2**, or **Mobalytics PoE 2**.
 
 > **Persistent Data:** Your settings, equipped gear ledger, and imported builds are stored safely in `%LOCALAPPDATA%\SanctumForge` — upgrading to a newer `.exe` never wipes your data.
 
@@ -88,10 +90,10 @@
 ---
 
 ## ⚔️ Key Path of Exile 2 (`PoE 2`) Features
-- **Zero-Latency `Ctrl+C` / `Ctrl+Alt+C` Item Evaluator:** Press `Ctrl+C` (or `Ctrl+Alt+C` for exact affix tiers & Prefix/Suffix counts) on any item in PoE 2 for instant `KEEP` / `CRAFT` / `TRADE` / `SALVAGE BENCH` / `DISENCHANT` verdicts.
-- **Waystone Danger Scanner:** Automatically flags lethal map modifiers (`No Regen`, `Reduced Resistances`, `Elemental Penetration`, `Temporal Chains`, etc.) before you open a map.
+- **Zero-Latency `Ctrl+C` / `Ctrl+Alt+C` Item Evaluator:** Press `Ctrl+C` (or `Ctrl+Alt+C` for exact affix tiers & Prefix/Suffix counts, including Fractured/Desecrated mods & Druid Talismans) on any item in PoE 2 for instant `KEEP` / `CRAFT` / `TRADE` / `SALVAGE BENCH` / `DISENCHANT` verdicts, plus **`F3` Mark Equipped** for live **Upgrade Comparison (`↑ UPGRADE`)** and **Alt-Build Match** alerts.
+- **Waystone Danger Scanner:** Automatically flags lethal map modifiers (`No Regeneration`, `Cannot Leech`, `Elemental Penetration`, `-Max Resistances`, `Damage Reflect`, `Temporal Chains`, etc.) before you open a map.
 - **Safe Permanent Crafting Order:** Guides safe crafting steps tailored to PoE 2's currency system (no Scouring Orb mistakes!).
-- **PoB2 Importer, Gems & Spirit Helper (`F4`), Passives & Atlas Helper (`F5`), and 1-Click Trade Links (`F7`).**
+- **Full PoB2 / Bridge Importers & Dockable Helpers:** PoB2 share codes & `pobb.in` (Skills + Spirit costs + Attributes + Anoints + Passives/Notes), 1-click Bookmarklet for Maxroll/Mobalytics PoE 2, `F4` Skill Gems & Leveling Order (`F6` marks +1 leveling step done!), `F5` Passives & Atlas Helper with Monitor-2 pinning, Character Gear Audit, Survival Caps, and `F7` Smart `trade2` Search (weapon categories + core stat filters).
 
 ---
 
@@ -108,7 +110,7 @@
 - **Esnek & Semantik Loot Motoru:** `Rahat / Dengeli / Sıkı` katılık modu, `~ Yararlı` stat puanlaması, Mythic & Yükseltme koruması, Yüksek Ticaret Değeri (`♦`) ve Codex (`⇧`) uyarıları.
 - **Sade `F2` / `F3` Kartları & 2-Nokta Şeffaf Paragon Overlay (`F5`):** `F2` ile aç → aynı eşyada 2. `F2` ile Detay → 3. `F2` ile kapat; `F3` ile imleç yanında tek satır rozet; `F5` şeffaf Paragon overlay'ini oyundaki 2 noktaya tıklayarak her çözünürlükte milimetrik hizala (`🎯 2 Noktayla Hizala` & `▶🎯 Sonraki & Hizala`).
 - **%100 Temel Oyun (DLC'siz) Otomatik Dönüştürücü:** VoH / LoH kapalıyken tüm buildleri otomatik Temel Oyuna uyarlar (DLC Unique alternatifleri + Rune → Temel Oyun Gem dönüşümü).
-- **Path of Exile 2 Tam Desteği:** Oyunu otomatik algılar; `Ctrl+C` / `Ctrl+Alt+C` anlık eşya ve Waystone tehlike analizi, `F4` Gem & Spirit, `F5` Pasif & Atlas ve PoB2 aktarımı içerir.
+- **Path of Exile 2 Tam Desteği:** Oyunu otomatik algılar; `Ctrl+C` / `Ctrl+Alt+C` anlık eşya ve Waystone tehlike analizi, `F3` Takılı Kaydet (`↑ YÜKSELTME` kıyası), `F4/F6` Gem, Spirit & Seviye Sırası, `F5` Pasif & Atlas (`.build` dışa aktarım), `F7` Akıllı `trade2` araması ve PoB2 / Mobalytics aktarımı içerir.
 - **Kalıcı Kullanıcı Verisi:** Tüm buildlerin ve ayarların `%LOCALAPPDATA%\SanctumForge` içinde saklanır — yeni `.exe` indirince silinmez.
 
 ---

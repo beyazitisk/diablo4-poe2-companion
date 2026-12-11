@@ -14,6 +14,7 @@ class WindowInfo:
     top: int
     width: int
     height: int
+    exe_name: str = ""
 
 
 # Win32 extended window style flags for click-through, non-activating topmost overlay
@@ -24,6 +25,61 @@ WS_EX_TOPMOST = 0x00000008
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_NOACTIVATE = 0x08000000
 WDA_EXCLUDEFROMCAPTURE = 0x00000011  # Windows 10 2004+ / 11: hide overlay from screen capture (prevents self-OCR!)
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+_BROWSER_EXE_NAMES: frozenset[str] = frozenset(
+    {
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "brave.exe",
+        "opera.exe",
+        "opera_gx.exe",
+        "vivaldi.exe",
+        "arc.exe",
+        "waterfox.exe",
+        "zen.exe",
+    }
+)
+_POE2_EXE_NAMES: frozenset[str] = frozenset(
+    {
+        "pathofexilesteam.exe",
+        "pathofexile.exe",
+        "pathofexile_x64.exe",
+        "pathofexile_x64steam.exe",
+        "pathofexile_kg.exe",
+        "pathofexile2.exe",
+        "pathofexile2steam.exe",
+    }
+)
+_D4_EXE_NAMES: frozenset[str] = frozenset({"diablo iv.exe"})
+
+
+def _get_window_process_exe(hwnd: int) -> str:
+    """Return lowercase executable basename (e.g. 'pathofexilesteam.exe') for a Win32 HWND."""
+    if sys.platform != "win32" or not hwnd:
+        return ""
+    try:
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        pid = wintypes.DWORD(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if not pid.value:
+            return ""
+        handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+        if not handle:
+            return ""
+        try:
+            buf_len = wintypes.DWORD(520)
+            buf = ctypes.create_unicode_buffer(buf_len.value)
+            if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(buf_len)):
+                full_path = buf.value.replace("\\", "/")
+                return full_path.rsplit("/", 1)[-1].lower()
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        pass
+    return ""
 
 
 def get_foreground_window() -> WindowInfo | None:
@@ -48,6 +104,7 @@ def get_foreground_window() -> WindowInfo | None:
         top=rect.top,
         width=max(0, rect.right - rect.left),
         height=max(0, rect.bottom - rect.top),
+        exe_name=_get_window_process_exe(hwnd),
     )
 
 
@@ -56,6 +113,11 @@ def is_diablo_foreground(title_match: str = "Diablo IV") -> bool:
     info = get_foreground_window()
     if info is None:
         return False
+    if info.exe_name:
+        if info.exe_name in _BROWSER_EXE_NAMES:
+            return False
+        if info.exe_name in _D4_EXE_NAMES:
+            return True
     return title_match.lower() in info.title.lower()
 
 
@@ -64,15 +126,29 @@ def is_poe2_foreground(title_match: str = "Path of Exile 2") -> bool:
     info = get_foreground_window()
     if info is None:
         return False
+    if info.exe_name:
+        if info.exe_name in _BROWSER_EXE_NAMES:
+            return False
+        if info.exe_name in _POE2_EXE_NAMES:
+            return True
     return title_match.lower() in info.title.lower()
 
 
 def detect_foreground_game(window_title: str | None = None) -> str | None:
     """Return 'd4' if Diablo IV is active, 'poe2' if Path of Exile 2 is active, else None."""
     title = window_title
+    exe = ""
     if title is None:
         info = get_foreground_window()
         title = info.title if info is not None else ""
+        exe = info.exe_name if info is not None else ""
+    if exe:
+        if exe in _BROWSER_EXE_NAMES:
+            return None
+        if exe in _POE2_EXE_NAMES:
+            return "poe2"
+        if exe in _D4_EXE_NAMES:
+            return "d4"
     low = (title or "").lower()
     if "path of exile 2" in low:
         return "poe2"

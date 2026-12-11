@@ -37,6 +37,14 @@ from d4companion.models import Affix, Item
 from d4companion.overlay.monitor_utils import find_secondary_screen
 from d4companion.overlay.overlay_window import OverlayCard
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
+from d4companion.poe2 import (
+    Poe2BuildProfile,
+    Poe2EvaluationResult,
+    Poe2ModPriority,
+    Poe2SlotTarget,
+    evaluate_poe2_item,
+    parse_poe2_clipboard,
+)
 
 
 class _WizardImportThread(QThread):
@@ -113,6 +121,51 @@ def build_sample_demo_evaluation(lang: str = "tr") -> EvaluationResult:
     )
 
 
+def build_sample_poe2_demo_evaluation(lang: str = "tr") -> Poe2EvaluationResult:
+    """Create a realistic sample Path of Exile 2 Ctrl+Alt+C drop evaluation for live wizard previews."""
+    sample_clip = (
+        "Item Class: Boots\n"
+        "Rarity: Rare\n"
+        "Storm Stride\n"
+        "Laced Boots\n"
+        "--------\n"
+        "Quality: +14%\n"
+        "Evasion Rating: 148\n"
+        "--------\n"
+        "Sockets: S\n"
+        "--------\n"
+        "Item Level: 81\n"
+        "--------\n"
+        '{ Prefix Modifier "Cheetah\'s" (Tier: 1) — Speed }\n'
+        "35% increased Movement Speed\n"
+        '{ Prefix Modifier "Vigorous" (Tier: 2) — Life }\n'
+        "+88 to maximum Life\n"
+        '{ Suffix Modifier "of the Drake" (Tier: 2) — Resistance }\n'
+        "+38% to Fire Resistance\n"
+        '{ Suffix Modifier "of the Storm" (Tier: 3) — Resistance }\n'
+        "+32% to Lightning Resistance\n"
+    )
+    demo_build = Poe2BuildProfile(
+        id="demo_poe2_deadeye",
+        name="Lightning Arrow Deadeye",
+        class_name="Ranger",
+        ascendancy="Deadeye",
+        min_item_level=75,
+        slots={
+            "boots": Poe2SlotTarget(
+                slot="boots",
+                recommended_runes=["Desert Rune (+Fire Res)"],
+                mods=[
+                    Poe2ModPriority("movement_speed", "Movement Speed", "core", "prefix"),
+                    Poe2ModPriority("maximum_life", "Maximum Life", "core", "prefix"),
+                    Poe2ModPriority("all_elemental_resistances", "Elemental Resistances", "high", "suffix"),
+                ],
+            )
+        },
+    )
+    return evaluate_poe2_item(parse_poe2_clipboard(sample_clip), build=demo_build, lang=lang)
+
+
 class OnboardingWizardDialog(QDialog):
     """Interactive 5-step Diablo IV In-App Onboarding & Tutorial Wizard (auto-runs once, re-openable anytime)."""
 
@@ -124,6 +177,8 @@ class OnboardingWizardDialog(QDialog):
         builds_dir: Path,
         lang: str = "tr",
         game_ocr_language: str = "en",
+        game_mode: str = "auto",
+        effective_game: str = "d4",
         dlc_config: DlcConfig | None = None,
         loot_strictness: str = "balanced",
         prefer_secondary_monitor: bool = True,
@@ -135,12 +190,14 @@ class OnboardingWizardDialog(QDialog):
         next_skill_hotkey: str = "F6",
         on_set_language: Callable[[str], None] | None = None,
         on_set_game_ocr_language: Callable[[str], None] | None = None,
+        on_set_game_mode: Callable[[str], None] | None = None,
         on_toggle_voh: Callable[[bool], None] | None = None,
         on_toggle_loh: Callable[[bool], None] | None = None,
         on_toggle_prefer_secondary: Callable[[bool], None] | None = None,
         on_set_strictness: Callable[[str], None] | None = None,
         on_activate_build: Callable[[BuildProfile], None] | None = None,
         on_test_demo_card: Callable[[EvaluationResult], None] | None = None,
+        on_test_poe2_demo_card: Callable[[Poe2EvaluationResult], None] | None = None,
         on_finished_onboarding: Callable[[bool], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
@@ -155,6 +212,8 @@ class OnboardingWizardDialog(QDialog):
         self.builds_dir = builds_dir
         self.lang = lang if lang in ("en", "tr") else "tr"
         self.game_ocr_language = game_ocr_language if game_ocr_language in ("en", "tr") else "en"
+        self.game_mode = game_mode if game_mode in ("auto", "d4", "poe2") else "auto"
+        self.effective_game = effective_game if effective_game in ("d4", "poe2") else "d4"
         self.dlc_config = dlc_config or DlcConfig()
         self.loot_strictness = (
             loot_strictness if loot_strictness in ("relaxed", "balanced", "strict") else "balanced"
@@ -169,12 +228,14 @@ class OnboardingWizardDialog(QDialog):
 
         self._cb_set_language = on_set_language
         self._cb_set_ocr_lang = on_set_game_ocr_language
+        self._cb_set_game_mode = on_set_game_mode
         self._cb_toggle_voh = on_toggle_voh
         self._cb_toggle_loh = on_toggle_loh
         self._cb_toggle_sec_mon = on_toggle_prefer_secondary
         self._cb_set_strictness = on_set_strictness
         self._cb_activate_build = on_activate_build
         self._cb_test_demo_card = on_test_demo_card
+        self._cb_test_poe2_demo_card = on_test_poe2_demo_card
         self._cb_finished = on_finished_onboarding
 
         self._step_idx: int = 0
@@ -390,6 +451,20 @@ class OnboardingWizardDialog(QDialog):
         lrow.addWidget(b_en)
         lrow.addStretch(1)
         c1l.addLayout(lrow)
+
+        grow = QHBoxLayout()
+        grow.addWidget(QLabel("Oyun Modu (D4 / PoE 2):" if tr_mode else "Active Game Mode (D4 / PoE 2):"))
+        self._wiz_game_cb = QComboBox()
+        self._wiz_game_cb.addItem("Otomatik Algıla (Diablo IV + PoE 2)" if tr_mode else "Auto-Detect (Diablo IV + PoE 2)", "auto")
+        self._wiz_game_cb.addItem("Diablo IV", "d4")
+        self._wiz_game_cb.addItem("Path of Exile 2", "poe2")
+        self._wiz_game_cb.setCurrentIndex({"auto": 0, "d4": 1, "poe2": 2}.get(self.game_mode, 0))
+        self._wiz_game_cb.currentIndexChanged.connect(
+            lambda _i: self._pick_game_mode(str(self._wiz_game_cb.currentData() or "auto"))
+        )
+        grow.addWidget(self._wiz_game_cb)
+        grow.addStretch(1)
+        c1l.addLayout(grow)
 
         orow = QHBoxLayout()
         orow.addWidget(
@@ -669,6 +744,8 @@ class OnboardingWizardDialog(QDialog):
         compact_html = probe_card.render_evaluation_html(demo_ev, elapsed_ms=54.0, compact=True)
         detailed_html = probe_card.render_evaluation_html(demo_ev, elapsed_ms=54.0, compact=False)
         triage_html = probe_card.render_triage_badge_html(demo_ev)
+        p2_ev = build_sample_poe2_demo_evaluation(self.lang)
+        p2_html = probe_card.render_poe2_evaluation_html(p2_ev, elapsed_ms=2.4)
         probe_card.close()
         probe_card.deleteLater()
 
@@ -694,6 +771,15 @@ class OnboardingWizardDialog(QDialog):
             tb.setHtml(body_html)
             tabs.addTab(tb, tab_title)
         self._preview_tabs = tabs
+        # Add Path of Exile 2 Ctrl+Alt+C live demo preview tab
+        p2_tb = QTextBrowser()
+        p2_tb.setStyleSheet(
+            "QTextBrowser { background: #100e0d; border: 1.5px solid #3fb984; border-radius: 6px; padding: 10px; }"
+        )
+        p2_tb.setHtml(p2_html)
+        tabs.addTab(p2_tb, "PoE 2 — Ctrl+Alt+C Kartı" if tr_mode else "PoE 2 — Ctrl+Alt+C Card")
+        if self.effective_game == "poe2":
+            tabs.setCurrentWidget(p2_tb)
         vl.addWidget(tabs, 1)
 
         # Strictness Picker right below simulator
@@ -809,6 +895,14 @@ class OnboardingWizardDialog(QDialog):
             self._cb_set_language(code)
         self._build_ui()
 
+    def _pick_game_mode(self, mode: str) -> None:
+        clean = mode if mode in ("auto", "d4", "poe2") else "auto"
+        self.game_mode = clean
+        if clean in ("d4", "poe2"):
+            self.effective_game = clean
+        if self._cb_set_game_mode is not None:
+            self._cb_set_game_mode(clean)
+
     def _pick_ocr_lang(self, code: str) -> None:
         clean = code if code in ("en", "tr") else "en"
         if clean == self.game_ocr_language:
@@ -839,9 +933,13 @@ class OnboardingWizardDialog(QDialog):
             self._cb_set_strictness(clean)
 
     def _on_demo_card_click(self) -> None:
-        ev = build_sample_demo_evaluation(self.lang)
-        if self._cb_test_demo_card is not None:
-            self._cb_test_demo_card(ev)
+        if self.effective_game == "poe2" and self._cb_test_poe2_demo_card is not None:
+            p2_ev = build_sample_poe2_demo_evaluation(self.lang)
+            self._cb_test_poe2_demo_card(p2_ev)
+        else:
+            ev = build_sample_demo_evaluation(self.lang)
+            if self._cb_test_demo_card is not None:
+                self._cb_test_demo_card(ev)
         self._demo_status_lbl.setText(
             "✓ Örnek kart Monitör 1'de gösterildi! (Oyun içinde aynı böyle görünecek.)"
             if self.lang == "tr"

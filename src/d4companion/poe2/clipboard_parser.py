@@ -34,6 +34,8 @@ _ITEM_CLASS_TO_SLOT: dict[str, str] = {
     "claws": "weapon",
     "spears": "weapon",
     "flails": "weapon",
+    "talismans": "weapon",
+    "talisman": "weapon",
     "jewels": "jewel",
     "waystones": "waystone",
     "life flasks": "flask",
@@ -58,10 +60,12 @@ _ITEM_CLASS_TO_SLOT: dict[str, str] = {
 
 # Advanced Ctrl+Alt+C header line:
 # { Prefix Modifier "Rogue's" (Tier: 3) — Life, Defences }
-# { Suffix Modifier "of the Elements" (Tier: 4) — Resistance }
+# { Fractured Prefix Modifier "Tyrannical" (Tier: 1) — Damage, Physical }
+# { Desecrated Suffix Modifier "of Mastery" (Tier: 2) — Attack, Speed }
 # { Implicit Modifier — Defense }
 _ADV_HEADER_RE = re.compile(
-    r"^\{\s*(Prefix|Suffix|Implicit|Enchant|Rune|Corrupted|Fractured)?\s*"
+    r"^\{\s*(?:(Fractured|Desecrated|Corrupted)\s+)?"
+    r"(Prefix|Suffix|Implicit|Enchant|Rune|Corrupted|Fractured|Desecrated)?\s*"
     r"(?:Modifier)?\s*(?:\"([^\"]+)\")?\s*"
     r"(?:\(Tier:\s*(\d+)\))?\s*"
     r"(?:[—–-]\s*(.+?))?\s*\}$",
@@ -137,9 +141,10 @@ def _classify_mod_line(
     adv_name: str | None = None,
     adv_tier: int | None = None,
     adv_tags: list[str] | None = None,
+    adv_fractured: bool = False,
 ) -> Poe2Mod:
     line = raw_line.strip()
-    is_fractured = "(fractured)" in line.lower()
+    is_fractured = adv_fractured or ("(fractured)" in line.lower())
     if "(implicit)" in line.lower():
         section = "implicit"
     elif "(rune)" in line.lower():
@@ -260,6 +265,8 @@ def parse_poe2_clipboard(text: str) -> Poe2Item:
         if len(sec) == 1 and low0 == "unidentified":
             item.is_unidentified = True
             continue
+        if len(sec) == 1 and low0 in ("split", "sanctified", "desecrated"):
+            continue
 
         # Requirements section
         if low0.startswith("requirements:"):
@@ -309,6 +316,13 @@ def parse_poe2_clipboard(text: str) -> Poe2Item:
                     "attacks per second:",
                     "waystone tier:",
                     "waystone drop chance:",
+                    "waystone area level:",
+                    "monster level:",
+                    "revives available:",
+                    "item rarity:",
+                    "monster pack size:",
+                    "magic monsters:",
+                    "rare monsters:",
                     "charm slots:",
                 )
             )
@@ -357,17 +371,20 @@ def parse_poe2_clipboard(text: str) -> Poe2Item:
         cur_name: str | None = None
         cur_tier: int | None = None
         cur_tags: list[str] = []
+        cur_fractured = False
         adv_mod_counted = False
 
         for ln in sec:
             m_adv = _ADV_HEADER_RE.match(ln)
             if m_adv:
                 has_adv = True
-                kind_raw = (m_adv.group(1) or "").strip().lower()
+                qual_raw = (m_adv.group(1) or "").strip().lower()
+                kind_raw = (m_adv.group(2) or "").strip().lower()
+                cur_fractured = qual_raw == "fractured" or kind_raw == "fractured"
                 cur_kind = kind_raw if kind_raw in ("prefix", "suffix", "implicit", "enchant", "rune") else None
-                cur_name = m_adv.group(2)
-                cur_tier = int(m_adv.group(3)) if m_adv.group(3) else None
-                cur_tags = [t.strip() for t in (m_adv.group(4) or "").split(",") if t.strip()]
+                cur_name = m_adv.group(3)
+                cur_tier = int(m_adv.group(4)) if m_adv.group(4) else None
+                cur_tags = [t.strip() for t in (m_adv.group(5) or "").split(",") if t.strip()]
                 adv_mod_counted = False
                 continue
 
@@ -394,6 +411,7 @@ def parse_poe2_clipboard(text: str) -> Poe2Item:
                 adv_name=cur_name,
                 adv_tier=cur_tier,
                 adv_tags=cur_tags,
+                adv_fractured=cur_fractured,
             )
 
             if mod.section == "implicit":

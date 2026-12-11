@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import html
-from typing import Any
+from typing import Any, Callable
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -36,11 +36,23 @@ class Poe2GemSpiritHelperWindow(QWidget):
         self,
         progress: ProgressStore,
         lang: str = "en",
+        on_layout_changed: Callable[[dict[str, int]], None] | None = None,
+        hotkey_label: str = "F4",
+        next_step_hotkey_label: str = "F6",
+        passive_hotkey_label: str = "F5",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent, Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         self.progress = progress
         self.lang = lang
+        self._on_layout_changed = on_layout_changed
+        self.hotkey_label = hotkey_label
+        self.next_step_hotkey_label = next_step_hotkey_label
+        self.passive_hotkey_label = passive_hotkey_label
+        self._applying_layout = False
+        self._layout_timer = QTimer(self)
+        self._layout_timer.setSingleShot(True)
+        self._layout_timer.timeout.connect(self._emit_layout)
         self._build: Poe2BuildProfile | None = None
         self._steps: list[Poe2LevelingStep] = []
         self._step_rows: dict[int, dict[str, Any]] = {}
@@ -217,9 +229,9 @@ class Poe2GemSpiritHelperWindow(QWidget):
         self._jump_lbl.setText("Seviyem:" if tr_mode else "My Level:")
         self._btn_jump.setText("Uygula" if tr_mode else "Jump")
         self._footer.setText(
-            "PoE 2 Yetenek ('G') / Pasif ('P') yanına sabitle • [F4] Aç/Kapat"
+            f"PoE 2 Yetenek ('G') / Pasif ('P') yanına sabitle • [{self.hotkey_label}] Aç/Kapat • [{self.next_step_hotkey_label}] +1 Adım"
             if tr_mode
-            else "Dock beside PoE 2 Skills ('G') / Passive ('P') • [F4] Toggle"
+            else f"Dock beside PoE 2 Skills ('G') / Passive ('P') • [{self.hotkey_label}] Toggle • [{self.next_step_hotkey_label}] +1 Step"
         )
 
     def set_context(self, build: Poe2BuildProfile | None, lang: str = "en") -> None:
@@ -409,9 +421,9 @@ class Poe2GemSpiritHelperWindow(QWidget):
                 "Tüm Seviye Atlama Adımları Tamamlandı!" if tr_mode else "All Leveling Steps Completed!"
             )
             self._hero_note_lbl.setText(
-                "Artık Atlas Waystone haritalarına ve Pinnacle Boss hedeflerine (F5) geçebilirsin."
+                f"Artık Atlas Waystone haritalarına ve Pinnacle Boss hedeflerine ({self.passive_hotkey_label}) geçebilirsin."
                 if tr_mode
-                else "Ready for Atlas Waystones and Pinnacle Bosses (press F5)."
+                else f"Ready for Atlas Waystones and Pinnacle Bosses (press {self.passive_hotkey_label})."
             )
             self._btn_done_next.setEnabled(False)
         else:
@@ -518,6 +530,57 @@ class Poe2GemSpiritHelperWindow(QWidget):
         self.progress.set_poe2_step_done(self._build.id, nxt.step, True)
         self._refresh_step_visuals(scroll_to_next=True)
 
+    def mark_next_step_from_hotkey(
+        self,
+        build: Poe2BuildProfile | None,
+        lang: str = "en",
+    ) -> tuple[Poe2LevelingStep | None, Poe2LevelingStep | None]:
+        """Advance +1 PoE 2 leveling step via F6 hotkey even if the helper window is closed."""
+        if build is None:
+            return None, None
+        if self._build is None or self._build.id != build.id or self.lang != lang:
+            self.set_context(build, lang)
+        done_set = self.progress.get_poe2_steps_done(build.id)
+        nxt = self._find_next_step(done_set)
+        if nxt is None:
+            return None, None
+        self.progress.set_poe2_step_done(build.id, nxt.step, True)
+        done_set.add(nxt.step)
+        after = self._find_next_step(done_set)
+        if self.isVisible():
+            self._refresh_step_visuals(scroll_to_next=True)
+        return nxt, after
+
+    def apply_saved_layout(self, layout: dict[str, int] | None) -> None:
+        if not isinstance(layout, dict):
+            return
+        self._applying_layout = True
+        try:
+            w = int(layout.get("w", 0))
+            h = int(layout.get("h", 0))
+            if w >= 320 and h >= 320:
+                self.resize(w, h)
+            if "x" in layout and "y" in layout:
+                self.move(int(layout["x"]), int(layout["y"]))
+        finally:
+            self._applying_layout = False
+
+    def _emit_layout(self) -> None:
+        if self._applying_layout or self._on_layout_changed is None or not self.isVisible():
+            return
+        g = self.geometry()
+        self._on_layout_changed({"x": g.x(), "y": g.y(), "w": g.width(), "h": g.height()})
+
+    def moveEvent(self, event) -> None:  # noqa: N802
+        super().moveEvent(event)
+        if not self._applying_layout and self.isVisible():
+            self._layout_timer.start(400)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if not self._applying_layout and self.isVisible():
+            self._layout_timer.start(400)
+
     def _on_undo_last_step(self) -> None:
         if self._build is None:
             return
@@ -577,11 +640,19 @@ class Poe2PassiveAtlasHelperWindow(QWidget):
         self,
         progress: ProgressStore,
         lang: str = "en",
+        on_layout_changed: Callable[[dict[str, int]], None] | None = None,
+        hotkey_label: str = "F5",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent, Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         self.progress = progress
         self.lang = lang
+        self._on_layout_changed = on_layout_changed
+        self.hotkey_label = hotkey_label
+        self._applying_layout = False
+        self._layout_timer = QTimer(self)
+        self._layout_timer.setSingleShot(True)
+        self._layout_timer.timeout.connect(self._emit_layout)
         self._build: Poe2BuildProfile | None = None
 
         self.resize(470, 740)
@@ -592,9 +663,20 @@ class Poe2PassiveAtlasHelperWindow(QWidget):
         root.setSpacing(8)
 
         hdr = QHBoxLayout()
+        hdr.setSpacing(6)
         self._title_lbl = QLabel()
         self._title_lbl.setStyleSheet("font-size: 15px; font-weight: 700; color: #f5ecde;")
         hdr.addWidget(self._title_lbl, 1)
+
+        self._op_lbl = QLabel()
+        self._op_lbl.setStyleSheet("font-size: 11px; color: #a89e92;")
+        hdr.addWidget(self._op_lbl)
+        self._opacity = QSlider(Qt.Orientation.Horizontal)
+        self._opacity.setRange(55, 100)
+        self._opacity.setValue(95)
+        self._opacity.setFixedWidth(64)
+        self._opacity.valueChanged.connect(lambda v: self.setWindowOpacity(v / 100.0))
+        hdr.addWidget(self._opacity)
 
         self._export_btn = QPushButton()
         self._export_btn.setObjectName("primaryBtn")
@@ -627,13 +709,44 @@ class Poe2PassiveAtlasHelperWindow(QWidget):
         t = "PoE 2 Pasifler, Ascendancy & Atlas Paneli" if tr_mode else "PoE 2 Passives, Ascendancy & Atlas Helper"
         self.setWindowTitle(t)
         self._title_lbl.setText(t)
+        self._op_lbl.setText("Opak" if tr_mode else "Op")
         self._export_btn.setText(".build Dışa Aktar" if tr_mode else "Export .build")
         self._reset_btn.setText("Sıfırla" if tr_mode else "Reset")
         self._footer.setText(
-            "PoE 2 Pasif ('P') / Atlas ('U') yanına sabitle • [F5] Aç/Kapat"
+            f"PoE 2 Pasif ('P') / Atlas ('U') yanına sabitle • [{self.hotkey_label}] Aç/Kapat"
             if tr_mode
-            else "Dock beside PoE 2 Passive ('P') / Atlas ('U') • [F5] Toggle"
+            else f"Dock beside PoE 2 Passive ('P') / Atlas ('U') • [{self.hotkey_label}] Toggle"
         )
+
+    def apply_saved_layout(self, layout: dict[str, int] | None) -> None:
+        if not isinstance(layout, dict):
+            return
+        self._applying_layout = True
+        try:
+            w = int(layout.get("w", 0))
+            h = int(layout.get("h", 0))
+            if w >= 320 and h >= 320:
+                self.resize(w, h)
+            if "x" in layout and "y" in layout:
+                self.move(int(layout["x"]), int(layout["y"]))
+        finally:
+            self._applying_layout = False
+
+    def _emit_layout(self) -> None:
+        if self._applying_layout or self._on_layout_changed is None or not self.isVisible():
+            return
+        g = self.geometry()
+        self._on_layout_changed({"x": g.x(), "y": g.y(), "w": g.width(), "h": g.height()})
+
+    def moveEvent(self, event) -> None:  # noqa: N802
+        super().moveEvent(event)
+        if not self._applying_layout and self.isVisible():
+            self._layout_timer.start(400)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if not self._applying_layout and self.isVisible():
+            self._layout_timer.start(400)
 
     def set_context(self, build: Poe2BuildProfile | None, lang: str = "en") -> None:
         self._build = build

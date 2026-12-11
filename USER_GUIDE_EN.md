@@ -1,6 +1,6 @@
-# SanctumForge (Diablo IV) — User Guide (EN)
+# SanctumForge (Diablo IV & Path of Exile 2) — User Guide (EN)
 
-> **100% Read-Only — Blizzard ToS-Safe:** SanctumForge operates strictly through screen capture + OCR and click-through overlays. **Zero memory reading, zero DLL/DirectX injection, zero game file edits, and zero automated clicks or keypresses.**
+> **100% Read-Only — Blizzard & GGG ToS-Safe:** SanctumForge operates strictly through screen capture + local OCR (**Diablo IV**) or passive `Ctrl+C` / `Ctrl+Alt+C` clipboard reading (**Path of Exile 2**) and click-through overlays. **Zero memory reading, zero DLL/DirectX injection, zero game file edits, and zero automated clicks or keypresses.**
 
 ---
 
@@ -73,3 +73,24 @@ Launch **`🎯 In-Game Paragon`** from **`Skills & Paragon`** or `F5`:
 - **`Build & Gear`:** Equipped gear audit, weakest Obol slot, DLC adaptation summary, and Build Importer.
 - **`Skills & Paragon`:** `F4` Skill Helper, `F5` Paragon Panel, `🎯 In-Game Transparent Paragon Overlay`, Skill Combo, and Board summary.
 - **`Settings`:** Strictness, Compact/Manual F2 card, **Monitor 2 Pinning** *(keeps Control Center / `F4` / `F5` on Monitor 2 while keeping the `F2/F3` card, Mini Status Strip, and transparent Paragon Overlay strictly on **Monitor 1**)*, customizable hotkeys, optional Mini Status Strip, OCR Engine (`WinRT ~75 ms` or bundled `RapidOCR D4 ONNX 100%`), plus **`Extra Tools`** (Character `C` Cap Scanner, Boss Mat Calculator, Town Checklist, DLC Matrix, and Glossary).
+
+---
+
+## 8. Path of Exile 2 (`PoE 2`) Guide
+
+SanctumForge automatically detects when **Path of Exile 2** is your active window (turning the tray icon emerald **`P2`**) — or you can switch manually anytime in the Control Center sidebar.
+
+### PoE 2 Hotkeys & Passive Clipboard Mode
+- **`Ctrl+C` (Passive, <5 ms):** Hover any item or Waystone in PoE 2 and press `Ctrl+C` → click-through overlay card pops instantly with verdict (`KEEP` / `CRAFT` / `TRADE` / `SALVAGE BENCH` / `DISENCHANT`), safe permanent crafting order (respecting **No Scouring Orbs**), and cross-build Trade/Alt alerts.
+- **`Ctrl+Alt+C` (Advanced Tiers & Prefix/Suffix):** Reveals exact `X/3 Prefix` & `Y/3 Suffix` counts and modifier tiers (`[T1]`–`[T10]`) so you never waste an Exalted Orb on a full side.
+- **`F2`:** Re-evaluate the current clipboard item, or dismiss the card when **Manual Dismiss** is enabled.
+- **`F3`:** **Mark Last Item Equipped** without Alt-Tabbing (saves to `poe2_gear.json` so future drops show `↑ UPGRADE` deltas).
+- **`F4`:** Dockable **Skill Gems, Spirit Budget & Step-by-Step Leveling Helper** (Act 1 → Endgame, with Monitor-2 pinning & opacity slider).
+- **`F5`:** Dockable **Passives, Ascendancy Order, Amulet Anoint & Atlas Helper** (with 1-click `.build` export to PoE 2's `BuildPlanner` folder).
+- **`F6`:** Mark **+1 PoE 2 leveling step done** without Alt-Tabbing.
+- **`F7`:** **Smart `pathofexile.com/trade2` Search** — strips filler mods, maps exact weapon/armour categories, applies core stat filters and your configured League.
+
+### Waystone Danger Scanner, Equipped Gear & Survival Caps
+- **Waystone Danger Scanner:** Press `Ctrl+C` on any Waystone before entering a map to flag build-killing modifiers (`No Regeneration`, `Cannot Leech`, `Elemental Penetration`, `-Max Resistances`, `Damage Reflect`, `Temporal Chains`, custom build avoid mods).
+- **Equipped Gear Tracking & Audit:** Click **`Mark Equipped`** on the **Crafting & Item Tester** page to record equipped gear per character (`poe2_gear.json`) — future `Ctrl+C` drops automatically display **`↑ UPGRADE` / `↓ DOWNGRADE`** deltas, and the **Survival Caps** page audits missing Anoints, sockets, and quality while persisting your 75% Elemental / Chaos / Spirit / Attribute checks.
+- **Importing PoE 2 Builds:** Open **PoE 2 → `Builds & PoB2 Importer`** and paste a **PoB2 share code**, **`pobb.in` URL**, or official **`.build` JSON**, or click the **1-Click Browser Bookmarklet** while viewing a **pobb.in**, **Maxroll PoE 2**, or **Mobalytics PoE 2** guide.

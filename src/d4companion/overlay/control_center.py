@@ -94,7 +94,7 @@ from d4companion.overlay.poe2_pages import (
 )
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.parsing import CharacterStatsSnapshot, scan_character_stats_image
-from d4companion.poe2 import Poe2BuildProfile, discover_poe2_builds
+from d4companion.poe2 import Poe2BuildProfile, Poe2GearLedger, discover_poe2_builds
 from d4companion.state import GearLedger, ProgressStore, SessionTracker, TownChecklist
 
 
@@ -400,6 +400,8 @@ class ControlCenterDialog(QDialog):
         active_poe2_build: Poe2BuildProfile | None = None,
         poe2_clipboard_watch: bool = True,
         poe2_league: str = "Standard",
+        poe2_ledger: Poe2GearLedger | None = None,
+        poe2_character: str = "Default",
         initial_page: int = 0,
         on_activate_build: Callable[[BuildProfile], None] | None = None,
         on_set_stage: Callable[[str | None], None] | None = None,
@@ -407,8 +409,10 @@ class ControlCenterDialog(QDialog):
         on_delete_build: Callable[[str], BuildProfile | None] | None = None,
         on_delete_poe2_build: Callable[[str], Poe2BuildProfile | None] | None = None,
         on_set_game_mode: Callable[[str], None] | None = None,
+        on_switch_effective_game: Callable[[str], None] | None = None,
         on_toggle_poe2_watch: Callable[[bool], None] | None = None,
         on_set_poe2_league: Callable[[str], None] | None = None,
+        on_set_poe2_character: Callable[[str], None] | None = None,
         on_open_poe2_gems: Callable[[], None] | None = None,
         on_open_poe2_passives: Callable[[], None] | None = None,
         on_set_character: Callable[[str], None] | None = None,
@@ -499,6 +503,8 @@ class ControlCenterDialog(QDialog):
             self.active_poe2_build = p2_found[0][1] if p2_found else None
         self.poe2_clipboard_watch = poe2_clipboard_watch
         self.poe2_league = poe2_league
+        self.poe2_ledger = poe2_ledger if poe2_ledger is not None else Poe2GearLedger()
+        self.poe2_character = (poe2_character or "Default").strip() or "Default"
         self._last_stats_snapshot: CharacterStatsSnapshot | None = None
 
         self._cb_activate_build = on_activate_build
@@ -507,8 +513,10 @@ class ControlCenterDialog(QDialog):
         self._cb_delete_build = on_delete_build
         self._cb_delete_poe2_build = on_delete_poe2_build
         self._cb_set_game_mode = on_set_game_mode
+        self._cb_switch_effective_game = on_switch_effective_game
         self._cb_toggle_poe2_watch = on_toggle_poe2_watch
         self._cb_set_poe2_league = on_set_poe2_league
+        self._cb_set_poe2_character = on_set_poe2_character
         self._cb_open_poe2_gems = on_open_poe2_gems
         self._cb_open_poe2_passives = on_open_poe2_passives
         self._cb_set_character = on_set_character
@@ -680,11 +688,19 @@ class ControlCenterDialog(QDialog):
 
         if is_poe2:
             if self._cb_open_poe2_gems is not None:
-                b_g = QPushButton("Yetenek Taşları (F4)" if tr_mode else "Skill Gems & Spirit (F4)".replace("&", "&&"))
+                b_g = QPushButton(
+                    f"Yetenek Taşları ({self.skill_hotkey})"
+                    if tr_mode
+                    else f"Skill Gems & Spirit ({self.skill_hotkey})".replace("&", "&&")
+                )
                 b_g.clicked.connect(self._cb_open_poe2_gems)
                 panel_box.addWidget(b_g)
             if self._cb_open_poe2_passives is not None:
-                b_pa = QPushButton("Pasifler & Atlas (F5)".replace("&", "&&") if tr_mode else "Passives & Atlas (F5)".replace("&", "&&"))
+                b_pa = QPushButton(
+                    f"Pasifler & Atlas ({self.paragon_hotkey})".replace("&", "&&")
+                    if tr_mode
+                    else f"Passives & Atlas ({self.paragon_hotkey})".replace("&", "&&")
+                )
                 b_pa.clicked.connect(self._cb_open_poe2_passives)
                 panel_box.addWidget(b_pa)
             p2_tip = QLabel(
@@ -849,17 +865,16 @@ class ControlCenterDialog(QDialog):
                 dlc_pill.setToolTip("\n".join(f"• {c}" for c in adapt_info.changes))
             tb_l.addWidget(dlc_pill)
 
-        # Re-open Interactive Tutorial / Onboarding Wizard anytime
-        if not is_poe2:
-            self._tutorial_btn = QPushButton("? Eğitim" if tr_mode else "? Tutorial")
-            self._tutorial_btn.setToolTip(
-                "5 adımlı etkileşimli başlangıç sihirbazını tekrar aç"
-                if tr_mode
-                else "Reopen the 5-step interactive onboarding tutorial"
-            )
-            self._tutorial_btn.setFixedWidth(82)
-            self._tutorial_btn.clicked.connect(self._on_open_onboarding_click)
-            tb_l.addWidget(self._tutorial_btn)
+        # Re-open Interactive Tutorial / Onboarding Wizard anytime (D4 & PoE 2)
+        self._tutorial_btn = QPushButton("? Eğitim" if tr_mode else "? Tutorial")
+        self._tutorial_btn.setToolTip(
+            "Etkileşimli başlangıç sihirbazını tekrar aç (D4 / PoE 2)"
+            if tr_mode
+            else "Reopen the interactive onboarding tutorial (D4 / PoE 2)"
+        )
+        self._tutorial_btn.setFixedWidth(82)
+        self._tutorial_btn.clicked.connect(self._on_open_onboarding_click)
+        tb_l.addWidget(self._tutorial_btn)
 
         # Instant TR / EN Switch Pill right in top bar
         lang_btn = QPushButton("TR" if self.lang == "en" else "EN")
@@ -893,10 +908,13 @@ class ControlCenterDialog(QDialog):
         if game not in ("d4", "poe2"):
             return
         self.effective_game = game
-        if self.game_mode != "auto":
+        if self.game_mode == "auto":
+            if self._cb_switch_effective_game is not None:
+                self._cb_switch_effective_game(game)
+        else:
             self.game_mode = game
-        if self._cb_set_game_mode is not None:
-            self._cb_set_game_mode(game)
+            if self._cb_set_game_mode is not None:
+                self._cb_set_game_mode(game)
         self._build_ui()
 
     def _switch_game_mode(self, mode: str) -> None:
@@ -1505,6 +1523,8 @@ class ControlCenterDialog(QDialog):
 
         is_tr = self.lang == "tr"
         sess = self.session
+        g_stats = sess.summary_for_game(self.effective_game)
+        g_drops = sess.notable_drops_for_game(self.effective_game)
 
         hdr = QHBoxLayout()
         hdr.setSpacing(8)
@@ -1522,28 +1542,28 @@ class ControlCenterDialog(QDialog):
         hdr.addWidget(btn_rst)
         sl.addLayout(hdr)
 
-        # 4 Mini KPI strip
+        # 4 Mini KPI strip (strictly scoped to active game)
         stat_row = QHBoxLayout()
         stat_row.setSpacing(10)
         stat_row.addWidget(
             _kpi_card(
                 "Taranan" if is_tr else "Scanned",
-                str(sess.total_scanned),
-                f"{sess.items_per_hour:.0f} / {'saat' if is_tr else 'hr'}",
+                str(g_stats["total_scanned"]),
+                f"{g_stats['items_per_hour']:.0f} / {'saat' if is_tr else 'hr'}",
             )
         )
         stat_row.addWidget(
             _kpi_card(
                 "Saklanan" if is_tr else "Kept / Craft",
-                f"{sess.kept_count} ({sess.keep_rate_pct:.0f}%)",
-                f"{sess.salvaged_count} {'parçalandı' if is_tr else 'salvaged'}",
+                f"{g_stats['kept_count']} ({g_stats['keep_rate_pct']:.0f}%)",
+                f"{g_stats['salvaged_count']} {'parçalandı' if is_tr else 'salvaged'}",
                 value_color="#5fe39d",
             )
         )
         stat_row.addWidget(
             _kpi_card(
                 "Ticaret Uyarısı" if is_tr else "Trade Alerts",
-                str(sess.trade_alerts_count),
+                str(g_stats["trade_alerts_count"]),
                 f"[{self.trade_hotkey}] {'Fiyat Bak' if is_tr else 'Price-Check'}",
                 value_color="#d9a6ff",
             )
@@ -1551,15 +1571,15 @@ class ControlCenterDialog(QDialog):
         stat_row.addWidget(
             _kpi_card(
                 "Alt / Meta Uyumu" if is_tr else "Alt / Meta Matches",
-                str(sess.alt_matches_count),
+                str(g_stats["alt_matches_count"]),
                 "Diğer buildler için" if is_tr else "Saved across alts",
                 value_color="#ecc77d",
             )
         )
         sl.addLayout(stat_row)
 
-        if sess.notable_drops:
-            for entry in sess.notable_drops[:8]:
+        if g_drops:
+            for entry in g_drops[:8]:
                 r = QHBoxLayout()
                 r.setSpacing(8)
                 alt_bit = f"  ★ {entry.alt_match_label}" if entry.alt_match_label else ""

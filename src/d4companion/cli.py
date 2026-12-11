@@ -26,6 +26,7 @@ from d4companion.pipeline import TooltipScanner
 from d4companion.poe2 import (
     discover_poe2_builds,
     evaluate_poe2_item,
+    export_to_ggg_build_file,
     import_poe2_build,
     load_poe2_build,
     parse_poe2_clipboard,
@@ -222,6 +223,7 @@ def _cmd_poe2_eval(argv: list[str]) -> int:
     )
     parser.add_argument("source", help="Path to saved PoE 2 item text file, or '-' for stdin.")
     parser.add_argument("--build", type=Path, default=None, help="Path to PoE 2 YAML build profile.")
+    parser.add_argument("--league", default="Standard", help="PoE 2 Trade league name (default: Standard).")
     parser.add_argument("--lang", choices=("en", "tr"), default="en")
     parser.add_argument("--json", dest="as_json", action="store_true")
     args = parser.parse_args(argv)
@@ -233,7 +235,7 @@ def _cmd_poe2_eval(argv: list[str]) -> int:
     else:
         found = discover_poe2_builds(get_poe2_builds_dir())
         build = found[0][1] if found else None
-    ev = evaluate_poe2_item(item, build=build, lang=args.lang)
+    ev = evaluate_poe2_item(item, build=build, lang=args.lang, league=args.league)
     if args.as_json:
         print(
             json.dumps(
@@ -242,9 +244,24 @@ def _cmd_poe2_eval(argv: list[str]) -> int:
                     "score": ev.score,
                     "headline": ev.headline,
                     "item": item.to_dict(),
+                    "matched_mods": [
+                        {
+                            "raw_text": mm.mod.raw_text,
+                            "canonical_key": mm.mod.canonical_key,
+                            "matched": mm.matched,
+                            "priority": mm.priority,
+                            "tier": mm.mod.tier,
+                        }
+                        for mm in ev.matched_mods
+                    ],
                     "trade_alert": ev.trade_alert.__dict__ if ev.trade_alert else None,
+                    "alt_match_label": ev.alt_match_label,
                     "waystone_report": ev.waystone_report.__dict__ if ev.waystone_report else None,
                     "craft_steps": [s.__dict__ for s in ev.craft_steps],
+                    "salvage_tip": ev.salvage_tip,
+                    "slot_target_summary": ev.slot_target_summary,
+                    "reasons": list(ev.reasons),
+                    "trade_search_url": ev.trade_search_url,
                 },
                 indent=2,
                 ensure_ascii=False,
@@ -254,12 +271,16 @@ def _cmd_poe2_eval(argv: list[str]) -> int:
     print(f"[{ev.verdict}] {item.name} ({item.base_type or item.item_class}) — {ev.headline}")
     if ev.trade_alert:
         print(f"  * {ev.trade_alert.headline}: {ev.trade_alert.reason}")
+    if ev.alt_match_label:
+        print(f"  * {ev.alt_match_label}")
     if ev.next_craft_step:
         print(f"  * Craft [{ev.next_craft_step.action}]: {ev.next_craft_step.instruction}")
     if ev.waystone_report:
         print(f"  * {ev.waystone_report.summary}")
         for dm in ev.waystone_report.dangerous_mods:
             print(f"    ! {dm}")
+    if ev.trade_search_url:
+        print(f"  * Trade: {ev.trade_search_url}")
     return 0
 
 
@@ -278,8 +299,28 @@ def _cmd_poe2_import(argv: list[str]) -> int:
     if not res.success or res.profile is None:
         print(f"ERROR: {res.error}", file=sys.stderr)
         return 1
-    print(f"Imported PoE 2 build '{res.profile.name}' ({res.profile.class_name}/{res.profile.ascendancy}, {len(res.profile.slots)} slots)")
+    print(
+        f"Imported PoE 2 build '{res.profile.name}' ({res.profile.class_name}/{res.profile.ascendancy}, "
+        f"{len(res.profile.slots)} slots, {len(res.profile.skill_groups)} skill groups)"
+    )
     print(f"Saved to: {res.output_path}")
+    for w in res.warnings:
+        print(f"  Warning: {w}")
+    return 0
+
+
+def _cmd_poe2_export(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion poe2-export",
+        description="Export a saved PoE 2 YAML build profile into an official PoE 2 BuildPlanner .build JSON file.",
+    )
+    parser.add_argument("--build", type=Path, required=True, help="Path to PoE 2 YAML build profile.")
+    parser.add_argument("--out-dir", type=Path, default=None, help="Optional output directory (defaults to PoE 2 BuildPlanner folder).")
+    args = parser.parse_args(argv)
+
+    prof = load_poe2_build(args.build)
+    out = export_to_ggg_build_file(prof, out_dir=args.out_dir)
+    print(f"Exported '{prof.name}' to: {out}")
     return 0
 
 
@@ -303,6 +344,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_poe2_eval(raw_argv[1:])
     if raw_argv and raw_argv[0] == "poe2-import":
         return _cmd_poe2_import(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "poe2-export":
+        return _cmd_poe2_export(raw_argv[1:])
 
     parser = argparse.ArgumentParser(
         prog="d4companion",

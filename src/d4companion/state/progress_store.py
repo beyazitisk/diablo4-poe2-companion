@@ -279,7 +279,6 @@ class ProgressStore:
     def reset_poe2_gems(self, build_id: str) -> None:
         entry = self._poe2_build_entry(build_id)
         entry["checked_gems"] = []
-        entry["steps_done"] = []
         self._save()
 
     def get_poe2_steps_done(self, build_id: str) -> set[int]:
@@ -312,6 +311,17 @@ class ProgressStore:
         else:
             cur.discard(node_name)
         self._poe2_build_entry(build_id)["checked_nodes"] = sorted(cur)
+        self._save()
+
+    def get_poe2_survival_stats(self, character: str = "Default") -> dict[str, float]:
+        ch = (character or "Default").strip() or "Default"
+        raw = self._data.get("poe2_survival_stats", {}).get(ch)
+        return dict(raw) if isinstance(raw, dict) else {}
+
+    def set_poe2_survival_stats(self, stats: dict[str, float], character: str = "Default") -> None:
+        ch = (character or "Default").strip() or "Default"
+        tbl = self._data.setdefault("poe2_survival_stats", {})
+        tbl[ch] = {k: float(v) for k, v in stats.items()}
         self._save()
 
     def reset_poe2_nodes(self, build_id: str) -> None:

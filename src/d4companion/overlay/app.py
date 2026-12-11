@@ -52,7 +52,9 @@ from d4companion.paths import get_builds_dir, get_poe2_builds_dir, get_runtime_r
 from d4companion.pipeline import ScanResult, TooltipScanner
 from d4companion.poe2 import (
     Poe2BuildProfile,
+    Poe2GearLedger,
     Poe2ImportResult,
+    compare_poe2_items,
     discover_poe2_builds,
     evaluate_poe2_item,
     is_poe2_clipboard_text,
@@ -244,6 +246,8 @@ class CompanionController:
         self._onboarding_wizard: OnboardingWizardDialog | None = None
 
         self.ledger = GearLedger(ledger_path) if ledger_path is not None else GearLedger()
+        self.poe2_ledger = Poe2GearLedger()
+        self.poe2_character: str = (self.settings.poe2_character or "Default").strip() or "Default"
         self.codex = CodexTracker()
         self.progress = ProgressStore()
         self.town_checklist = TownChecklist()
@@ -289,6 +293,7 @@ class CompanionController:
             hotkey_label=self.hotkey_spec,
             lang=self.lang,
             trade_hotkey_label=self.trade_hotkey_spec,
+            triage_hotkey_label=self.triage_hotkey_spec,
             compact_mode=self.overlay_compact_mode,
             manual_dismiss=self.overlay_manual_dismiss,
         )
@@ -308,8 +313,22 @@ class CompanionController:
         self.skill_helper.apply_saved_layout(self.settings.window_layouts.get("skill_helper"))
         self.paragon_helper.apply_saved_layout(self.settings.window_layouts.get("paragon_helper"))
         self.paragon_helper.game_overlay.apply_saved_layout(self.settings.window_layouts.get("paragon_game_overlay"))
-        self.poe2_gem_helper = Poe2GemSpiritHelperWindow(progress=self.progress, lang=self.lang)
-        self.poe2_passive_helper = Poe2PassiveAtlasHelperWindow(progress=self.progress, lang=self.lang)
+        self.poe2_gem_helper = Poe2GemSpiritHelperWindow(
+            progress=self.progress,
+            lang=self.lang,
+            on_layout_changed=lambda lo: self._save_window_layout("poe2_gem_helper", lo),
+            hotkey_label=self.skill_hotkey_spec,
+            next_step_hotkey_label=self.next_skill_hotkey_spec,
+            passive_hotkey_label=self.paragon_hotkey_spec,
+        )
+        self.poe2_passive_helper = Poe2PassiveAtlasHelperWindow(
+            progress=self.progress,
+            lang=self.lang,
+            on_layout_changed=lambda lo: self._save_window_layout("poe2_passive_helper", lo),
+            hotkey_label=self.paragon_hotkey_spec,
+        )
+        self.poe2_gem_helper.apply_saved_layout(self.settings.window_layouts.get("poe2_gem_helper"))
+        self.poe2_passive_helper.apply_saved_layout(self.settings.window_layouts.get("poe2_passive_helper"))
 
         self.signals.hotkey_pressed.connect(lambda: self.trigger_scan(is_triage=False))
         self.signals.triage_hotkey_pressed.connect(self._on_triage_hotkey)
@@ -611,7 +630,16 @@ class CompanionController:
             act_cw.toggled.connect(self._toggle_poe2_watch)
             quick_menu.addAction(act_cw)
 
-        # 5. Settings submenu (ALL preferences tucked cleanly in one place)
+            act_eq_p2 = QAction(
+                f"Son Eşyayı Takılı Kaydet ({self.triage_hotkey_spec})"
+                if lang == "tr"
+                else f"Mark Last Item Equipped ({self.triage_hotkey_spec})",
+                quick_menu,
+            )
+            act_eq_p2.triggered.connect(self.mark_last_poe2_item_equipped)
+            quick_menu.addAction(act_eq_p2)
+
+        # 5. Settings submenu (adapted for active game)
         set_menu = m.addMenu(tr("tray_settings", lang))
         set_menu.setStyleSheet(DESKTOP_THEME_QSS)
 
@@ -626,120 +654,163 @@ class CompanionController:
             l_grp.addAction(al)
             lang_sub.addAction(al)
 
-        ocr_lang_sub = set_menu.addMenu(
-            "Oyun Dili (OCR)" if lang == "tr" else "Game Text Language (OCR)"
-        )
-        ocr_lang_sub.setStyleSheet(DESKTOP_THEME_QSS)
-        ol_grp = QActionGroup(ocr_lang_sub)
-        ol_grp.setExclusive(True)
-        for ocode, olabel in (
-            ("en", "İngilizce / English (Önerilen)" if lang == "tr" else "English (Recommended)"),
-            ("tr", "Türkçe / Turkish (Beta — WinRT)" if lang == "tr" else "Turkish (Beta — WinRT)"),
-        ):
-            aol = QAction(olabel, ocr_lang_sub, checkable=True)
-            aol.setChecked(self.game_ocr_language == ocode)
-            aol.triggered.connect(lambda _=False, c=ocode: self._set_game_ocr_language(c))
-            ol_grp.addAction(aol)
-            ocr_lang_sub.addAction(aol)
+        if self.effective_game == "poe2":
+            act_p2_watch = QAction(
+                "Pasif Ctrl+C Pano İzleyici (PoE 2)" if lang == "tr" else "Passive Ctrl+C Clipboard Watcher (PoE 2)",
+                set_menu,
+                checkable=True,
+            )
+            act_p2_watch.setChecked(self.poe2_clipboard_watch)
+            act_p2_watch.toggled.connect(self._toggle_poe2_watch)
+            set_menu.addAction(act_p2_watch)
 
-        dlc_sub = set_menu.addMenu(tr("tray_dlc", lang))
-        dlc_sub.setStyleSheet(DESKTOP_THEME_QSS)
-        act_voh = QAction(tr("tray_dlc_voh", lang), dlc_sub, checkable=True)
-        act_voh.setChecked(self.dlc_config.vessel_of_hatred)
-        act_voh.toggled.connect(self._toggle_voh)
-        dlc_sub.addAction(act_voh)
+            act_man = QAction(
+                f"Manuel Kapat ({self.hotkey_spec}: Aç / Kapat)" if lang == "tr" else f"Manual Dismiss ({self.hotkey_spec}: Toggle)",
+                set_menu,
+                checkable=True,
+            )
+            act_man.setChecked(self.overlay_manual_dismiss)
+            act_man.toggled.connect(self._toggle_overlay_manual_dismiss)
+            set_menu.addAction(act_man)
 
-        act_loh = QAction(tr("tray_dlc_loh", lang), dlc_sub, checkable=True)
-        act_loh.setChecked(self.dlc_config.lord_of_hatred)
-        act_loh.toggled.connect(self._toggle_loh)
-        dlc_sub.addAction(act_loh)
+            act_hud = QAction(
+                "Oyun Üstü Mini Durum Şeridi" if lang == "tr" else "In-Game Mini Status Strip",
+                set_menu,
+                checkable=True,
+            )
+            act_hud.setChecked(self.show_mini_hud)
+            act_hud.toggled.connect(self._toggle_show_mini_hud)
+            set_menu.addAction(act_hud)
 
-        eng_sub = set_menu.addMenu(tr("tray_ocr_engine", lang))
-        eng_sub.setStyleSheet(DESKTOP_THEME_QSS)
-        e_grp = QActionGroup(eng_sub)
-        e_grp.setExclusive(True)
-        for key, label in (
-            ("winrt", "WinRT (~75 ms)"),
-            ("rapidocr", "RapidOCR D4 ONNX (100%)"),
-        ):
-            ae = QAction(label, eng_sub, checkable=True)
-            ae.setChecked(self.engine_name == key)
-            ae.triggered.connect(lambda _=False, k=key: self._set_engine(k))
-            e_grp.addAction(ae)
-            eng_sub.addAction(ae)
+            set_menu.addSeparator()
+            act_fg = QAction(
+                "Yalnızca Path of Exile 2 Öndeyken" if lang == "tr" else "Only When Path of Exile 2 Is Active",
+                set_menu,
+                checkable=True,
+            )
+            act_fg.setChecked(self.diablo_only)
+            act_fg.toggled.connect(self._toggle_diablo_only)
+            set_menu.addAction(act_fg)
 
-        str_sub = set_menu.addMenu("Loot Katılığı" if lang == "tr" else "Loot Strictness")
-        str_sub.setStyleSheet(DESKTOP_THEME_QSS)
-        st_grp = QActionGroup(str_sub)
-        st_grp.setExclusive(True)
-        str_choices = (
-            (("relaxed", "Rahat (Esnek)"), ("balanced", "Dengeli (Önerilen)"), ("strict", "Sıkı (Endgame)"))
-            if lang == "tr"
-            else (("relaxed", "Relaxed"), ("balanced", "Balanced (Recommended)"), ("strict", "Strict"))
-        )
-        for skey, slbl in str_choices:
-            as_act = QAction(slbl, str_sub, checkable=True)
-            as_act.setChecked(self.loot_strictness == skey)
-            as_act.triggered.connect(lambda _=False, k=skey: self._set_strictness(k))
-            st_grp.addAction(as_act)
-            str_sub.addAction(as_act)
+            act_snd = QAction(tr("tray_triage_sound", lang), set_menu, checkable=True)
+            act_snd.setChecked(self.triage_sound)
+            act_snd.toggled.connect(lambda v: setattr(self, "triage_sound", v))
+            set_menu.addAction(act_snd)
+        else:
+            ocr_lang_sub = set_menu.addMenu(
+                "Oyun Dili (OCR)" if lang == "tr" else "Game Text Language (OCR)"
+            )
+            ocr_lang_sub.setStyleSheet(DESKTOP_THEME_QSS)
+            ol_grp = QActionGroup(ocr_lang_sub)
+            ol_grp.setExclusive(True)
+            for ocode, olabel in (
+                ("en", "İngilizce / English (Önerilen)" if lang == "tr" else "English (Recommended)"),
+                ("tr", "Türkçe / Turkish (Beta — WinRT)" if lang == "tr" else "Turkish (Beta — WinRT)"),
+            ):
+                aol = QAction(olabel, ocr_lang_sub, checkable=True)
+                aol.setChecked(self.game_ocr_language == ocode)
+                aol.triggered.connect(lambda _=False, c=ocode: self._set_game_ocr_language(c))
+                ol_grp.addAction(aol)
+                ocr_lang_sub.addAction(aol)
 
-        act_cmp = QAction(
-            "Kompakt Tarama Kartı (Sade)" if lang == "tr" else "Compact Scan Card",
-            set_menu,
-            checkable=True,
-        )
-        act_cmp.setChecked(self.overlay_compact_mode)
-        act_cmp.toggled.connect(self._toggle_overlay_compact)
-        set_menu.addAction(act_cmp)
+            dlc_sub = set_menu.addMenu(tr("tray_dlc", lang))
+            dlc_sub.setStyleSheet(DESKTOP_THEME_QSS)
+            act_voh = QAction(tr("tray_dlc_voh", lang), dlc_sub, checkable=True)
+            act_voh.setChecked(self.dlc_config.vessel_of_hatred)
+            act_voh.toggled.connect(self._toggle_voh)
+            dlc_sub.addAction(act_voh)
 
-        act_man = QAction(
-            "Manuel Kapat (F2: Aç / Detay / Kapat)" if lang == "tr" else "Manual Dismiss (F2: Open / Details / Close)",
-            set_menu,
-            checkable=True,
-        )
-        act_man.setChecked(self.overlay_manual_dismiss)
-        act_man.toggled.connect(self._toggle_overlay_manual_dismiss)
-        set_menu.addAction(act_man)
+            act_loh = QAction(tr("tray_dlc_loh", lang), dlc_sub, checkable=True)
+            act_loh.setChecked(self.dlc_config.lord_of_hatred)
+            act_loh.toggled.connect(self._toggle_loh)
+            dlc_sub.addAction(act_loh)
 
-        act_hud = QAction(
-            "Oyun Üstü Mini Durum Şeridi" if lang == "tr" else "In-Game Mini Status Strip",
-            set_menu,
-            checkable=True,
-        )
-        act_hud.setChecked(self.show_mini_hud)
-        act_hud.toggled.connect(self._toggle_show_mini_hud)
-        set_menu.addAction(act_hud)
+            eng_sub = set_menu.addMenu(tr("tray_ocr_engine", lang))
+            eng_sub.setStyleSheet(DESKTOP_THEME_QSS)
+            e_grp = QActionGroup(eng_sub)
+            e_grp.setExclusive(True)
+            for key, label in (
+                ("winrt", "WinRT (~75 ms)"),
+                ("rapidocr", "RapidOCR D4 ONNX (100%)"),
+            ):
+                ae = QAction(label, eng_sub, checkable=True)
+                ae.setChecked(self.engine_name == key)
+                ae.triggered.connect(lambda _=False, k=key: self._set_engine(k))
+                e_grp.addAction(ae)
+                eng_sub.addAction(ae)
 
-        set_menu.addSeparator()
-        act_fg = QAction(tr("tray_diablo_only", lang), set_menu, checkable=True)
-        act_fg.setChecked(self.diablo_only)
-        act_fg.toggled.connect(self._toggle_diablo_only)
-        set_menu.addAction(act_fg)
+            str_sub = set_menu.addMenu("Loot Katılığı" if lang == "tr" else "Loot Strictness")
+            str_sub.setStyleSheet(DESKTOP_THEME_QSS)
+            st_grp = QActionGroup(str_sub)
+            st_grp.setExclusive(True)
+            str_choices = (
+                (("relaxed", "Rahat (Esnek)"), ("balanced", "Dengeli (Önerilen)"), ("strict", "Sıkı (Endgame)"))
+                if lang == "tr"
+                else (("relaxed", "Relaxed"), ("balanced", "Balanced (Recommended)"), ("strict", "Strict"))
+            )
+            for skey, slbl in str_choices:
+                as_act = QAction(slbl, str_sub, checkable=True)
+                as_act.setChecked(self.loot_strictness == skey)
+                as_act.triggered.connect(lambda _=False, k=skey: self._set_strictness(k))
+                st_grp.addAction(as_act)
+                str_sub.addAction(as_act)
 
-        act_snd = QAction(tr("tray_triage_sound", lang), set_menu, checkable=True)
-        act_snd.setChecked(self.triage_sound)
-        act_snd.toggled.connect(lambda v: setattr(self, "triage_sound", v))
-        set_menu.addAction(act_snd)
+            act_cmp = QAction(
+                "Kompakt Tarama Kartı (Sade)" if lang == "tr" else "Compact Scan Card",
+                set_menu,
+                checkable=True,
+            )
+            act_cmp.setChecked(self.overlay_compact_mode)
+            act_cmp.toggled.connect(self._toggle_overlay_compact)
+            set_menu.addAction(act_cmp)
 
-        act_dbg = QAction(tr("tray_debug_caps", lang), set_menu, checkable=True)
-        act_dbg.setChecked(self.debug_captures)
-        act_dbg.toggled.connect(self._toggle_debug_captures)
-        set_menu.addAction(act_dbg)
+            act_man = QAction(
+                "Manuel Kapat (F2: Aç / Detay / Kapat)" if lang == "tr" else "Manual Dismiss (F2: Open / Details / Close)",
+                set_menu,
+                checkable=True,
+            )
+            act_man.setChecked(self.overlay_manual_dismiss)
+            act_man.toggled.connect(self._toggle_overlay_manual_dismiss)
+            set_menu.addAction(act_man)
 
-        act_dbg_fail = QAction(tr("tray_auto_save_failed", lang), set_menu, checkable=True)
-        act_dbg_fail.setChecked(self.auto_save_failed_scans)
-        act_dbg_fail.toggled.connect(self._toggle_auto_save_failed)
-        set_menu.addAction(act_dbg_fail)
+            act_hud = QAction(
+                "Oyun Üstü Mini Durum Şeridi" if lang == "tr" else "In-Game Mini Status Strip",
+                set_menu,
+                checkable=True,
+            )
+            act_hud.setChecked(self.show_mini_hud)
+            act_hud.toggled.connect(self._toggle_show_mini_hud)
+            set_menu.addAction(act_hud)
 
-        act_open_dbg = QAction(tr("tray_open_debug_dir", lang), set_menu)
-        act_open_dbg.triggered.connect(self.open_debug_captures_dir)
-        set_menu.addAction(act_open_dbg)
+            set_menu.addSeparator()
+            act_fg = QAction(tr("tray_diablo_only", lang), set_menu, checkable=True)
+            act_fg.setChecked(self.diablo_only)
+            act_fg.toggled.connect(self._toggle_diablo_only)
+            set_menu.addAction(act_fg)
 
-        set_menu.addSeparator()
-        act_rst = QAction(tr("tray_reset_gear", lang), set_menu)
-        act_rst.triggered.connect(self._reset_equipped_gear)
-        set_menu.addAction(act_rst)
+            act_snd = QAction(tr("tray_triage_sound", lang), set_menu, checkable=True)
+            act_snd.setChecked(self.triage_sound)
+            act_snd.toggled.connect(lambda v: setattr(self, "triage_sound", v))
+            set_menu.addAction(act_snd)
+
+            act_dbg = QAction(tr("tray_debug_caps", lang), set_menu, checkable=True)
+            act_dbg.setChecked(self.debug_captures)
+            act_dbg.toggled.connect(self._toggle_debug_captures)
+            set_menu.addAction(act_dbg)
+
+            act_dbg_fail = QAction(tr("tray_auto_save_failed", lang), set_menu, checkable=True)
+            act_dbg_fail.setChecked(self.auto_save_failed_scans)
+            act_dbg_fail.toggled.connect(self._toggle_auto_save_failed)
+            set_menu.addAction(act_dbg_fail)
+
+            act_open_dbg = QAction(tr("tray_open_debug_dir", lang), set_menu)
+            act_open_dbg.triggered.connect(self.open_debug_captures_dir)
+            set_menu.addAction(act_open_dbg)
+
+            set_menu.addSeparator()
+            act_rst = QAction(tr("tray_reset_gear", lang), set_menu)
+            act_rst.triggered.connect(self._reset_equipped_gear)
+            set_menu.addAction(act_rst)
 
         m.addSeparator()
 
@@ -762,17 +833,39 @@ class CompanionController:
     def _refresh_mini_hud(self) -> None:
         if not hasattr(self, "mini_hud"):
             return
+        if self.effective_game == "poe2":
+            p2b = self.active_poe2_build
+            b_name = p2b.name if p2b else "—"
+            sp_txt = f"{p2b.total_spirit_used}/{p2b.target_spirit}" if p2b else ""
+            self.mini_hud.update_status(
+                hotkey_scan=self.hotkey_spec,
+                hotkey_triage=self.triage_hotkey_spec,
+                hotkey_skills=self.skill_hotkey_spec,
+                hotkey_paragon=self.paragon_hotkey_spec,
+                hotkey_trade=self.trade_hotkey_spec,
+                triage_enabled=False,
+                strictness=self.loot_strictness,
+                build_name=b_name,
+                lang=self.lang,
+                visible=self.show_mini_hud,
+                game="poe2",
+                poe2_spirit_text=sp_txt,
+                poe2_league=self.poe2_league,
+            )
+            return
         b_name = self.active_build.name if self.active_build else "—"
         self.mini_hud.update_status(
             hotkey_scan=self.hotkey_spec,
             hotkey_triage=self.triage_hotkey_spec,
             hotkey_skills=self.skill_hotkey_spec,
             hotkey_paragon=self.paragon_hotkey_spec,
+            hotkey_trade=self.trade_hotkey_spec,
             triage_enabled=self.triage_enabled,
             strictness=self.loot_strictness,
             build_name=b_name,
             lang=self.lang,
-            visible=self.show_mini_hud and self.effective_game != "poe2",
+            visible=self.show_mini_hud,
+            game="d4",
         )
 
     def open_control_center(self, initial_page: int = 0) -> None:
@@ -798,6 +891,10 @@ class CompanionController:
                 existing.game_ocr_language = self.game_ocr_language
                 existing.game_mode = self.game_mode
                 existing.effective_game = self.effective_game
+                existing.poe2_clipboard_watch = self.poe2_clipboard_watch
+                existing.poe2_league = self.poe2_league
+                existing.poe2_ledger = self.poe2_ledger
+                existing.poe2_character = self.poe2_character
                 existing.triage_enabled = self.triage_enabled
                 existing.debug_captures = self.debug_captures
                 existing.auto_save_failed_scans = self.auto_save_failed_scans
@@ -853,6 +950,8 @@ class CompanionController:
             active_poe2_build=self.active_poe2_build,
             poe2_clipboard_watch=self.poe2_clipboard_watch,
             poe2_league=self.poe2_league,
+            poe2_ledger=self.poe2_ledger,
+            poe2_character=self.poe2_character,
             initial_page=initial_page,
             on_activate_build=self._set_active_build,
             on_set_stage=self._set_stage,
@@ -860,8 +959,10 @@ class CompanionController:
             on_delete_build=self._on_d4_build_deleted,
             on_delete_poe2_build=self._on_poe2_build_deleted,
             on_set_game_mode=self._set_game_mode,
+            on_switch_effective_game=lambda g: self._apply_effective_game(g, announce=False),
             on_toggle_poe2_watch=self._toggle_poe2_watch,
             on_set_poe2_league=self._set_poe2_league,
+            on_set_poe2_character=self._set_poe2_character,
             on_open_poe2_gems=self.toggle_poe2_gem_helper,
             on_open_poe2_passives=self.toggle_poe2_passive_helper,
             on_set_character=self._set_character,
@@ -929,6 +1030,8 @@ class CompanionController:
             builds_dir=self.builds_dir,
             lang=self.lang,
             game_ocr_language=self.game_ocr_language,
+            game_mode=self.game_mode,
+            effective_game=self.effective_game,
             dlc_config=self.dlc_config,
             loot_strictness=self.loot_strictness,
             prefer_secondary_monitor=self.prefer_secondary_monitor,
@@ -940,6 +1043,7 @@ class CompanionController:
             next_skill_hotkey=self.next_skill_hotkey_spec,
             on_set_language=self._set_language,
             on_set_game_ocr_language=self._set_game_ocr_language,
+            on_set_game_mode=self._set_game_mode,
             on_toggle_voh=self._toggle_voh,
             on_toggle_loh=self._toggle_loh,
             on_toggle_prefer_secondary=self._toggle_prefer_secondary_monitor,
@@ -947,6 +1051,9 @@ class CompanionController:
             on_activate_build=self._set_active_build,
             on_test_demo_card=lambda ev: self.overlay.show_evaluation(
                 ev, elapsed_ms=48.0, duration_ms=5200, compact=True
+            ),
+            on_test_poe2_demo_card=lambda ev: self.overlay.show_poe2_evaluation(
+                ev, elapsed_ms=2.4, duration_ms=5200
             ),
             on_finished_onboarding=self._on_onboarding_finished,
         )
@@ -986,6 +1093,34 @@ class CompanionController:
 
     def _on_f6_hotkey(self) -> None:
         if self.effective_game == "poe2":
+            done_st, next_st = self.poe2_gem_helper.mark_next_step_from_hotkey(
+                self.active_poe2_build,
+                self.lang,
+            )
+            title = (
+                f"[{self.next_skill_hotkey_spec}] PoE 2 Seviye Adımı"
+                if self.lang == "tr"
+                else f"[{self.next_skill_hotkey_spec}] PoE 2 Leveling Step"
+            )
+            if done_st is None:
+                self.overlay.show_notice(
+                    title,
+                    "Tüm PoE 2 seviye adımları tamamlandı!"
+                    if self.lang == "tr"
+                    else "All PoE 2 leveling steps are complete!",
+                    duration_ms=2400,
+                )
+                return
+            nxt_part = (
+                (
+                    f"Sıradaki ({next_st.level_label(self.lang)}): {next_st.title}"
+                    if self.lang == "tr"
+                    else f"Next ({next_st.level_label(self.lang)}): {next_st.title}"
+                )
+                if next_st is not None
+                else ("Tüm adımlar bitti!" if self.lang == "tr" else "All steps complete!")
+            )
+            self.overlay.show_notice(title, f"✓ {done_st.title} → {nxt_part}", duration_ms=3200)
             return
         done_step, next_step, combo_txt = self.skill_helper.mark_next_step_from_hotkey(
             self.active_build,
@@ -1056,7 +1191,16 @@ class CompanionController:
         if self.poe2_gem_helper.isVisible():
             self.poe2_gem_helper.hide()
         else:
+            self.poe2_gem_helper.hotkey_label = self.skill_hotkey_spec
+            self.poe2_gem_helper.next_step_hotkey_label = self.next_skill_hotkey_spec
+            self.poe2_gem_helper.passive_hotkey_label = self.paragon_hotkey_spec
             self.poe2_gem_helper.set_context(self.active_poe2_build, self.lang)
+            place_helper_on_secondary_monitor(
+                self.poe2_gem_helper,
+                prefer_secondary=self.prefer_secondary_monitor,
+                saved_layout=self.settings.window_layouts.get("poe2_gem_helper"),
+                role="left",
+            )
             self.poe2_gem_helper.show()
             self.poe2_gem_helper.raise_()
             self.poe2_gem_helper.activateWindow()
@@ -1065,7 +1209,14 @@ class CompanionController:
         if self.poe2_passive_helper.isVisible():
             self.poe2_passive_helper.hide()
         else:
+            self.poe2_passive_helper.hotkey_label = self.paragon_hotkey_spec
             self.poe2_passive_helper.set_context(self.active_poe2_build, self.lang)
+            place_helper_on_secondary_monitor(
+                self.poe2_passive_helper,
+                prefer_secondary=self.prefer_secondary_monitor,
+                saved_layout=self.settings.window_layouts.get("poe2_passive_helper"),
+                role="right",
+            )
             self.poe2_passive_helper.show()
             self.poe2_passive_helper.raise_()
             self.poe2_passive_helper.activateWindow()
@@ -1081,15 +1232,27 @@ class CompanionController:
         self.effective_game = game
         self.settings.last_active_game = game
         self.settings.save()
+        if game == "poe2" and self.triage_enabled:
+            self._toggle_triage_mode(False)
         self.tray.setIcon(_create_tray_icon(game))
         self._rebuild_tray_menu()
+        self._refresh_mini_hud()
+        self._refresh_event_tooltip()
+        if self._control_center is not None:
+            try:
+                if self._control_center.effective_game != game:
+                    self._control_center.effective_game = game
+                    self._control_center.game_mode = self.game_mode
+                    self._control_center._build_ui()
+            except RuntimeError:
+                pass
         if announce:
             g_lbl = "Path of Exile 2" if game == "poe2" else "Diablo IV"
             detail = (
-                "Ctrl+C / Ctrl+Alt+C anlık değerlendirme aktif • [F4] Gem & Spirit • [F5] Pasif & Atlas"
+                f"Ctrl+C / Ctrl+Alt+C anlık değerlendirme aktif • [{self.skill_hotkey_spec}] Gem & Spirit • [{self.paragon_hotkey_spec}] Pasif & Atlas"
                 if (game == "poe2" and self.lang == "tr")
                 else (
-                    "Ctrl+C / Ctrl+Alt+C instant eval ready • [F4] Gems & Spirit • [F5] Passives & Atlas"
+                    f"Ctrl+C / Ctrl+Alt+C instant eval ready • [{self.skill_hotkey_spec}] Gems & Spirit • [{self.paragon_hotkey_spec}] Passives & Atlas"
                     if game == "poe2"
                     else f"[{self.hotkey_spec}] Scan • [{self.triage_hotkey_spec}] Auto-Scan • [{self.skill_hotkey_spec}] Skills"
                 )
@@ -1107,7 +1270,7 @@ class CompanionController:
         else:
             self._rebuild_tray_menu()
 
-    def _set_active_poe2_build(self, profile: Poe2BuildProfile) -> None:
+    def _set_active_poe2_build(self, profile: Poe2BuildProfile, refresh_ui: bool = True) -> None:
         self.poe2_builds = discover_poe2_builds(self.poe2_builds_dir)
         self.active_poe2_build = profile
         self.settings.active_poe2_build_id = profile.id
@@ -1116,7 +1279,9 @@ class CompanionController:
         self._refresh_helpers()
         if self._control_center is not None:
             try:
-                self._control_center.active_build = self.active_build
+                self._control_center.active_poe2_build = self.active_poe2_build
+                if refresh_ui and self._control_center.effective_game == "poe2":
+                    self._control_center._build_ui()
             except RuntimeError:
                 pass
         self.overlay.show_notice(
@@ -1147,16 +1312,49 @@ class CompanionController:
         self.poe2_league = (league or "Standard").strip() or "Standard"
         self.settings.poe2_league = self.poe2_league
         self.settings.save()
+        self._refresh_mini_hud()
+
+    def _set_poe2_character(self, name: str) -> None:
+        clean = (name or "Default").strip() or "Default"
+        self.poe2_character = clean
+        self.settings.poe2_character = clean
+        self.settings.save()
 
     def _on_poe2_clipboard_item(self, raw_text: str) -> None:
         t0 = time.perf_counter()
         item = parse_poe2_clipboard(raw_text)
         self._last_scanned_poe2_item = item
+        other_p2 = [
+            p for _fp, p in self.poe2_builds
+            if self.active_poe2_build is None or p.id != self.active_poe2_build.id
+        ]
+        eq_ref = None
+        if self.active_poe2_build is not None and not item.is_waystone:
+            eq_recs = self.poe2_ledger.get_equipped_list(
+                self.active_poe2_build.id, item.slot, character=self.poe2_character
+            )
+            if len(eq_recs) == 1:
+                eq_ref = eq_recs[0].item
+            elif len(eq_recs) > 1:
+                rank_map = {"UPGRADE": 2, "SIDEGRADE": 1, "DOWNGRADE": 0}
+                best = max(
+                    eq_recs,
+                    key=lambda r: (
+                        rank_map.get(
+                            compare_poe2_items(item, r.item, self.active_poe2_build, lang=self.lang).status,
+                            0,
+                        ),
+                        compare_poe2_items(item, r.item, self.active_poe2_build, lang=self.lang).score_delta,
+                    ),
+                )
+                eq_ref = best.item
         ev = evaluate_poe2_item(
             item,
             build=self.active_poe2_build,
             lang=self.lang,
             league=self.poe2_league,
+            other_builds=other_p2 or None,
+            equipped_item=eq_ref,
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         t_url, _ = build_poe2_trade_url(item, league=self.poe2_league)
@@ -1168,10 +1366,12 @@ class CompanionController:
             headline=ev.headline,
             trade_url=t_url,
             is_trade_alert=ev.trade_alert is not None,
+            alt_match_label=ev.alt_match_label,
         )
         if self.triage_sound and ev.verdict in ("KEEP", "CRAFT", "TRADE", "WAYSTONE_DANGER"):
             play_triage_chime("KEEP" if ev.verdict != "WAYSTONE_DANGER" else "ENCHANT")
-        self.overlay.show_poe2_evaluation(ev, elapsed_ms=elapsed_ms, duration_ms=max(self.hide_ms, 7500))
+        dur = 0 if self.overlay_manual_dismiss else max(self.hide_ms, 7500)
+        self.overlay.show_poe2_evaluation(ev, elapsed_ms=elapsed_ms, duration_ms=dur)
 
     def _on_bridge_poe2_imported(self, res: Poe2ImportResult) -> None:
         if not res.success or res.profile is None:
@@ -1386,6 +1586,15 @@ class CompanionController:
 
         self.overlay.hotkey_label = self.hotkey_spec
         self.overlay.trade_hotkey_label = self.trade_hotkey_spec
+        self.overlay.triage_hotkey_label = self.triage_hotkey_spec
+        self.poe2_gem_helper.hotkey_label = self.skill_hotkey_spec
+        self.poe2_gem_helper.next_step_hotkey_label = self.next_skill_hotkey_spec
+        self.poe2_gem_helper.passive_hotkey_label = self.paragon_hotkey_spec
+        self.poe2_passive_helper.hotkey_label = self.paragon_hotkey_spec
+        if self.poe2_gem_helper.isVisible():
+            self.poe2_gem_helper._apply_chrome()
+        if self.poe2_passive_helper.isVisible():
+            self.poe2_passive_helper._apply_chrome()
 
         self.hotkey_listener = Win32HotkeyListener(self.hotkey_spec, self.signals.hotkey_pressed.emit, hotkey_id=1)
         self.skill_hotkey_listener = Win32HotkeyListener(self.skill_hotkey_spec, self.signals.skill_hotkey_pressed.emit, hotkey_id=2)
@@ -1537,7 +1746,48 @@ class CompanionController:
             duration_ms=3400,
         )
 
+    def mark_last_poe2_item_equipped(self) -> bool:
+        """Record the last scanned (or clipboard) PoE 2 gear item into Poe2GearLedger without Alt-Tabbing."""
+        item = self._last_scanned_poe2_item
+        if item is None:
+            cb = QGuiApplication.clipboard()
+            txt = (cb.text() or "").strip() if cb else ""
+            if is_poe2_clipboard_text(txt):
+                item = parse_poe2_clipboard(txt)
+                self._last_scanned_poe2_item = item
+
+        title = (
+            f"[{self.triage_hotkey_spec}] PoE 2 Takılı Ekipman"
+            if self.lang == "tr"
+            else f"[{self.triage_hotkey_spec}] PoE 2 Equipped Gear"
+        )
+        if item is None or item.is_waystone or item.slot in ("unknown", "currency", "gem", "tablet", "relic"):
+            self.overlay.show_notice(
+                title,
+                "Önce PoE 2'de takılı bir ekipmanın üzerinde Ctrl+C yap, ardından bu tuşa bas!"
+                if self.lang == "tr"
+                else "Hover an equipped gear item in PoE 2, press Ctrl+C, then press this hotkey!",
+                duration_ms=2800,
+            )
+            return False
+
+        bid = self.active_poe2_build.id if self.active_poe2_build else "default"
+        sub_slot = self.poe2_ledger.set_equipped(bid, item, character=self.poe2_character)
+        self.overlay.show_notice(
+            title,
+            (
+                f"✓ Takılı kaydedildi: [{sub_slot}] {item.name} ({self.poe2_character}) — artık yeni düşenlerle ↑ Yükseltme kıyası yapılır!"
+                if self.lang == "tr"
+                else f"✓ Saved as equipped: [{sub_slot}] {item.name} ({self.poe2_character}) — future drops now show ↑ UPGRADE deltas!"
+            ),
+            duration_ms=3000,
+        )
+        return True
+
     def _on_triage_hotkey(self) -> None:
+        if self.effective_game == "poe2":
+            self.mark_last_poe2_item_equipped()
+            return
         self._toggle_triage_mode(not self.triage_enabled)
 
     def _toggle_triage_full_card(self, enabled: bool) -> None:
@@ -1652,6 +1902,15 @@ class CompanionController:
 
     def _refresh_event_tooltip(self) -> None:
         try:
+            if self.effective_game == "poe2":
+                b_lbl = self.active_poe2_build.name if self.active_poe2_build else "—"
+                tip = (
+                    f"SanctumForge — Path of Exile 2\nAktif Build: {b_lbl}\nCtrl+C / Ctrl+Alt+C Anlık Değerlendirme"
+                    if self.lang == "tr"
+                    else f"SanctumForge — Path of Exile 2\nActive Build: {b_lbl}\nCtrl+C / Ctrl+Alt+C Instant Evaluation"
+                )
+                self.tray.setToolTip(tip)
+                return
             st = fetch_world_event_status(allow_network=False)
             self.tray.setToolTip(f"Diablo IV Build Companion\n{st.format_short(lang=self.lang)}")
             if self.event_alerts:
@@ -1696,7 +1955,8 @@ class CompanionController:
         threading.Thread(target=_worker, name="world-events-fetch", daemon=True).start()
 
     def start(self) -> None:
-        threading.Thread(target=self._get_scanner, name="ocr-warmup", daemon=True).start()
+        if self.effective_game != "poe2":
+            threading.Thread(target=self._get_scanner, name="ocr-warmup", daemon=True).start()
         ok = self.hotkey_listener.start()
         self.triage_hotkey_listener.start()
         self.skill_hotkey_listener.start()
@@ -1708,7 +1968,7 @@ class CompanionController:
         if self.bridge_enabled:
             self.local_bridge.start()
         self._refresh_mini_hud()
-        if not self.settings.onboarding_seen and self.effective_game != "poe2":
+        if not self.settings.onboarding_seen:
             QTimer.singleShot(350, self.open_onboarding_wizard)
         if ok:
             if self.effective_game == "poe2":
@@ -1749,8 +2009,15 @@ class CompanionController:
             )
 
     def trigger_scan(self, ignore_fg_gate: bool = False, is_triage: bool = False) -> None:
-        # In Path of Exile 2 mode, F2 evaluates the copied PoE 2 clipboard item instantly (<5 ms)
+        # In Path of Exile 2 mode, F2 toggles/evaluates the copied PoE 2 clipboard item instantly (<5 ms)
         if self.effective_game == "poe2" and not is_triage:
+            if (
+                self.overlay_manual_dismiss
+                and self.overlay.isVisible()
+                and getattr(self.overlay, "_showing_kind", "") == "poe2_eval"
+            ):
+                self.overlay.hide()
+                return
             cb = QGuiApplication.clipboard()
             txt = (cb.text() or "").strip() if cb else ""
             if is_poe2_clipboard_text(txt):
@@ -2101,7 +2368,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--game", choices=("auto", "d4", "poe2"), default=None, help="Game mode (auto, d4, or poe2).")
     parser.add_argument("--build", type=Path, default=None, help="Path to active YAML/JSON build profile.")
     parser.add_argument("--stage", default=None, help="Optional build stage (e.g. starter, ancestral, endgame).")
-    parser.add_argument("--builds-dir", type=Path, default=_DEFAULT_BUILDS_DIR, help="Directory of build profiles.")
+    parser.add_argument("--builds-dir", type=Path, default=_DEFAULT_BUILDS_DIR, help="Directory of Diablo IV build profiles.")
+    parser.add_argument("--poe2-builds-dir", type=Path, default=_DEFAULT_POE2_BUILDS_DIR, help="Directory of PoE 2 build profiles.")
+    parser.add_argument("--poe2-league", default=None, help="PoE 2 Trade league override (e.g. Standard, Dawn of the Hunt).")
     parser.add_argument("--engine", choices=("winrt", "rapidocr"), default="winrt", help="OCR backend (default: winrt).")
     parser.add_argument("--hotkey", default="F2", help="Global scan hotkey (default: F2).")
     parser.add_argument("--triage-hotkey", default="F3", help="Global Auto-Scan (Town Triage) toggle hotkey (default: F3).")
@@ -2183,6 +2452,7 @@ def main(argv: list[str] | None = None) -> int:
     controller = CompanionController(
         app=app,
         builds_dir=args.builds_dir,
+        poe2_builds_dir=args.poe2_builds_dir,
         initial_build_path=args.build,
         initial_stage=args.stage,
         initial_game_mode=args.game,
@@ -2199,6 +2469,8 @@ def main(argv: list[str] | None = None) -> int:
         dlc_config=cli_dlc,
         lang=args.lang,
     )
+    if args.poe2_league:
+        controller._set_poe2_league(args.poe2_league)
     controller.start()
     return app.exec()
 

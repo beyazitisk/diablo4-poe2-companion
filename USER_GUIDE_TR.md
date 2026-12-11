@@ -1,6 +1,6 @@
-# SanctumForge (Diablo IV) — Türkçe Kullanma Kılavuzu
+# SanctumForge (Diablo IV & Path of Exile 2) — Türkçe Kullanma Kılavuzu
 
-> **%100 Salt Okunur (Read-Only) — Blizzard ToS Güvenli:** SanctumForge yalnızca ekran görüntüsü + OCR ve tıklama geçirgen (click-through) overlay kullanır. **Oyun belleğini (RAM) okumaz, DLL enjekte etmez, oyun dosyalarına dokunmaz ve senin yerine asla tıklama veya tuş basımı yapmaz.**
+> **%100 Salt Okunur (Read-Only) — Blizzard & GGG ToS Güvenli:** SanctumForge Diablo IV'te ekran görüntüsü + yerel OCR, Path of Exile 2'de ise pasif `Ctrl+C` / `Ctrl+Alt+C` pano okuma ve tıklama geçirgen (click-through) overlay kullanır. **Oyun belleğini (RAM) okumaz, DLL enjekte etmez, oyun dosyalarına dokunmaz ve senin yerine asla tıklama veya tuş basımı yapmaz.**
 
 ---
 
@@ -112,7 +112,28 @@ Uygulama varsayılan olarak **Temel Oyun (DLC Yok)** modunda açılır.
 
 ---
 
-## 9. Sıkça Sorulan Sorular
+## 9. Path of Exile 2 (`PoE 2`) Kullanım Rehberi
+
+SanctumForge, **Path of Exile 2** penceresine geçtiğinde otomatik olarak PoE 2 moduna geçer (tepsi simgesi zümrüt **`P2`** olur) — istersen Kontrol Merkezi sol menüsünden tek tıkla da geçiş yapabilirsin.
+
+### PoE 2 Kısayolları & Pasif Pano Modu
+- **`Ctrl+C` (Pasif, <5 ms):** Oyun içinde herhangi bir eşya veya Waystone üstünde `Ctrl+C` bas → anında tıklama geçirgen kart açılır (`SAKLA` / `CRAFT` / `TİCARET` / `SALVAGE BENCH` / `DISENCHANT`), **Scouring Orb olmadan** güvenli kalıcı craft sırasını ve ticaret/alt-build uyarılarını gösterir.
+- **`Ctrl+Alt+C` (Tam Tier & Prefix/Suffix):** Tam `X/3 Prefix` ve `Y/3 Suffix` yuvalarını ile `[T1]`–`[T10]` kademelerini okur.
+- **`F2`:** Panodaki son eşyayı yeniden açar (veya **Manuel Kapat** açıkken kartı gizler).
+- **`F3`:** Alt-Tab yapmadan **Son Eşyayı Takılı Kaydet** (`poe2_gear.json` dosyasına ekler; sonraki düşen eşyalarda canlı `↑ YÜKSELTME` kıyası yapılır).
+- **`F4`:** **Yetenek Taşları, Spirit Bütçesi & Adım Adım Seviye Atlama Paneli** (Act 1 → Endgame, 2. Monitör desteği ve opaklık ayarı).
+- **`F5`:** **Pasifler, Ascendancy Sırası, Kolye Anoint & Atlas Paneli** (tek tıkla resmi PoE 2 `BuildPlanner` `.build` dışa aktarımı).
+- **`F6`:** Alt-Tab yapmadan **+1 PoE 2 seviye adımını** tamamlandı işaretler.
+- **`F7`:** **Akıllı `pathofexile.com/trade2` Araması** — çöp modları eler, doğru silah/zırh kategorisini ve ana stat filtrelerini seçili liginle birlikte açar.
+
+### Waystone Tehlike Tarayıcısı, Takılı Ekipman & Hayatta Kalma Kontrolü
+- **Waystone Tehlike Tarayıcısı:** Haritaya girmeden Waystone üzerinde `Ctrl+C` basarak ölümcül modları (`No Regeneration`, `Cannot Leech`, `Elemental Penetration`, `-Max Resistances`, `Damage Reflect`, `Temporal Chains` vb.) anında yakala.
+- **Takılı Ekipman & Yükseltme Kıyası (`↑ YÜKSELTME`):** **Craft & Eşya Testi** sayfasından **`Takılı Olarak Kaydet`** ile giydiğin eşyaları kaydet (`poe2_gear.json`) — sonraki `Ctrl+C` taramalarında üstündekine göre canlı DPS/Direnç kıyası yapılır; **Hayatta Kalma** sayfası eksik Anoint/soket/kalite denetimi yapar ve %75 direnç/Spirit değerlerini kaydeder.
+- **PoE 2 Build Aktarma:** **PoE 2 → `Buildler & PoB2 Aktarım`** ekranından **PoB2 kodu**, **`pobb.in` linki**, resmi **`.build` JSON** veya **1-Tık Tarayıcı Yer İmi** (`pobb.in`, Maxroll PoE 2, Mobalytics PoE 2) ile aktarabilirsin.
+
+---
+
+## 10. Sıkça Sorulan Sorular
 
 - **`F2` basınca overlay görünmüyor:** Diablo IV'te Display ayarının **`Windowed (Fullscreen)`** olduğundan emin ol.
 - **WinRT OCR bazı harfleri yanlış okuyor:** `Ayarlar → OCR Motoru` kısmından gömülü **`RapidOCR D4 ONNX (%100 Doğruluk)`** motoruna tek tıkla geçebilirsin (ek indirme gerekmez).

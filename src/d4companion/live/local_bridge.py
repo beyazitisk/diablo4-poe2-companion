@@ -18,7 +18,12 @@ from d4companion.builds.mobalytics_importer import (
     state_matches_url_slug,
 )
 from d4companion.paths import get_poe2_builds_dir
-from d4companion.poe2.importers import Poe2ImportResult, import_poe2_build, is_poe2_url
+from d4companion.poe2.importers import (
+    Poe2ImportResult,
+    import_poe2_build,
+    import_poe2_from_bridge_payload,
+    is_poe2_url,
+)
 
 DEFAULT_BRIDGE_PORT = 18444
 _MAX_BODY_BYTES = 24 * 1024 * 1024  # 24 MB cap (holds Mobalytics __PRELOADED_STATE__ + DOM)
@@ -35,9 +40,11 @@ def generate_bookmarklet_js(port: int = DEFAULT_BRIDGE_PORT) -> str:
         "const hn=location.hostname;"
         "const isD4B=hn.includes('d4builds.gg');"
         "const isMob=hn.includes('mobalytics.gg');"
+        "const isMaxPoe2=hn.includes('maxroll.gg')&&location.pathname.includes('/poe2');"
         "let st=null;"
         "if(isMob){try{st=window.__PRELOADED_STATE__||null;}catch(_){st=null;}}"
-        "let h=(isD4B||isMob)?document.documentElement.outerHTML:'';"
+        "else if(isMaxPoe2){try{st=window.__NEXT_DATA__||null;}catch(_){st=null;}}"
+        "let h=(isD4B||isMob||isMaxPoe2)?document.documentElement.outerHTML:'';"
         "if(h.length>6000000){h=h.replace(/<svg[\\s\\S]*?<\\/svg>/gi,'');}"
         "const av=(isMob&&document.querySelector('[role=\"tab\"][aria-selected=\"true\"][data-key]')?.getAttribute('data-key'))||'';"
         "const toast=m=>{const d=document.createElement('div');"
@@ -278,16 +285,9 @@ class LocalImportBridge:
                     url = str(payload.get("url") or "").strip()
                     game_hint = str(payload.get("game") or "").strip().lower()
                     if game_hint == "poe2" or is_poe2_url(url):
-                        title = str(payload.get("title") or "").strip()
-                        for sep in (" - ", " | ", " · ", " – "):
-                            if sep in title:
-                                title = title.split(sep, 1)[0].strip()
-                        raw_src = str(payload.get("text") or "").strip() or url
-                        res2 = import_poe2_build(
-                            raw_src,
+                        res2 = import_poe2_from_bridge_payload(
+                            payload,
                             builds_dir=bridge_ref.poe2_builds_dir,
-                            override_name=title or None,
-                            source_url=url,
                         )
                         if res2.success and res2.profile is not None:
                             if bridge_ref.on_poe2_imported is not None:
@@ -303,6 +303,7 @@ class LocalImportBridge:
                                     "id": res2.profile.id,
                                     "name": res2.profile.name,
                                     "slots": len(res2.profile.slots),
+                                    "skills": len(res2.profile.skill_groups),
                                 },
                             )
                         else:

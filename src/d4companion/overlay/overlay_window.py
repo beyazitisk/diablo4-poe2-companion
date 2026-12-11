@@ -73,6 +73,7 @@ class OverlayCard(QWidget):
         hotkey_label: str = "F2",
         lang: str = "en",
         trade_hotkey_label: str = "F7",
+        triage_hotkey_label: str = "F3",
         compact_mode: bool = True,
         manual_dismiss: bool = True,
     ) -> None:
@@ -86,6 +87,7 @@ class OverlayCard(QWidget):
         )
         self.hotkey_label = hotkey_label
         self.trade_hotkey_label = trade_hotkey_label
+        self.triage_hotkey_label = triage_hotkey_label
         self.lang = lang
         self.compact_mode = compact_mode
         self.manual_dismiss = manual_dismiss
@@ -760,6 +762,17 @@ class OverlayCard(QWidget):
         v_text = v_tr if lang == "tr" else v_en
         it = ev.item
 
+        # Optional inline Upgrade / Downgrade chip vs equipped PoE 2 gear
+        upg_chip = ""
+        if ev.upgrade_comparison is not None:
+            uc = ev.upgrade_comparison
+            ubg, ufg, _ = _UPGRADE_THEME.get(uc.status, _UPGRADE_THEME["SIDEGRADE"])
+            arrow = "&#8593; " if uc.status == "UPGRADE" else ("&#8595; " if uc.status == "DOWNGRADE" else "")
+            upg_chip = (
+                f"&nbsp;<span style='background-color:{ubg}; color:{ufg}; font-weight:700; font-size:10.5px;'>"
+                f"&nbsp;{arrow}{esc(upgrade_label(uc.status, lang))}&nbsp;</span>"
+            )
+
         parts: list[str] = []
         # Header
         parts.append(
@@ -768,6 +781,7 @@ class OverlayCard(QWidget):
             f"<span style='background-color:{badge_bg}; color:{badge_fg}; font-weight:700; font-size:11.5px;'>"
             f"&nbsp;&nbsp;{esc(v_text)}&nbsp;&nbsp;</span>"
             f"&nbsp;&nbsp;<span style='color:#f5e6c8; font-weight:700; font-size:13.5px;'>{esc(it.name)}</span>"
+            f"{upg_chip}"
             f"</td>"
             f"<td align='right' valign='middle' style='color:#8f8579; font-size:10.5px;'>{elapsed_ms:.1f} ms</td>"
             f"</tr></table>"
@@ -802,6 +816,12 @@ class OverlayCard(QWidget):
         parts.append(
             f"<div style='color:#efe8de; font-size:12.5px; margin-top:5px;'><b>{esc(ev.headline)}</b></div>"
         )
+        if ev.upgrade_comparison is not None:
+            uc = ev.upgrade_comparison
+            c_col = "#5fe39d" if uc.status == "UPGRADE" else ("#f28b82" if uc.status == "DOWNGRADE" else "#ecc77d")
+            parts.append(
+                f"<div style='color:{c_col}; font-size:11px; margin-top:3px;'>{esc(uc.summary)}</div>"
+            )
 
         # Waystone Report Panel
         if ev.waystone_report is not None:
@@ -831,6 +851,14 @@ class OverlayCard(QWidget):
                 f"<div style='background-color:#2c153d; border:1px solid #a663cc; padding:6px 8px; margin-top:7px;'>"
                 f"<div style='color:#e3b3ff; font-size:11.5px; font-weight:700;'>&#9830; {esc(ev.trade_alert.headline)}</div>"
                 f"<div style='color:#ebd8f7; font-size:11px; margin-top:2px;'>{esc(ev.trade_alert.reason)}</div>"
+                f"</div>"
+            )
+
+        # Gold Alt-Build Match Banner (saved PoE 2 alts)
+        if ev.alt_match_label:
+            parts.append(
+                f"<div style='background-color:#261f12; border:1px solid #b58d3d; padding:5px 8px; margin-top:6px;'>"
+                f"<div style='color:#f5d27a; font-size:11.5px; font-weight:700;'>&#9733; {esc(ev.alt_match_label)}</div>"
                 f"</div>"
             )
 
@@ -890,9 +918,9 @@ class OverlayCard(QWidget):
             )
 
         footer = (
-            f"PoE 2 • Ctrl+C / Ctrl+Alt+C • [{self.trade_hotkey_label}] Trade • Tıklama geçirgen overlay"
+            f"PoE 2 • Ctrl+C / Ctrl+Alt+C • [{self.triage_hotkey_label}] Takılı Kaydet • [{self.trade_hotkey_label}] Trade • Tıklama geçirgen"
             if lang == "tr"
-            else f"PoE 2 • Ctrl+C / Ctrl+Alt+C • [{self.trade_hotkey_label}] Smart Trade • Click-through overlay"
+            else f"PoE 2 • Ctrl+C / Ctrl+Alt+C • [{self.triage_hotkey_label}] Mark Equipped • [{self.trade_hotkey_label}] Smart Trade • Click-through"
         )
         parts.append(f"<div style='color:#6e675e; font-size:10px; margin-top:7px;' align='right'>{esc(footer)}</div>")
         return "".join(parts)
@@ -905,6 +933,7 @@ class OverlayCard(QWidget):
         monitor_origin: tuple[int, int] = (0, 0),
         duration_ms: int = 7500,
     ) -> None:
+        self._showing_kind = "poe2_eval"
         self._body.setMinimumWidth(330)
         self._body.setMaximumWidth(430)
         border_hex = _POE2_VERDICT_THEME.get(ev.verdict, _POE2_VERDICT_THEME["INFO"])[0]
@@ -966,9 +995,32 @@ class MiniHudStrip(QWidget):
         strictness: str,
         build_name: str,
         lang: str = "tr",
+        game: str = "d4",
+        hotkey_trade: str = "F7",
+        poe2_spirit_text: str = "",
+        poe2_league: str = "",
     ) -> str:
         esc = html.escape
         tr_mode = lang == "tr"
+        short_build = build_name if len(build_name) <= 24 else (build_name[:23] + "…")
+        if game == "poe2":
+            ev_w = "Değerlendir" if tr_mode else "Eval"
+            eq_w = "Takılı" if tr_mode else "Equip"
+            g_w = "Gem" if tr_mode else "Gems"
+            p_w = "Pasif/Atlas" if tr_mode else "Passives"
+            tr_w = "Trade"
+            sp_part = f" &nbsp;&bull;&nbsp; <span style='color:#ecc77d;'>Spirit {esc(poe2_spirit_text)}</span>" if poe2_spirit_text else ""
+            lg_part = f" &nbsp;&bull;&nbsp; <span style='color:#7cc4f5;'>{esc(poe2_league)}</span>" if poe2_league else ""
+            return (
+                f"<span style='color:#3fb984; font-weight:700;'>PoE 2</span> &nbsp;&bull;&nbsp; "
+                f"<b style='color:#ecc77d;'>[Ctrl+C]</b> {ev_w} &nbsp;&bull;&nbsp; "
+                f"<b style='color:#ecc77d;'>[{esc(hotkey_triage)}]</b> {eq_w} &nbsp;&bull;&nbsp; "
+                f"<b style='color:#ecc77d;'>[{esc(hotkey_skills)}]</b> {g_w} &nbsp;&bull;&nbsp; "
+                f"<b style='color:#ecc77d;'>[{esc(hotkey_paragon)}]</b> {p_w} &nbsp;&bull;&nbsp; "
+                f"<b style='color:#ecc77d;'>[{esc(hotkey_trade)}]</b> {tr_w}"
+                f"{sp_part}{lg_part} &nbsp;&bull;&nbsp; "
+                f"<span style='color:#f5ecde;'>{esc(short_build or '—')}</span>"
+            )
         str_map = (
             {"relaxed": "Rahat", "balanced": "Dengeli", "strict": "Sıkı"}
             if tr_mode
@@ -980,7 +1032,6 @@ class MiniHudStrip(QWidget):
             if triage_enabled
             else ("<span style='color:#8f8579;'>Kapalı</span>" if tr_mode else "<span style='color:#8f8579;'>Off</span>")
         )
-        short_build = build_name if len(build_name) <= 24 else (build_name[:23] + "…")
         scan_w = "Tara" if tr_mode else "Scan"
         auto_w = "Oto" if tr_mode else "Auto"
         sk_w = "Skill"
@@ -1006,6 +1057,10 @@ class MiniHudStrip(QWidget):
         build_name: str,
         lang: str = "tr",
         visible: bool = True,
+        game: str = "d4",
+        hotkey_trade: str = "F7",
+        poe2_spirit_text: str = "",
+        poe2_league: str = "",
     ) -> None:
         self._lbl.setText(
             self.format_status_html(
@@ -1017,6 +1072,10 @@ class MiniHudStrip(QWidget):
                 strictness=strictness,
                 build_name=build_name,
                 lang=lang,
+                game=game,
+                hotkey_trade=hotkey_trade,
+                poe2_spirit_text=poe2_spirit_text,
+                poe2_league=poe2_league,
             )
         )
         self.adjustSize()

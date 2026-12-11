@@ -4,6 +4,7 @@ import re
 import urllib.parse
 from dataclasses import dataclass, field
 
+from d4companion.poe2.gear_ledger import Poe2UpgradeComparison, compare_poe2_items
 from d4companion.poe2.models import Poe2Item, Poe2Mod
 from d4companion.poe2.schema import Poe2BuildProfile, Poe2ModPriority, Poe2SlotTarget
 
@@ -36,6 +37,34 @@ _WAYSTONE_DANGER_RULES: tuple[tuple[re.Pattern[str], str, str, str, str], ...] =
         "Less Life/ES Recovery",
         "Azaltılmış Can / ES Yenilenmesi",
         "DEADLY",
+        "all",
+    ),
+    (
+        re.compile(r"players?\s+cannot\s+regenerate\s+(?:life|mana|energy\s+shield)|no\s+(?:life|mana|es)\s+regeneration", re.I),
+        "No Regeneration",
+        "Can / Mana / ES Yenilenmesi Yok (No Regen)",
+        "DEADLY",
+        "all",
+    ),
+    (
+        re.compile(r"monsters?\s+cannot\s+be\s+leeched\s+from|players?\s+cannot\s+leech", re.I),
+        "Cannot Leech",
+        "Can/Mana Çalma (Leech) Kapalı",
+        "DEADLY",
+        "all",
+    ),
+    (
+        re.compile(r"monsters?\s+reflect\s+\d+%\s+of\s+(?:elemental|physical)\s+damage", re.I),
+        "Damage Reflect",
+        "Hasar Yansıtma (Reflect)",
+        "DEADLY",
+        "all",
+    ),
+    (
+        re.compile(r"players?\s+gain\s+\d+%\s+reduced\s+flask\s+charges", re.I),
+        "Reduced Flask Charges",
+        "Azaltılmış Flask Dolumu",
+        "CAUTION",
         "all",
     ),
     (
@@ -189,6 +218,8 @@ class Poe2EvaluationResult:
     slot_target_summary: str = ""
     reasons: list[str] = field(default_factory=list)
     trade_search_url: str = ""
+    alt_match_label: str = ""
+    upgrade_comparison: Poe2UpgradeComparison | None = None
     lang: str = "en"
 
     @property
@@ -197,10 +228,11 @@ class Poe2EvaluationResult:
 
 
 def build_poe2_trade_url(item: Poe2Item, league: str = "Standard") -> str:
-    """Return a clean official PoE 2 Trade website URL for quick browser price checking."""
-    q = urllib.parse.quote(item.name if item.rarity == "unique" else (item.base_type or item.name))
-    lg = urllib.parse.quote(league or "Standard")
-    return f"https://www.pathofexile.com/trade2/search/poe2/{lg}?q={q}"
+    """Return a clean official PoE 2 Trade website JSON-query URL for quick browser price checking."""
+    from d4companion.live.trade_links import build_poe2_trade_url as _build_smart_poe2_trade_url
+
+    url, _kept = _build_smart_poe2_trade_url(item, league=league)
+    return url
 
 
 def evaluate_poe2_trade_value(item: Poe2Item, lang: str = "en") -> Poe2TradeAlert | None:
@@ -325,6 +357,7 @@ def evaluate_poe2_waystone(
     item: Poe2Item,
     build: Poe2BuildProfile | None = None,
     lang: str = "en",
+    league: str = "Standard",
 ) -> Poe2EvaluationResult:
     """Analyze a Path of Exile 2 Waystone for build-killing modifiers."""
     deadly: list[str] = []
@@ -410,6 +443,7 @@ def evaluate_poe2_waystone(
         headline=headline,
         waystone_report=report,
         reasons=[rec],
+        trade_search_url=build_poe2_trade_url(item, league=league),
         lang=lang,
     )
 
@@ -607,10 +641,12 @@ def evaluate_poe2_item(
     build: Poe2BuildProfile | None = None,
     lang: str = "en",
     league: str = "Standard",
+    other_builds: list[Poe2BuildProfile] | None = None,
+    equipped_item: Poe2Item | None = None,
 ) -> Poe2EvaluationResult:
     """Evaluate any Path of Exile 2 clipboard item against a Poe2BuildProfile."""
     if item.is_waystone:
-        return evaluate_poe2_waystone(item, build=build, lang=lang)
+        return evaluate_poe2_waystone(item, build=build, lang=lang, league=league)
 
     trade_url = build_poe2_trade_url(item, league=league)
     trade_alert = evaluate_poe2_trade_value(item, lang=lang)
@@ -791,6 +827,41 @@ def evaluate_poe2_item(
             else "Low value for active build"
         )
 
+    # Compare against recorded equipped gear for the same slot (Upgrade Protection)
+    upgrade_cmp: Poe2UpgradeComparison | None = None
+    if equipped_item is not None and not item.is_waystone:
+        upgrade_cmp = compare_poe2_items(item, equipped_item, build=build, lang=lang)
+        if upgrade_cmp.status == "UPGRADE" and verdict in ("SALVAGE_BENCH", "DISENCHANT", "VENDOR"):
+            verdict = "KEEP"
+            headline = (
+                f"YÜKSELTME: {upgrade_cmp.summary}"
+                if lang == "tr"
+                else f"UPGRADE: {upgrade_cmp.summary}"
+            )
+            reasons.insert(0, upgrade_cmp.summary)
+
+    # Cross-build Alt-Build Matcher when item is off-build for the active character
+    alt_match_label = ""
+    if other_builds and verdict not in ("KEEP", "INFO", "WAYSTONE_OK", "WAYSTONE_DANGER"):
+        best_alt_score = 0.0
+        best_alt_name = ""
+        for ob in other_builds:
+            if build is not None and ob.id == build.id:
+                continue
+            ob_ev = evaluate_poe2_item(item, build=ob, lang=lang, league=league, other_builds=None)
+            if ob_ev.verdict == "KEEP" and ob_ev.score >= max(65.0, best_alt_score):
+                best_alt_score = ob_ev.score
+                best_alt_name = ob.name
+        if best_alt_name:
+            alt_match_label = (
+                f"Alt Build Uyumu: {best_alt_name}" if lang == "tr" else f"Alt Build Match: {best_alt_name}"
+            )
+            reasons.append(
+                f"Diğer kayıtlı PoE 2 build'in ({best_alt_name}) için güçlü eşya — parçalamadan sandığa at!"
+                if lang == "tr"
+                else f"Strong match for your other saved PoE 2 build ({best_alt_name}) — stash before salvaging!"
+            )
+
     return Poe2EvaluationResult(
         item=item,
         build_name=build.name if build else "Path of Exile 2",
@@ -804,6 +875,8 @@ def evaluate_poe2_item(
         slot_target_summary=target_summary,
         reasons=reasons,
         trade_search_url=trade_url,
+        alt_match_label=alt_match_label,
+        upgrade_comparison=upgrade_cmp,
         lang=lang,
     )
 
