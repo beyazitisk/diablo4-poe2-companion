@@ -31,7 +31,7 @@
 - [x] **Phase 2:** Versioned `Item` schema (`v1.0`), affix catalog + `rapidfuzz` normalizer, layout/color-aware parser.
 - [x] **Phase 3:** YAML/JSON build loader, transparent evaluator, 2 Barbarian build profiles, CLI.
 - [x] **Phase 4:** Win32 click-through PySide6 overlay, `mss` capture, zero-CPU Win32 global hotkey (`F2`), system tray switcher.
-- [x] **Initial Git Commit & Push:** Clean repository committed and pushed to `https://github.com/beyazitisk/d4buildwatcher` (`main`).
+- [x] **Initial Git Commit & Push:** Clean repository committed and pushed to `https://github.com/beyazitisk/diablo4-poe2-companion` (`main`).
 - [x] **Task 1:** Per-slot build suggestions, curated Boss/Dungeon/Obol drop-source catalog (`drop_sources.yaml`), and safe-order Crafting Coach (`TEMPER → ENCHANT → IMPRINT → SOCKET → MASTERWORK`).
 - [x] **Task 2:** Equipped Gear Ledger (`character_gear.json`) with automatic `EQUIPPED` recording, `UPGRADE / SIDEGRADE / DOWNGRADE` deltas, and duplicate single-element resistance warnings.
 - [x] **Task 3:** Build Progression Stages (`Starter / Ancestral / Endgame`) with Greater Affix gates and 1-click tray switcher.

@@ -1,5 +1,5 @@
 # Diablo IV Build Companion
-I forked a git project and my new fork located at https://github.com/beyazitisk/d4-buidwatcher
+Repository: https://github.com/beyazitisk/diablo4-poe2-companion
 ## Project goal
 
 Build a lightweight, Diablo IV-only build companion that can recognize item tooltips, extract item properties into structured data, compare items against a selected build, and eventually present useful results in an **in-game overlay**.
@@ -79,7 +79,7 @@ The overlay technology and game-capture/integration approach have not yet been s
 Expected project directory:
 
 ```text
-C:\Users\beyaz\Desktop\D4BuildCompanion-OCR-Benchmark\d4-item-tooltip-ocr
+<path-to-repo>/
 ```
 
 The virtual environment is:

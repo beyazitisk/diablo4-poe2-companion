@@ -48,6 +48,9 @@ jobs:
           if (-not (Test-Path "dist\SanctumForge\_internal\d4companion\data\paragon_layouts.json")) {
             throw "paragon_layouts.json missing from frozen bundle!"
           }
+          if (-not (Test-Path "dist\SanctumForge\_internal\d4companion\parsing\tr_catalog.yaml")) {
+            throw "tr_catalog.yaml missing from frozen bundle!"
+          }
 
       - name: Package ZIP archive
         shell: pwsh
@@ -62,25 +65,30 @@ jobs:
         run: |
           $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
           $notes = @"
-          ## SanctumForge $tag — Taşınabilir Windows Sürümü (Kurulum / Python Gerekmez)
+          ## SanctumForge $tag — Portable Windows Release (Diablo IV & Path of Exile 2 — No Python Required)
 
-          ### Hızlı Kurulum (30 Saniye)
-          1. Aşağıdaki **`SanctumForge-Windows-Portable.zip`** dosyasını indir ve bir klasöre çıkar.
-          2. Klasör içindeki **`SanctumForge.exe`** dosyasına çift tıkla (saat yanında **`D4`** simgesi açılır).
-          3. Diablo IV ayarlarından **`Windowed (Fullscreen)`**, **`Advanced Tooltip Information`** ve **`Advanced Tooltip Compare`** seçeneklerini aç.
+          ### ⚡ Quick Start (30 Seconds)
+          1. Download **`SanctumForge-Windows-Portable.zip`** below and extract it to any folder.
+          2. Double-click **`SanctumForge.exe`** — the **5-Step Interactive Onboarding Wizard** opens on first run (and a **`D4` / `P2`** icon sits in your System Tray).
+          3. In Diablo IV, enable **`Windowed (Fullscreen)`**, **`Advanced Tooltip Information`**, and **`Advanced Tooltip Compare`**.
 
-          ### Öne Çıkan Diablo IV Özellikleri
-          - **Esnek & Semantik Loot Motoru:** `Rahat / Dengeli / Sıkı` katılık modu, `~ Yararlı` stat puanlaması, Mythic Unique ve Yükseltme koruması.
-          - **%100 Temel Oyun (DLC'siz) Otomatik Uyarlayıcı:** VoH/LoH kapalıyken DLC Unique'lerini, Rune'ları, Horadric notlarını ve Mercenary/Talisman kalabalığını otomatik Temel Oyuna uyarlar.
-          - **Sade 3 Bloklu Kompakt Kart & Manuel `F2`:** `F2` ile aç (süre dolup kapanmaz) → Aynı eşyada 2. `F2` ile Detay Kartı → 3. `F2` veya boş alanda `F2` ile kapat.
-          - **Çanta Temizleme (`F3`):** İmleç yanında tek satırlık renkli rozet (`✓ SAKLA`, `↻ ENCHANT`, `✕ PARÇALA`) + sadece iyi eşyalarda uyarı sesi.
-          - **Oyun Üstü Şeffaf Paragon Overlay (2-Nokta Tıkla-Hizala):** Manuel ölçekleme yok — oyundaki 2 noktaya tıkla, 80 gerçek D4 tahta silueti milimetrik otursun + tek tık `▶🎯 Sonraki & Hizala`.
-          - **2. Monitör Sabitleme:** Kontrol Merkezi / `F4` / `F5` pencereleri 2. monitörde açılır; oyun içi `F2` kartı ve şeffaf Paragon overlay hep **Monitör 1'de** kalır.
-          - **Özelleştirilebilir Kısayollar + Mini Durum Şeridi + Maxroll & Mobalytics 1-Tık Yer İmi Aktarımı.**
-          - **Kalıcı Kullanıcı Verisi:** Buildlerin ve ayarların `%LOCALAPPDATA%\SanctumForge` içinde saklanır — yeni sürüm indirince silinmez.
+          ### 🔥 Highlights
+          - **5-Step Interactive Onboarding Wizard** (`? Tutorial` anytime) + **Independent Game OCR Language** (English 100% accuracy default, or **Turkish Beta** via Windows WinRT `tr-TR` — independent of UI language!).
+          - **Semantic & Flexible Loot Engine:** `Relaxed / Balanced / Strict` modes, `~ Useful` synergy stats, Mythic Unique & Upgrade protection, High Trade Value & Codex Upgrade alerts.
+          - **100% No-DLC Base-Game Converter:** Automatically adapts Vessel of Hatred / Lord of Hatred builds to Base-Game Uniques & Gems.
+          - **Manual `F2` Card & `F3` Cursor Badge:** 1st `F2` = Compact Card → 2nd `F2` = Detailed View → 3rd `F2` = Close; `F3` = 1-line cursor triage pill (silent on Salvage).
+          - **2-Point Click-to-Align Transparent Paragon Overlay (`F5`):** 80 real D4 board silhouettes, zero manual scaling, auto-locks click-through + 1-click `Next & Align`.
+          - **Path of Exile 2 Support:** Passive `Ctrl+C` / `Ctrl+Alt+C` evaluator (<5 ms), Waystone Danger Scanner, Safe Crafting, PoB2 Importer, `F4` Gems/Spirit, `F5` Passives/Atlas.
+          - **Persistent Data:** Settings and builds live in `%LOCALAPPDATA%\SanctumForge` — upgrading never deletes your data.
 
-          > Detaylı rehber ZIP içindeki `KULLANMA_KILAVUZU_TR.md` ve `USER_GUIDE_EN.md` dosyalarındadır.
-          > %100 Salt Okunur (Read-Only) — bellek okuma, DLL enjeksiyonu veya otomatik tıklama yoktur.
+          ---
+
+          ### 🇹🇷 Türkçe Hızlı Kurulum
+          1. **`SanctumForge-Windows-Portable.zip`** dosyasını indirip bir klasöre çıkar ve **`SanctumForge.exe`**'ye çift tıkla.
+          2. İlk açılışta **5 Adımlı Etkileşimli Eğitim Sihirbazı** otomatik açılır (arayüz dili, bağımsız EN/TR oyun OCR dili, DLC, 3 D4 ayarı, Maxroll/Mobalytics 1-Tık Yer İmi aktarımı ve canlı kart önizlemesi).
+          3. Detaylı rehberler ZIP içindeki `USER_GUIDE_EN.md` ve `KULLANMA_KILAVUZU_TR.md` dosyalarındadır.
+
+          > **100% Read-Only / ToS-Safe:** Zero memory (RAM) reading, zero DLL injection, zero automated inputs.
           "@
           $notes | Out-File -FilePath "release_notes.md" -Encoding utf8
           $exists = gh release view $tag 2>$null

@@ -1,81 +1,134 @@
-# SanctumForge — Diablo IV (& PoE 2) Build Companion
+<div align="center">
 
-<p align="center">
-  <a href="https://github.com/beyazitisk/d4buildwatcher/releases/latest">
-    <img src="https://img.shields.io/badge/⬇️%20İNDİR%20%2F%20DOWNLOAD-SanctumForge.exe%20(Windows)-d93829?style=for-the-badge" alt="Download SanctumForge.exe" />
+# SanctumForge — Diablo IV & Path of Exile 2 Companion Overlay
+
+**Free, Open-Source, 100% Read-Only Loot Filter Overlay, Item Scanner (OCR), Transparent 2-Point Paragon Overlay, No-DLC Build Adapter & PoE 2 `Ctrl+C` / Waystone Evaluator for Windows**
+
+<p>
+  <a href="https://github.com/beyazitisk/diablo4-poe2-companion/releases/latest">
+    <img src="https://img.shields.io/badge/⬇️%20DOWNLOAD-SanctumForge.exe%20(Windows)-d93829?style=for-the-badge" alt="Download SanctumForge.exe for Windows" />
+  </a>
+  <a href="https://beyazitisk.github.io/diablo4-poe2-companion/">
+    <img src="https://img.shields.io/badge/🌐%20WEBSITE-Landing%20Page%20(EN%20%2F%20TR)-cfa254?style=for-the-badge" alt="SanctumForge Website" />
   </a>
 </p>
 
-> **Kurulum / Python Gerekmez (Sadece `.exe`):** **[Son Sürümü İndir (`Releases`)](https://github.com/beyazitisk/d4buildwatcher/releases/latest)** → ZIP'i bir klasöre çıkar → **`SanctumForge.exe`** çift tıkla!  
-> **Kullanma Kılavuzları:** **[🇹🇷 Türkçe Kullanma Kılavuzu (`USER_GUIDE_TR.md`)](USER_GUIDE_TR.md)** • **[🇬🇧 English User Guide (`USER_GUIDE_EN.md`)](USER_GUIDE_EN.md)**
+<p>
+  <img src="https://img.shields.io/badge/Games-Diablo%20IV%20%2B%20Path%20of%20Exile%202-1f6feb?style=flat-square" alt="Diablo IV and Path of Exile 2" />
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078d4?style=flat-square" alt="Windows 10/11" />
+  <img src="https://img.shields.io/badge/ToS%20Safe-100%25%20Read--Only-2ea043?style=flat-square" alt="100% Read-Only ToS Safe" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-cfa254?style=flat-square" alt="MIT License" /></a>
+</p>
 
-> **%100 Salt Okunur (Read-Only) & ToS Güvenli:** Yalnızca ekran görüntüsü + OCR (Diablo IV) veya pasif pano okuma (`Ctrl+C`, PoE 2) ve tıklama geçirgen overlay ile çalışır. Bellek (RAM) okuma, DLL/DirectX enjeksiyonu, oyun dosyası değişikliği veya otomatik tıklama **kesinlikle yoktur**.
+**[🇬🇧 English](#-quick-start-30-seconds--windows-exe)** &nbsp;|&nbsp; **[🇹🇷 Türkçe](#-türkçe-özet)** &nbsp;|&nbsp; **[📘 Full English Guide](USER_GUIDE_EN.md)** &nbsp;|&nbsp; **[📗 Türkçe Kullanma Kılavuzu](USER_GUIDE_TR.md)**
+
+</div>
 
 ---
 
-## 30 Saniyede Başla (Windows `.exe`)
+> **100% Read-Only & ToS-Safe (Blizzard & Grinding Gear Games):** SanctumForge operates strictly via standard Windows screen capture + local OCR (**Diablo IV**) or passive `Ctrl+C` / `Ctrl+Alt+C` clipboard reading (**Path of Exile 2**) and click-through overlays. **Zero memory (RAM) reading, zero DLL/DirectX injection, zero game file modification, and zero automated clicks or key inputs.** See [SECURITY.md](SECURITY.md).
 
-1. **[Buradan `SanctumForge-Windows-Portable.zip` dosyasını indir](https://github.com/beyazitisk/d4buildwatcher/releases/latest)** ve bir klasöre çıkar.
-2. **`SanctumForge.exe`** dosyasına çift tıkla — Windows saat yanında **`D4`** simgesi açılır (çift tık: Kontrol Merkezi, sağ tık: Hızlı Menü).
-3. **Diablo IV içinde 3 ayarı aç:**
-   - `Options → Graphics → Display:` **`Windowed (Fullscreen)`**
+---
+
+## ⚡ Quick Start (30 Seconds — Portable Windows `.exe`, No Python Needed)
+
+1. **[Download `SanctumForge-Windows-Portable.zip` from Releases](https://github.com/beyazitisk/diablo4-poe2-companion/releases/latest)** and extract it to any folder.
+2. Double-click **`SanctumForge.exe`** — an interactive **5-Step Onboarding Wizard** launches on first run (reopen anytime via **`? Tutorial`**). A crimson/gold **`D4`** (or emerald **`P2`**) icon sits in your Windows System Tray.
+3. **Diablo IV — Enable 3 In-Game Settings:**
+   - `Options → Graphics → Display:` **`Windowed (Fullscreen)`** *(required for click-through overlays)*
    - `Options → Gameplay:` **`Advanced Tooltip Information`** → **ON**
    - `Options → Gameplay:` **`Advanced Tooltip Compare`** → **ON**
-4. **Buildini ekle:** Kontrol Merkezi → **`Build & Ekipman → Buildler & Aktarım`** sekmesinden **Maxroll / Mobalytics / D4Builds** linkini yapıştır veya **1-Tık Yer İmini** kullan.
+4. **Import Any Build:** Open **Control Center → Build & Gear → Builds & Importer** and paste a **Maxroll**, **D4Builds**, or **PoB2** link — or use the **1-Click Browser Bookmarklet** for **Mobalytics** (imports full Gear + Skills + Spirit Boons + 21×21 Paragon!).
 
-> **Kalıcı Veri:** Tüm ayarların, taranan ekipmanların ve buildlerin `%LOCALAPPDATA%\SanctumForge` klasöründe saklanır — yeni `.exe` sürümü indirdiğinde hiçbir verin silinmez.
+> **Persistent Data:** Your settings, equipped gear ledger, and imported builds are stored safely in `%LOCALAPPDATA%\SanctumForge` — upgrading to a newer `.exe` never wipes your data.
 
 ---
 
-## Öne Çıkan Diablo IV Özellikleri
+## 🎮 Dual-Game Feature Overview
 
-### Esnek & Semantik Loot Değerlendirme
-- **Semantik Yetenek & Stat Eşleştirme:** `+to All Skills` her yetenek hedefini, `+to Imbuement Skills` → `+to Shadow Imbuement`'ı, mevcut hedef Temper'lar (`Imbuement Potency` vb.) ve eşdeğer statlar (`Armor` / `Total Armor`) doğrudan eşleşir.
-- **Yararlı / Sinerji Statları (`~ Yararlı`):** Build'in ana statı, aktif skill bar yetenekleri, element hasarı (`Shadow Damage Multiplier` vb.) ve slota uygun güçlü statlar (`Weapon Damage`, `Attack Speed`, `CDR`, `Crit`, `Max Life`) amber `~` puanı alır.
-- **3 Katılık Modu:** **`Rahat`** (leveling/esnek), **`Dengeli`** *(varsayılan)*, **`Sıkı`** (Endgame BiS) — üst bardan, Ayarlar'dan veya sistem tepsisinden tek tıkla değişir.
-- **Mythic & Yükseltme Koruması:** Mythic Unique eşyalar ve üstündeki eşyadan daha güçlü (`UPGRADE`) düşen eşyalar asla `PARÇALA` olarak işaretlenmez.
-- **Ticaret & Codex Koruması:** Build dışı yüksek değerli 2GA–3GA düşüşlerde mor **`YÜKSEK TİCARET DEĞERİ`** uyarısı ve Codex rollünü yükselten Aspect'lerde mavi **`CODEX YÜKSELTME`** uyarısı verir.
+| Capability | Diablo IV (`D4`) | Path of Exile 2 (`PoE 2`) |
+|---|---|---|
+| **Item Evaluation** | Local OCR (`WinRT ~75 ms` / `RapidOCR ONNX 100%`) with `F2` Compact/Detailed card & `F3` 1-line cursor badge | Instant (<5 ms) passive `Ctrl+C` / `Ctrl+Alt+C` clipboard watcher & exact affix tier readout |
+| **Build Importers** | **Maxroll**, **Mobalytics** (full Gear + Skills + 21×21 Paragon), **D4Builds**, 1-Click Bookmarklet, YAML | **Path of Building 2 (PoB2)** share codes, `.build` / XML, Maxroll & Mobalytics PoE 2 guides |
+| **Progression Overlays** | `F4/F6` Step-by-Step Skill Helper + **`F5` Transparent 2-Point Click-to-Align Paragon Overlay** (80 real D4 boards) | `F4` Skill Gems & Spirit Budget Helper + `F5` Passives, Ascendancy & Atlas Helper |
+| **Smart Protection** | Semantic skill/stat synergy, `Relaxed / Balanced / Strict` modes, Mythic & Upgrade protection, High Trade Value & Codex alerts | **Waystone Danger Scanner** (flags deadly map mods), Safe Permanent Crafting order, Smart Trade links (`F7`) |
+| **DLC & Language** | **100% No-DLC Base-Game Converter** (adapts VoH / LoH builds) + Independent **EN / TR UI** & **EN / TR (Beta) Game OCR** | Auto-detects active game window (`D4` / `PoE 2`) + Full **EN / TR** coaching |
 
-### Sade Oyun İçi Overlay & Kısayollar
-- **Kompakt 3 Bloklu Kart + Manuel `F2`:** Kart süre dolup gözünün önünden kaybolmaz:
-  - **1. `F2` (eşya üstünde):** Sade Kompakt Kart açılır (`Başlık + ↑ YÜKSELTME` → `✓ / ~ / ✗` stat listesi → tek satır aksiyon).
-  - **2. `F2` (aynı eşyada):** Anlık **Detaylı Kart** (Boss kaynağı, Temper, Crafting sırası) açılır.
-  - **3. `F2`** *(veya boş alanda `F2`)*: Kart kapanır. *(Farklı eşyada `F2` basarsan doğrudan yeni eşyaya geçer.)*
-- **`F3` Çanta Temizleme (Ultra-Minimal İmleç Rozeti):** Fareyi çantada gezdirdikçe imleç yanında tek satırlık renkli rozet (`✓ SAKLA`, `↻ ENCHANT`, `✕ PARÇALA`) çıkar; yalnızca iyi eşyalarda hafif ses çalar, `PARÇALA` eşyalarda tamamen sessizdir.
-- **`F4` Yetenek Ağacı & `F6` (+1 Puan):** Alt-Tab yapmadan adım adım seviye puanları + sınıf mekaniği + aktif skill kombo rehberi.
-- **`F5` Paragon & Oyun Üstü Şeffaf Paragon Overlay (2-Nokta Tıkla-Hizala):**
-  - 80 gerçek Diablo IV Paragon tahta siluetiyle birebir eşleşir.
-  - Manuel ölçekleme/slider yok: **`🎯 2 Noktayla Hizala`**'ya bas, oyundaki 2 noktaya tıkla → her çözünürlük ve zoom'da milimetrik oturup otomatik tıklama geçirgen (`🔒`) moda geçer; **`▶🎯 Sonraki & Hizala`** ile tek tıkta sonraki tahtaya geç!
-- **2. Monitör Sabitleme:** Kontrol Merkezi, `F4` ve `F5` pencereleri otomatik 2. monitörde açılır; oyun içi `F2/F3` kartları ve şeffaf Paragon overlay **her zaman Monitör 1'de (oyun ekranında)** kalır.
-- **Özelleştirilebilir Kısayollar & Mini Durum Şeridi:** `Ayarlar`'dan tüm kısayolları (`F1–F12`, `Alt+Q` vb.) canlı değiştir ve istersen Monitör 1'in üstünde ince tek satırlık durum şeridi aç.
+---
 
-### %100 Temel Oyun (DLC'siz) Otomatik Dönüştürücü
-- Varsayılan olarak **Temel Oyun (DLC Yok)** modunda çalışır (`Vessel of Hatred` ve `Lord of Hatred` tikleri `Ayarlar`'da).
-- DLC kapalıyken içe aktardığın her buildi (orijinal YAML'ına dokunmadan) otomatik Temel Oyuna uyarlar: DLC Unique'leri yerine Temel Oyun alternatifi yazar, VoH Rune'larını Temel Oyun Gem'lerine çevirir, `Horadric Bonus` / `Mercenary` / `Talisman` kalabalığını temizler ve üst barda **DLC Uyumluluk Rozeti** gösterir.
+## 🔥 Key Diablo IV Features
 
-### Sade 3 Sekmeli Diablo IV Kontrol Merkezi
-1. **`Build & Ekipman`:** Ekipman denetimi, en zayıf Obol slotu, DLC uyumluluk özeti + Maxroll / Mobalytics (tam Skill & 21×21 Paragon destekli) / D4Builds **1-Tık Yer İmi** build aktarımı.
-2. **`Yetenek & Paragon`:** `F4` Yetenek, `F5` Paragon, **`🎯 Oyun Üstü Şeffaf Paragon Overlay`**, skill kombo ve tahta özeti.
-3. **`Ayarlar`:** Katılık modu, Kompakt/Manuel kart, 2. monitör sabitleme, OCR motoru (`WinRT ~75 ms` / `RapidOCR %100`), kısayollar, DLC tikleri + **`Ek Araçlar`** altında Karakter Limitleri (`C` tarama), Boss Materyal Hesaplayıcı, Şehir Listesi ve Sözlük.
+### 1. Semantic & Flexible Loot Filter Engine
+- **Understands Real Build Synergy:** `+to All Skills` satisfies any `+to <Skill>` target, category ranks (`+to Imbuement Skills`) satisfy `+to Shadow Imbuement`, already-rolled target Tempers match directly, and equivalent stats (`Armor` / `Total Armor`) match cleanly.
+- **Useful Synergy Credit (`~ Useful`):** Your class primary stat, active Skill Bar ranks, matching elemental multipliers, and strong slot stats (`Weapon Damage`, `Attack Speed`, `CDR`, `Crit`, `Max Life`) earn amber `~` credit instead of harsh false `SALVAGE` verdicts.
+- **3 Strictness Modes:** **`Relaxed`** (leveling/flexible), **`Balanced`** *(default)*, and **`Strict`** (Endgame BiS) — 1-click toggle from the top bar, Settings, or system tray.
+- **Mythic & Upgrade Protection:** Mythic Uniques (`Harlequin Crest`, `The Grandfather`, `Tyrael's Might`, etc.) and items that score as an **`↑ UPGRADE`** over your equipped slot are never flagged `SALVAGE`.
+- **High Trade Value (`♦`) & Codex Upgrade (`⇧`):** Purple trade jackpot alerts for valuable multi-GA off-build drops and blue Codex roll upgrade alerts.
 
-> **Path of Exile 2 (`PoE 2`) Desteği:** Aynı uygulama PoE 2 penceresini otomatik algılayıp pasif `Ctrl+C` / `Ctrl+Alt+C` değerlendirme, Waystone tehlike kontrolü ve PoB2 / `.build` aktarımı da sunar.
+### 2. Clean In-Game Overlay & Manual Hotkeys (Customizable Live!)
+- **`F2` Manual Sticky Card (`F2 × 2` Instant Details):**
+  - **1st `F2` (hovering an item):** Opens a crisp 3-block Compact Card that stays open until you dismiss it.
+  - **2nd `F2` (same item):** Instantly expands to **Detailed View** (Boss drop sources, Tempering, Safe Crafting order).
+  - **3rd `F2`** *(or `F2` off-tooltip)*: Cleanly closes the card. Hold **`Shift + F2`** for side-by-side **Compare View**.
+- **`F3` Fast Town Triage (1-Line Cursor Badge):** Hover items in your bag (~0.4 s) for a tiny color badge right beside your cursor (`✓ KEEP`, `↻ ENCHANT`, `✕ SALVAGE`). Gentle audio chime plays only on positive hits (silent on `SALVAGE`) and auto-hides off-tooltip.
+- **`F4` / `F6` Skill Tree Helper:** Step-by-step skill allocation, Class Specialization, and live Skill Combo recommendations (`F6` marks +1 point done without Alt-Tabbing).
+- **`F5` Transparent In-Game Paragon Overlay (2-Point Click-to-Align):**
+  - Renders **80 real Diablo IV Paragon board silhouettes** directly over the in-game Paragon screen (`P`).
+  - Zero manual sliders: click **`🎯 2-Point Align`**, click 2 landmarks on your in-game board (Start/Entry Gate + Red Glyph Socket) → snaps pixel-exact at any resolution/zoom and auto-locks click-through (`🔒`), then click **`▶🎯 Next & Align`** to move to the next board!
+- **Monitor-2 Pinning & Optional Mini HUD:** Control Center, `F4`, and `F5` open automatically on Monitor 2 while in-game `F2`/`F3` cards and the transparent Paragon Overlay stay strictly on **Monitor 1** (your game screen).
+
+### 3. 100% Base-Game (No-DLC) Automatic Build Converter
+- Defaults to **Base Game Only (No DLC)** — toggle `Vessel of Hatred` or `Lord of Hatred` anytime in Settings.
+- Automatically adapts imported builds (without modifying your saved YAML): swaps DLC Uniques to Base-Game guidance, converts VoH Runewords into class/slot Base-Game Gems, hides `Mercenary` / `Talisman` / `Horadric Bonus` noise, and shows a live **DLC Compatibility Badge**.
+
+### 4. Independent App UI & Game OCR Languages (EN / TR)
+- App UI language (`English` / `Türkçe`) and Diablo IV in-game text OCR language (**`English`** default for 100% accuracy, or **`Turkish Beta`** via Windows WinRT `tr-TR`) are **completely independent**.
+- Turkish in-game tooltips normalize to canonical English keys via [`tr_catalog.yaml`](src/d4companion/parsing/tr_catalog.yaml) and evaluate directly against standard English Maxroll / Mobalytics build guides!
+
+---
+
+## ⚔️ Key Path of Exile 2 (`PoE 2`) Features
+- **Zero-Latency `Ctrl+C` / `Ctrl+Alt+C` Item Evaluator:** Press `Ctrl+C` (or `Ctrl+Alt+C` for exact affix tiers & Prefix/Suffix counts) on any item in PoE 2 for instant `KEEP` / `CRAFT` / `TRADE` / `SALVAGE BENCH` / `DISENCHANT` verdicts.
+- **Waystone Danger Scanner:** Automatically flags lethal map modifiers (`No Regen`, `Reduced Resistances`, `Elemental Penetration`, `Temporal Chains`, etc.) before you open a map.
+- **Safe Permanent Crafting Order:** Guides safe crafting steps tailored to PoE 2's currency system (no Scouring Orb mistakes!).
+- **PoB2 Importer, Gems & Spirit Helper (`F4`), Passives & Atlas Helper (`F5`), and 1-Click Trade Links (`F7`).**
+
+---
+
+<a id="türkçe-özet"></a>
+
+## 🇹🇷 Türkçe Özet
+
+> **Kurulum / Python Gerekmez (Sadece `.exe`):** **[Son Sürümü İndir (`Releases`)](https://github.com/beyazitisk/diablo4-poe2-companion/releases/latest)** → ZIP'i çıkar → **`SanctumForge.exe`** çift tıkla!  
+> **Detaylı Kılavuz:** **[📗 Türkçe Kullanma Kılavuzu (`USER_GUIDE_TR.md`)](USER_GUIDE_TR.md)** • **[🌐 Web Sayfası (TR/EN)](https://beyazitisk.github.io/diablo4-poe2-companion/?lang=tr)**
+
+- **%100 Salt Okunur (ToS Güvenli):** Diablo IV'te ekran görüntüsü + yerel OCR, Path of Exile 2'de pasif `Ctrl+C` pano okuma ve tıklama geçirgen overlay kullanır. RAM okuma, DLL enjeksiyonu veya otomatik tıklama **kesinlikle yoktur**.
+- **5 Adımlı Etkileşimli Eğitim Sihirbazı:** İlk açılışta otomatik açılır (dil, bağımsız oyun OCR dili, DLC, 3 D4 ayarı, build aktarımı, canlı F2/F3 kart simülatörü); istediğin zaman üst çubuktaki **`? Eğitim`** butonundan tekrar açabilirsin.
+- **Arayüzden Bağımsız Oyun OCR Dili:** Arayüzün Türkçe iken İngilizce D4 kartlarını okuyabilir **veya** `Ayarlar → Oyun İçi Kart Dili (OCR)` üzerinden **`Türkçe (Beta — WinRT tr-TR)`** açarak Türkçe oyun kartlarını tüm İngilizce Maxroll / Mobalytics buildleriyle doğrudan kıyaslayabilirsin!
+- **Esnek & Semantik Loot Motoru:** `Rahat / Dengeli / Sıkı` katılık modu, `~ Yararlı` stat puanlaması, Mythic & Yükseltme koruması, Yüksek Ticaret Değeri (`♦`) ve Codex (`⇧`) uyarıları.
+- **Sade `F2` / `F3` Kartları & 2-Nokta Şeffaf Paragon Overlay (`F5`):** `F2` ile aç → aynı eşyada 2. `F2` ile Detay → 3. `F2` ile kapat; `F3` ile imleç yanında tek satır rozet; `F5` şeffaf Paragon overlay'ini oyundaki 2 noktaya tıklayarak her çözünürlükte milimetrik hizala (`🎯 2 Noktayla Hizala` & `▶🎯 Sonraki & Hizala`).
+- **%100 Temel Oyun (DLC'siz) Otomatik Dönüştürücü:** VoH / LoH kapalıyken tüm buildleri otomatik Temel Oyuna uyarlar (DLC Unique alternatifleri + Rune → Temel Oyun Gem dönüşümü).
+- **Path of Exile 2 Tam Desteği:** Oyunu otomatik algılar; `Ctrl+C` / `Ctrl+Alt+C` anlık eşya ve Waystone tehlike analizi, `F4` Gem & Spirit, `F5` Pasif & Atlas ve PoB2 aktarımı içerir.
+- **Kalıcı Kullanıcı Verisi:** Tüm buildlerin ve ayarların `%LOCALAPPDATA%\SanctumForge` içinde saklanır — yeni `.exe` indirince silinmez.
 
 ---
 
 <details>
-<summary><b>Geliştiriciler İçin: Kaynaktan Çalıştırma & Derleme (Python)</b></summary>
+<summary><b>🛠️ For Developers: Run & Build from Source (Python 3.12, Windows)</b></summary>
 
 ```powershell
-git clone https://github.com/beyazitisk/d4buildwatcher.git
-cd d4buildwatcher
+git clone https://github.com/beyazitisk/diablo4-poe2-companion.git
+cd diablo4-poe2-companion
 py -3.12 -m venv .venv
 .\.venv\Scripts\pip.exe install -e ".[onnx,dev]"
 
-# Testleri çalıştır (offscreen, pop-up yok)
+# Run full headless test suite (QT_QPA_PLATFORM=offscreen, zero popups)
 .\.venv\Scripts\python.exe -m pytest -q
 
-# Taşınabilir Windows .exe derle
+# Build portable Windows executable (dist\SanctumForge\SanctumForge.exe)
 .\build-portable.bat
 ```
+
+Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 </details>

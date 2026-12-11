@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SanctumForge — Diablo IV &amp; Path of Exile 2 Loot Overlay, Item Scanner &amp; Paragon Companion</title>
+  <meta name="description" content="Free, open-source, 100% read-only Windows overlay for Diablo IV and Path of Exile 2. Instant OCR &amp; Ctrl+C item evaluation, 2-point click-to-align Paragon overlay, No-DLC build converter, Maxroll/Mobalytics/PoB2 importer, and Waystone danger scanner." />
+  <meta name="keywords" content="Diablo 4 loot filter, Diablo IV overlay, Diablo 4 item scanner, Diablo 4 Paragon overlay, Diablo 4 build companion, Path of Exile 2 overlay, PoE 2 item evaluator, PoE 2 Waystone checker, Maxroll overlay, Mobalytics overlay, PoB2 companion, Diablo 4 Türkçe overlay, SanctumForge" />
+  <meta name="robots" content="index, follow" />
+  <meta name="author" content="beyazitisk" />
+  <link rel="canonical" href="https://beyazitisk.github.io/diablo4-poe2-companion/" />
+
+  <!-- Open Graph / Discord / Facebook -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="SanctumForge" />
+  <meta property="og:title" content="SanctumForge — Diablo IV &amp; Path of Exile 2 Companion Overlay" />
+  <meta property="og:description" content="100% Read-Only Windows overlay for Diablo IV &amp; PoE 2: Semantic loot filter, F2/F3 scanner, 2-Point transparent Paragon overlay, No-DLC build converter, and instant PoE 2 Ctrl+C / Waystone evaluation." />
+  <meta property="og:url" content="https://beyazitisk.github.io/diablo4-poe2-companion/" />
+  <meta property="og:image" content="https://beyazitisk.github.io/diablo4-poe2-companion/social-preview.svg" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="SanctumForge — Diablo IV &amp; Path of Exile 2 Companion Overlay" />
+  <meta name="twitter:description" content="Free, open-source, 100% read-only loot overlay, 2-point Paragon overlay, No-DLC adapter, and PoE 2 Ctrl+C item &amp; Waystone evaluator for Windows." />
+  <meta name="twitter:image" content="https://beyazitisk.github.io/diablo4-poe2-companion/social-preview.svg" />
+
+  <!-- Schema.org Structured Data for Google Rich Results -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "SanctumForge",
+        "alternateName": "Diablo IV & Path of Exile 2 Companion Overlay",
+        "operatingSystem": "Windows 10, Windows 11",
+        "applicationCategory": "GameApplication",
+        "softwareVersion": "1.1.0",
+        "license": "https://opensource.org/licenses/MIT",
+        "url": "https://beyazitisk.github.io/diablo4-poe2-companion/",
+        "downloadUrl": "https://github.com/beyazitisk/diablo4-poe2-companion/releases/latest",
+        "codeRepository": "https://github.com/beyazitisk/diablo4-poe2-companion",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "description": "100% read-only open-source loot filter overlay, tooltip OCR scanner, 2-point transparent Paragon overlay, No-DLC build converter, and Path of Exile 2 Ctrl+C item & Waystone evaluator for Windows."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Is SanctumForge safe under Blizzard (Diablo IV) and GGG (Path of Exile 2) Terms of Service?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. SanctumForge is 100% read-only: it never reads game memory (RAM), never injects DLLs, never modifies game files, and never automates clicks or keystrokes. It only uses Windows screen capture + local OCR for Diablo IV and passive Ctrl+C clipboard reading for Path of Exile 2."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does SanctumForge work without Diablo IV expansions (Vessel of Hatred / Lord of Hatred)?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. SanctumForge defaults to Base-Game Only (No DLC) mode and automatically adapts imported Maxroll, Mobalytics, and D4Builds profiles by swapping DLC Uniques to Base-Game alternatives and converting Runes into class-appropriate Base-Game Gems."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does the Path of Exile 2 mode work?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "SanctumForge automatically detects when Path of Exile 2 is in focus. Pressing Ctrl+C or Ctrl+Alt+C on any item or Waystone instantly evaluates mods in under 5 ms, warns about deadly Waystone modifiers, recommends safe crafting steps, and supports PoB2 build imports."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I use Turkish UI with English Diablo IV tooltips or Turkish tooltips?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. The interface language (English / Turkish) and the Diablo IV in-game OCR language (English or Turkish Beta via Windows WinRT tr-TR) are completely independent, and Turkish tooltips evaluate directly against standard English Maxroll and Mobalytics build guides."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0e0c0b;
+      --surface: #171412;
+      --surface-2: #1f1b18;
+      --border: #2e2823;
+      --text: #efe7db;
+      --muted: #a69c8f;
+      --gold: #ecc77d;
+      --gold-dim: #cfa254;
+      --d4: #d93829;
+      --poe2: #3fb984;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 18% 0%, #241411 0%, var(--bg) 42%),
+                  radial-gradient(circle at 86% 12%, #0f211a 0%, var(--bg) 40%);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--gold); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 0 22px; }
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: rgba(14, 12, 11, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      height: 62px; gap: 14px;
+    }
+    .brand {
+      font-weight: 800; font-size: 18px; letter-spacing: 0.6px; color: var(--gold);
+      display: flex; align-items: center; gap: 10px;
+    }
+    .brand-tag {
+      font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: #1d2c24; color: #7ee3b5; border: 1px solid #2e6d50;
+    }
+    .nav-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .lang-toggle {
+      display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+      background: var(--surface);
+    }
+    .lang-toggle button {
+      border: none; background: transparent; color: var(--muted);
+      padding: 6px 12px; font-weight: 700; font-size: 12.5px; cursor: pointer;
+    }
+    .lang-toggle button.active { background: #3b2d17; color: var(--gold); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 12px 22px; border-radius: 10px; font-weight: 700; font-size: 15px;
+      border: 1px solid transparent; transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    .btn:hover { text-decoration: none; transform: translateY(-1px); }
+    .btn-primary {
+      background: linear-gradient(135deg, #d93829, #b22619);
+      color: #fff; border-color: #f0685b; box-shadow: 0 8px 26px rgba(217, 56, 41, 0.28);
+    }
+    .btn-secondary {
+      background: var(--surface-2); color: var(--text); border-color: var(--border);
+    }
+    .btn-sm { padding: 7px 13px; font-size: 13px; }
+    .hero { padding: 64px 0 42px; text-align: center; }
+    .pill-row { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    .pill {
+      font-size: 12px; font-weight: 700; padding: 4px 11px; border-radius: 999px;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .pill.d4 { border-color: #6b2620; color: #ffaea6; background: #261412; }
+    .pill.poe2 { border-color: #215940; color: #84e8bc; background: #10241b; }
+    .pill.safe { border-color: #5b4826; color: var(--gold); background: #211b11; }
+    h1 {
+      margin: 0 auto 16px; max-width: 860px;
+      font-size: clamp(30px, 5vw, 50px); line-height: 1.15; letter-spacing: -0.5px;
+    }
+    .hero p.lead {
+      max-width: 740px; margin: 0 auto 28px; color: var(--muted); font-size: 17.5px;
+    }
+    .cta-row { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .sub-note { margin-top: 14px; font-size: 13px; color: #8c8276; }
+    section { padding: 34px 0; }
+    h2 { font-size: 26px; margin: 0 0 18px; color: var(--gold); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px;
+    }
+    .card.d4 { border-top: 3px solid var(--d4); }
+    .card.poe2 { border-top: 3px solid var(--poe2); }
+    .card h3 { margin: 0 0 10px; font-size: 18px; color: var(--text); }
+    .card p, .card li { color: var(--muted); font-size: 14.5px; }
+    .card ul { margin: 8px 0 0; padding-left: 18px; }
+    .card li { margin-bottom: 6px; }
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+    .step-num {
+      display: inline-block; width: 28px; height: 28px; line-height: 28px; text-align: center;
+      border-radius: 50%; background: #3b2d17; color: var(--gold); font-weight: 800; font-size: 13px;
+      margin-bottom: 10px;
+    }
+    table {
+      width: 100%; border-collapse: collapse; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+    }
+    th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid var(--border); font-size: 14px; }
+    th { background: var(--surface-2); color: var(--gold); font-size: 13px; text-transform: uppercase; letter-spacing: 0.4px; }
+    kbd {
+      display: inline-block; padding: 2px 7px; border-radius: 6px;
+      background: #28231e; border: 1px solid #483f36; color: #f5ecde; font-weight: 700; font-size: 12.5px;
+    }
+    details {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px 18px; margin-bottom: 10px;
+    }
+    summary { font-weight: 700; cursor: pointer; color: var(--text); }
+    details p { margin: 10px 0 0; color: var(--muted); font-size: 14.5px; }
+    footer {
+      border-top: 1px solid var(--border); margin-top: 34px; padding: 28px 0 42px;
+      color: var(--muted); font-size: 13.5px; text-align: center;
+    }
+    [data-lang="tr"] { display: none; }
+    html[data-ui-lang="tr"] [data-lang="en"] { display: none; }
+    html[data-ui-lang="tr"] [data-lang="tr"] { display: initial; }
+    html[data-ui-lang="tr"] div[data-lang="tr"],
+    html[data-ui-lang="tr"] section[data-lang="tr"],
+    html[data-ui-lang="tr"] p[data-lang="tr"],
+    html[data-ui-lang="tr"] ul[data-lang="tr"],
+    html[data-ui-lang="tr"] h1[data-lang="tr"],
+    html[data-ui-lang="tr"] h2[data-lang="tr"],
+    html[data-ui-lang="tr"] h3[data-lang="tr"] { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <div class="brand">
+        <span>SANCTUMFORGE</span>
+        <span class="brand-tag">D4 + PoE 2</span>
+      </div>
+      <div class="nav-actions">
+        <a class="btn btn-secondary btn-sm" href="https://github.com/beyazitisk/diablo4-poe2-companion" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-primary btn-sm" href="https://github.com/beyazitisk/diablo4-poe2-companion/releases/latest">
+          <span data-lang="en">Download .exe</span>
+          <span data-lang="tr">.exe İndir</span>
+        </a>
+        <div class="lang-toggle" role="group" aria-label="Language switcher">
+          <button id="btn-en" class="active" type="button" onclick="setLang('en')">EN</button>
+          <button id="btn-tr" type="button" onclick="setLang('tr')">TR</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="pill-row">
+        <span class="pill d4">Diablo IV</span>
+        <span class="pill poe2">Path of Exile 2</span>
+        <span class="pill safe">100% Read-Only • ToS-Safe</span>
+        <span class="pill">Windows 10/11 Portable .exe • MIT</span>
+      </div>
+
+      <h1 data-lang="en">Smart Loot Filter Overlay &amp; Build Companion for Diablo IV and Path of Exile 2</h1>
+      <h1 data-lang="tr">Diablo IV ve Path of Exile 2 İçin Akıllı Loot Overlay &amp; Build Asistanı</h1>
+
+      <p class="lead" data-lang="en">
+        Scan drops instantly with local OCR (<strong>Diablo IV</strong>) or passive <code>Ctrl+C</code> clipboard reading (<strong>Path of Exile 2</strong>). Includes a <strong>2-Point Click-to-Align Transparent Paragon Overlay</strong>, <strong>100% No-DLC Base-Game Build Adapter</strong>, <strong>Maxroll / Mobalytics / PoB2 Importer</strong>, and <strong>Waystone Danger Scanner</strong>.
+      </p>
+      <p class="lead" data-lang="tr">
+        <strong>Diablo IV</strong> eşyalarını yerel OCR ile, <strong>Path of Exile 2</strong> eşya ve Waystone'larını pasif <code>Ctrl+C</code> ile anında değerlendir. <strong>2-Nokta Tıkla-Hizala Şeffaf Paragon Overlay</strong>, <strong>%100 DLC'siz Temel Oyun Dönüştürücü</strong>, <strong>Maxroll / Mobalytics / PoB2 Aktarımı</strong> ve <strong>Bağımsız Türkçe/İngilizce OCR</strong> tek uygulamada.
+      </p>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/beyazitisk/diablo4-poe2-companion/releases/latest">
+          <span data-lang="en">⬇️ Download SanctumForge.exe (Free)</span>
+          <span data-lang="tr">⬇️ SanctumForge.exe İndir (Ücretsiz)</span>
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/beyazitisk/diablo4-poe2-companion">
+          <span data-lang="en">⭐ View Source on GitHub</span>
+          <span data-lang="tr">⭐ GitHub Sayfasına Git</span>
+        </a>
+      </div>
+      <div class="sub-note">
+        <span data-lang="en">No Python installation needed • Zero RAM reading • Zero DLL injection • Persistent data in %LOCALAPPDATA%\SanctumForge</span>
+        <span data-lang="tr">Kurulum / Python gerekmez • RAM okuma ve enjeksiyon yok • Build ve ayarların %LOCALAPPDATA%\SanctumForge içinde korunur</span>
+      </div>
+    </section>
+
+    <section>
+      <h2 data-lang="en">Two ARPGs, One Lightweight Read-Only Companion</h2>
+      <h2 data-lang="tr">İki ARPG, Tek Hafif ve Güvenli Masaüstü Asistan</h2>
+      <div class="grid-2">
+        <article class="card d4">
+          <h3>🔥 Diablo IV (D4)</h3>
+          <ul data-lang="en">
+            <li><strong>Semantic &amp; Flexible Loot Engine:</strong> Understands skill-category synergy (<code>+to All Skills</code>, <code>+to Imbuement Skills</code>), primary stats, active Skill Bar ranks, and 3 strictness modes (<em>Relaxed / Balanced / Strict</em>).</li>
+            <li><strong>Manual F2 Card &amp; F3 Cursor Badge:</strong> Press <code>F2</code> for a clean 3-block Compact Card, <code>F2</code> again on the same item for Detailed Boss/Crafting info, or toggle <code>F3</code> for a 1-line cursor badge while clearing bags.</li>
+            <li><strong>2-Point Click-to-Align Paragon Overlay:</strong> Overlays 80 real D4 board silhouettes directly on your in-game Paragon screen — click 2 landmarks and it snaps pixel-exact at any resolution or zoom.</li>
+            <li><strong>100% No-DLC Base-Game Converter:</strong> Adapts Vessel of Hatred &amp; Lord of Hatred builds automatically to Base-Game Uniques &amp; Gems.</li>
+            <li><strong>Independent EN / TR OCR:</strong> Read English tooltips (100% accuracy) or Turkish in-game tooltips (Beta via Windows WinRT <code>tr-TR</code>) against standard English Maxroll &amp; Mobalytics builds.</li>
+          </ul>
+          <ul data-lang="tr">
+            <li><strong>Esnek &amp; Semantik Loot Motoru:</strong> Yetenek kategorisi sinerjilerini, ana statları ve <code>Rahat / Dengeli / Sıkı</code> katılık modlarını anlar; Mythic &amp; Yükseltme koruması sağlar.</li>
+            <li><strong>Manuel F2 Kartı &amp; F3 İmleç Rozeti:</strong> <code>F2</code> ile sade kompakt kart aç (süre dolup kapanmaz), aynı eşyada 2. <code>F2</code> ile detayları gör; <code>F3</code> ile çantada gezerken imleç yanında tek satırlık rozet çıkar.</li>
+            <li><strong>2-Nokta Şeffaf Paragon Overlay:</strong> 80 gerçek D4 tahtasını oyunun üstüne çizer — oyundaki 2 noktaya tıkla, her çözünürlükte milimetrik hizalansın.</li>
+            <li><strong>%100 DLC'siz Temel Oyun Dönüştürücü:</strong> VoH / LoH kapalıyken tüm buildleri otomatik Temel Oyun Unique ve Gem önerilerine uyarlar.</li>
+            <li><strong>Bağımsız EN / TR Oyun OCR Dili:</strong> Arayüz dilinden bağımsız İngilizce (%100 doğruluk) veya Türkçe (Beta — WinRT <code>tr-TR</code>) kart okuma.</li>
+          </ul>
+        </article>
+
+        <article class="card poe2">
+          <h3>⚔️ Path of Exile 2 (PoE 2)</h3>
+          <ul data-lang="en">
+            <li><strong>Instant Passive <code>Ctrl+C</code> / <code>Ctrl+Alt+C</code> Watcher:</strong> Zero-OCR (&lt;5 ms) evaluation with exact Prefix/Suffix counts and affix tiers.</li>
+            <li><strong>Waystone Danger Scanner:</strong> Flags deadly map modifiers (<code>No Regen</code>, <code>Elemental Penetration</code>, <code>Reduced Resistances</code>, etc.) before you enter.</li>
+            <li><strong>Safe Permanent Crafting Coach:</strong> Guides currency order tailored for Path of Exile 2 (no Scouring Orb traps).</li>
+            <li><strong>PoB2, Maxroll &amp; Mobalytics Importer:</strong> Import Path of Building 2 codes plus live <code>F4</code> Skill Gems &amp; Spirit Budget and <code>F5</code> Passives &amp; Atlas helpers.</li>
+            <li><strong>Smart Trade Links (<code>F7</code>):</strong> Strips dead mods and opens a pre-filtered trade search in 1 keypress.</li>
+          </ul>
+          <ul data-lang="tr">
+            <li><strong>Anlık Pasif <code>Ctrl+C</code> / <code>Ctrl+Alt+C</code> İzleyici:</strong> OCR gerektirmeden (&lt;5 ms) eşya kalitesi, Prefix/Suffix ve tam tier analizi.</li>
+            <li><strong>Waystone Tehlike Tarayıcısı:</strong> Haritaya girmeden önce ölümcül Waystone modlarını anında işaretler.</li>
+            <li><strong>Güvenli Craft Rehberi:</strong> PoE 2 para birimi sistemine uygun adım adım güvenli craft sırası önerir.</li>
+            <li><strong>PoB2, Maxroll &amp; Mobalytics Aktarımı:</strong> Path of Building 2 kodları + <code>F4</code> Gem &amp; Spirit bütçesi ve <code>F5</code> Pasif &amp; Atlas yardımcısı.</li>
+            <li><strong>1-Tık Akıllı Pazar Araması (<code>F7</code>):</strong> Gereksiz modları temizleyip doğrudan ticaret araması açar.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <h2 data-lang="en">Quick Setup (30 Seconds)</h2>
+      <h2 data-lang="tr">30 Saniyede Hızlı Kurulum</h2>
+      <div class="steps">
+        <div class="card">
+          <div class="step-num">1</div>
+          <h3 data-lang="en">Download &amp; Extract</h3>
+          <h3 data-lang="tr">İndir ve Çıkar</h3>
+          <p data-lang="en">Download <code>SanctumForge-Windows-Portable.zip</code> from Releases, extract, and double-click <code>SanctumForge.exe</code>.</p>
+          <p data-lang="tr">Releases sayfasından <code>SanctumForge-Windows-Portable.zip</code> indirip çıkar ve <code>SanctumForge.exe</code>'ye çift tıkla.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">2</div>
+          <h3 data-lang="en">5-Step Onboarding Wizard</h3>
+          <h3 data-lang="tr">5 Adımlı Başlangıç Sihirbazı</h3>
+          <p data-lang="en">Pick your UI language, Game OCR language, DLC checkboxes, and enable Diablo IV's 3 tooltip settings right inside the guided wizard.</p>
+          <p data-lang="tr">İlk açılış sihirbazından arayüz/OCR dilini, DLC durumunu seç, 3 D4 ayarını kontrol et ve örnek kartı ekranda test et.</p>
+        </div>
+        <div class="card">
+          <div class="step-num">3</div>
+          <h3 data-lang="en">Import Your Build</h3>
+          <h3 data-lang="tr">Buildini Aktar</h3>
+          <p data-lang="en">Paste any Maxroll, D4Builds, or PoB2 link — or use the 1-Click Browser Bookmarklet on Mobalytics (imports full Gear, Skills &amp; Paragon).</p>
+          <p data-lang="tr">Maxroll / D4Builds / PoB2 linkini yapıştır veya Mobalytics için 1-Tık Tarayıcı Yer İmini kullan (Eşya + Yetenek + Paragon dahil).</p>
+        </div>
+        <div class="card">
+          <div class="step-num">4</div>
+          <h3 data-lang="en">Play &amp; Scan</h3>
+          <h3 data-lang="tr">Oyna ve Tara</h3>
+          <p data-lang="en">Hover any item and press <kbd>F2</kbd> (or <kbd>F3</kbd> for bag sweeps, <kbd>F5</kbd> for Paragon, <kbd>Ctrl+C</kbd> in PoE 2). Helpers pin cleanly to Monitor 2.</p>
+          <p data-lang="tr">Eşya üstünde <kbd>F2</kbd> (çanta için <kbd>F3</kbd>, Paragon için <kbd>F5</kbd>, PoE 2'de <kbd>Ctrl+C</kbd>) bas. Yardımcı pencereler 2. monitörde açılır.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2 data-lang="en">Default Global Hotkeys (Customizable Live)</h2>
+      <h2 data-lang="tr">Varsayılan Kısayollar (Canlı Özelleştirilebilir)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th><span data-lang="en">Key</span><span data-lang="tr">Tuş</span></th>
+            <th><span data-lang="en">Diablo IV Action</span><span data-lang="tr">Diablo IV Görevi</span></th>
+            <th><span data-lang="en">Path of Exile 2 Action</span><span data-lang="tr">Path of Exile 2 Görevi</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><kbd>F2</kbd> / <kbd>Shift+F2</kbd></td>
+            <td><span data-lang="en">1st: Compact Card • 2nd: Detailed View • 3rd: Close (Shift+F2: Compare)</span><span data-lang="tr">1. basış: Kompakt Kart • 2.: Detay • 3.: Kapat (Shift+F2: Kıyasla)</span></td>
+            <td><span data-lang="en">Evaluate copied item (or automatic passive Ctrl+C / Ctrl+Alt+C)</span><span data-lang="tr">Panodaki eşyayı değerlendir (veya otomatik Ctrl+C / Ctrl+Alt+C)</span></td>
+          </tr>
+          <tr>
+            <td><kbd>F3</kbd></td>
+            <td><span data-lang="en">Fast Town Triage (1-line cursor badge, silent on Salvage)</span><span data-lang="tr">Çanta Temizleme (imleç yanında 1 satır rozet, Parçala'da sessiz)</span></td>
+            <td>—</td>
+          </tr>
+          <tr>
+            <td><kbd>F4</kbd> / <kbd>F6</kbd></td>
+            <td><span data-lang="en">Skill Tree &amp; Combo Helper / Mark +1 skill point done</span><span data-lang="tr">Yetenek Ağacı &amp; Kombo Paneli / +1 yetenek puanını işaretle</span></td>
+            <td><span data-lang="en">Skill Gems &amp; Spirit Budget Helper</span><span data-lang="tr">Yetenek Taşları &amp; Spirit Bütçesi</span></td>
+          </tr>
+          <tr>
+            <td><kbd>F5</kbd></td>
+            <td><span data-lang="en">Paragon Board Helper &amp; 2-Point Transparent Overlay</span><span data-lang="tr">Paragon Paneli &amp; 2-Nokta Şeffaf Oyun Üstü Overlay</span></td>
+            <td><span data-lang="en">Passives, Ascendancy &amp; Atlas Helper</span><span data-lang="tr">Pasif Ağaç, Ascendancy &amp; Atlas Paneli</span></td>
+          </tr>
+          <tr>
+            <td><kbd>F7</kbd></td>
+            <td><span data-lang="en">1-Click diablo.trade Price Check</span><span data-lang="tr">1-Tık diablo.trade Pazar Fiyat Bak</span></td>
+            <td><span data-lang="en">1-Click Official PoE 2 Smart Trade Search</span><span data-lang="tr">1-Tık PoE 2 Akıllı Pazar Araması</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2 data-lang="en">Frequently Asked Questions</h2>
+      <h2 data-lang="tr">Sıkça Sorulan Sorular</h2>
+
+      <details>
+        <summary>
+          <span data-lang="en">Is SanctumForge safe to use with Blizzard (Diablo IV) and GGG (PoE 2)?</span>
+          <span data-lang="tr">SanctumForge Blizzard (Diablo IV) ve GGG (PoE 2) kurallarına göre güvenli mi?</span>
+        </summary>
+        <p data-lang="en">Yes. SanctumForge is 100% read-only: no RAM reading, no DLL/DirectX injection, no game file modifications, and zero automated clicks or keystrokes.</p>
+        <p data-lang="tr">Evet. %100 salt okunur çalışır: oyun belleğini (RAM) okumaz, DLL enjekte etmez, oyun dosyalarına dokunmaz ve senin yerine asla tuş/tıklama göndermez.</p>
+      </details>
+
+      <details>
+        <summary>
+          <span data-lang="en">Do I need Vessel of Hatred or Lord of Hatred DLC to use imported Diablo IV builds?</span>
+          <span data-lang="tr">İçe aktarılan Diablo IV buildlerini kullanmak için DLC gerekli mi?</span>
+        </summary>
+        <p data-lang="en">No! SanctumForge defaults to Base-Game Only mode and automatically adapts DLC Uniques, Runewords, and Mercenary/Talisman sections into Base-Game equivalents without overwriting your saved YAML.</p>
+        <p data-lang="tr">Hayır! Varsayılan olarak DLC'siz (Temel Oyun) modda çalışır; DLC Unique, Rune ve Mercenary/Talisman içeriklerini orijinal YAML dosyanı bozmadan Temel Oyuna otomatik uyarlar.</p>
+      </details>
+
+      <details>
+        <summary>
+          <span data-lang="en">Can I run Turkish UI while keeping English Diablo IV tooltips (or use Turkish tooltips)?</span>
+          <span data-lang="tr">Türkçe arayüzle İngilizce oyun kartı (veya Türkçe oyun kartı) okuyabilir miyim?</span>
+        </summary>
+        <p data-lang="en">Yes! App UI language and Game OCR language are completely independent. English OCR is default (100% accuracy); Turkish OCR (Beta via Windows WinRT tr-TR) maps Blizzard's Turkish terms to canonical English keys so all Maxroll/Mobalytics builds work seamlessly.</p>
+        <p data-lang="tr">Evet! Arayüz dili ile oyun içi OCR dili tamamen bağımsızdır. Varsayılan İngilizce OCR'dır (%100 doğruluk); Ayarlar'dan Türkçe (Beta — WinRT tr-TR) seçildiğinde Türkçe oyun kartları İngilizce Maxroll/Mobalytics buildleriyle doğrudan eşleşir.</p>
+      </details>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p>
+        <strong>SanctumForge</strong> — Open-Source MIT License •
+        <a href="https://github.com/beyazitisk/diablo4-poe2-companion">GitHub Repository</a> •
+        <a href="https://github.com/beyazitisk/diablo4-poe2-companion/blob/main/USER_GUIDE_EN.md">English Guide</a> •
+        <a href="https://github.com/beyazitisk/diablo4-poe2-companion/blob/main/USER_GUIDE_TR.md">Türkçe Kılavuz</a> •
+        <a href="https://github.com/beyazitisk/diablo4-poe2-companion/blob/main/SECURITY.md">Security / ToS</a>
+      </p>
+      <p style="font-size:12px; color:#776e64;">
+        Unofficial community fan tool. Not affiliated with or endorsed by Blizzard Entertainment or Grinding Gear Games.
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    function setLang(lang) {
+      const clean = (lang === "tr") ? "tr" : "en";
+      document.documentElement.setAttribute("data-ui-lang", clean);
+      document.documentElement.setAttribute("lang", clean);
+      document.getElementById("btn-en").classList.toggle("active", clean === "en");
+      document.getElementById("btn-tr").classList.toggle("active", clean === "tr");
+      try { localStorage.setItem("sf_landing_lang", clean); } catch (e) {}
+    }
+    (function initLang() {
+      const params = new URLSearchParams(window.location.search);
+      const q = (params.get("lang") || "").toLowerCase();
+      if (q === "tr" || q === "en") { setLang(q); return; }
+      try {
+        const saved = localStorage.getItem("sf_landing_lang");
+        if (saved === "tr" || saved === "en") { setLang(saved); return; }
+      } catch (e) {}
+      setLang("en"); // Default to English first for global users & Google SEO
+    })();
+  </script>
+</body>
+</html>

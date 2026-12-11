@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f0d0c" />
+      <stop offset="55%" stop-color="#191412" />
+      <stop offset="100%" stop-color="#101d18" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#d93829" />
+      <stop offset="50%" stop-color="#cfa254" />
+      <stop offset="100%" stop-color="#3fb984" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)" />
+  <rect x="28" y="28" width="1144" height="574" rx="20" fill="none" stroke="url(#accent)" stroke-width="3" opacity="0.85" />
+  <rect x="76" y="88" width="232" height="36" rx="18" fill="#212d25" stroke="#3fb984" stroke-width="1.5" />
+  <text x="192" y="112" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#7ee3b5" text-anchor="middle">100% READ-ONLY • ToS-SAFE</text>
+  <text x="76" y="196" font-family="Segoe UI, Arial, sans-serif" font-size="68" font-weight="800" fill="#f5ecde">SanctumForge</text>
+  <text x="76" y="254" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="600" fill="#ecc77d">Diablo IV &amp; Path of Exile 2 Companion Overlay</text>
+  <text x="76" y="314" font-family="Segoe UI, Arial, sans-serif" font-size="22" fill="#bfb6a8">Free Open-Source Windows Overlay • Loot Scanner (OCR / Ctrl+C) • 2-Point Paragon Overlay</text>
+  <text x="76" y="348" font-family="Segoe UI, Arial, sans-serif" font-size="22" fill="#bfb6a8">No-DLC Build Adapter • Maxroll / Mobalytics / PoB2 Importer • Waystone Danger Checker</text>
+
+  <g transform="translate(76, 405)">
+    <rect width="500" height="128" rx="14" fill="#1d1614" stroke="#d93829" stroke-width="2" />
+    <text x="24" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#ff9d94">Diablo IV (OCR + Paragon)</text>
+    <text x="24" y="76" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#dfd6ca">• F2 Sticky Card &amp; F3 1-Line Cursor Badge</text>
+    <text x="24" y="104" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#dfd6ca">• 2-Point Click-to-Align Paragon • EN / TR OCR</text>
+  </g>
+
+  <g transform="translate(612, 405)">
+    <rect width="512" height="128" rx="14" fill="#121e19" stroke="#3fb984" stroke-width="2" />
+    <text x="24" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#7ee3b5">Path of Exile 2 (Ctrl+C Instant)</text>
+    <text x="24" y="76" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#dfd6ca">• &lt;5ms Passive Ctrl+C / Ctrl+Alt+C Item Eval</text>
+    <text x="24" y="104" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#dfd6ca">• Waystone Danger Scanner • PoB2 &amp; Smart Trade</text>
+  </g>
+</svg>

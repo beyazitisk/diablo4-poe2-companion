@@ -7,7 +7,7 @@
 ## 1. Download & First Launch (No Python Required!)
 
 1. Download **`SanctumForge-Windows-Portable.zip`** from GitHub Releases and extract it to any folder:  
-   **[Download Latest Release (`releases/latest`)](https://github.com/beyazitisk/d4buildwatcher/releases/latest)**
+   **[Download Latest Release (`releases/latest`)](https://github.com/beyazitisk/diablo4-poe2-companion/releases/latest)**
 2. Double-click **`SanctumForge.exe`** — on first launch, the **5-step Interactive Onboarding & Tutorial Wizard** opens automatically (UI/OCR language, DLC, 3 D4 settings, live build import, F2/F3 card simulator). Reopen anytime via **`? Tutorial`** in the Control Center top bar. A crimson/gold **`D4`** icon also appears in your Windows System Tray:
    - **Double-click `D4`:** Opens the **Control Center**.
    - **Right-click `D4`:** Opens the quick tray menu (Build, Strictness, Settings, Quit).

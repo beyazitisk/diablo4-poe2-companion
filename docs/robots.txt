@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://beyazitisk.github.io/diablo4-poe2-companion/sitemap.xml

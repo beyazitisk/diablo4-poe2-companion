@@ -7,7 +7,7 @@
 ## 1. İndirme ve İlk Çalıştırma (Python Gerekmez!)
 
 1. GitHub Releases sayfasından **`SanctumForge-Windows-Portable.zip`** dosyasını indir ve bir klasöre çıkar:  
-   **[Son Sürümü İndir (`releases/latest`)](https://github.com/beyazitisk/d4buildwatcher/releases/latest)**
+   **[Son Sürümü İndir (`releases/latest`)](https://github.com/beyazitisk/diablo4-poe2-companion/releases/latest)**
 2. Klasör içindeki **`SanctumForge.exe`** dosyasına çift tıkla — ilk açılışta **5 adımlı Etkileşimli Başlangıç Sihirbazı** otomatik açılır (dil, oyun OCR dili, DLC, 3 D4 ayarı, build aktarımı, canlı F2/F3 kart önizleme). İstediğin zaman Kontrol Merkezi üst çubuğundaki **`? Eğitim`** butonundan tekrar açabilirsin.
 3. Windows saat yanındaki sistem tepsisinde kırmızı/altın **`D4`** simgesi görünür:
    - **`D4` simgesine çift tıkla:** **Kontrol Merkezi** açılır.

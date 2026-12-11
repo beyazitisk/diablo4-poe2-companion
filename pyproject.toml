@@ -3,11 +3,26 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "d4companion"
-version = "0.1.0"
-description = "Lightweight Diablo IV build companion: tooltip detection, OCR, item parsing, build evaluation, and in-game overlay."
+name = "sanctumforge"
+version = "1.1.0"
+description = "SanctumForge — 100% Read-Only Diablo IV & Path of Exile 2 loot filter overlay, tooltip OCR item scanner, 2-point Paragon overlay, No-DLC build converter, and PoE 2 Ctrl+C / Waystone companion."
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.11"
+keywords = [
+    "diablo-4",
+    "diablo4",
+    "d4",
+    "path-of-exile-2",
+    "poe2",
+    "loot-filter",
+    "overlay",
+    "paragon",
+    "build-companion",
+    "ocr",
+    "maxroll",
+    "mobalytics",
+]
 dependencies = [
     "numpy>=1.26",
     "opencv-python-headless>=4.9",
@@ -31,6 +46,12 @@ onnx = [
 dev = [
     "pytest>=8.0",
 ]
+
+[project.urls]
+Homepage = "https://beyazitisk.github.io/diablo4-poe2-companion/"
+Repository = "https://github.com/beyazitisk/diablo4-poe2-companion"
+Releases = "https://github.com/beyazitisk/diablo4-poe2-companion/releases/latest"
+Issues = "https://github.com/beyazitisk/diablo4-poe2-companion/issues"
 
 [project.scripts]
 d4companion = "d4companion.cli:main"
