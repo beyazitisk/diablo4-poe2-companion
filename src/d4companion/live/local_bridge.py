@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
@@ -24,6 +25,7 @@ from d4companion.poe2.importers import (
     import_poe2_from_bridge_payload,
     is_poe2_url,
 )
+from d4companion.poe2.oauth_sync import POE2_OAUTH_CALLBACK_PATH, render_oauth_callback_html
 
 DEFAULT_BRIDGE_PORT = 18444
 _MAX_BODY_BYTES = 24 * 1024 * 1024  # 24 MB cap (holds Mobalytics __PRELOADED_STATE__ + DOM)
@@ -202,11 +204,13 @@ class LocalImportBridge:
         port: int = DEFAULT_BRIDGE_PORT,
         poe2_builds_dir: Path | None = None,
         on_poe2_imported: Callable[[Poe2ImportResult], None] | None = None,
+        on_poe2_oauth_callback: Callable[[dict[str, str]], tuple[bool, str]] | None = None,
     ) -> None:
         self.builds_dir = builds_dir
         self.poe2_builds_dir = poe2_builds_dir or get_poe2_builds_dir()
         self.on_imported = on_imported
         self.on_poe2_imported = on_poe2_imported
+        self.on_poe2_oauth_callback = on_poe2_oauth_callback
         self.port = port
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -254,7 +258,9 @@ class LocalImportBridge:
                 self.end_headers()
 
             def do_GET(self) -> None:  # noqa: N802
-                if self.path.rstrip("/") == "/health":
+                parsed_url = urllib.parse.urlparse(self.path)
+                req_path = parsed_url.path.rstrip("/")
+                if req_path == "/health":
                     self._send_json(
                         200,
                         {
@@ -265,6 +271,22 @@ class LocalImportBridge:
                             "port": bridge_ref.port,
                         },
                     )
+                elif req_path == POE2_OAUTH_CALLBACK_PATH:
+                    q = {k: v[0] for k, v in urllib.parse.parse_qs(parsed_url.query).items() if v}
+                    cb = bridge_ref.on_poe2_oauth_callback
+                    if cb is None:
+                        ok, msg = False, "No active GGG OAuth sign-in session in SanctumForge."
+                    else:
+                        try:
+                            ok, msg = cb(q)
+                        except Exception as exc:
+                            ok, msg = False, str(exc)
+                    body = render_oauth_callback_html(ok, msg).encode("utf-8")
+                    self.send_response(200 if ok else 400)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
                 else:
                     self._send_json(404, {"ok": False, "error": "Not found"})
 

@@ -24,6 +24,7 @@ from d4companion.parsing import scan_character_stats_image
 from d4companion.paths import get_builds_dir, get_poe2_builds_dir
 from d4companion.pipeline import TooltipScanner
 from d4companion.poe2 import (
+    Poe2GearLedger,
     discover_poe2_builds,
     evaluate_poe2_item,
     export_poe2_loot_filter,
@@ -32,8 +33,9 @@ from d4companion.poe2 import (
     import_poe2_build,
     load_poe2_build,
     parse_poe2_clipboard,
+    sync_pob2_character_to_companion,
 )
-from d4companion.state import CodexTracker, GearLedger
+from d4companion.state import CodexTracker, GearLedger, ProgressStore
 
 _DEFAULT_BUILDS_DIR = get_builds_dir()
 
@@ -373,6 +375,39 @@ def _cmd_poe2_filter(argv: list[str]) -> int:
     return 0
 
 
+def _cmd_poe2_sync_pob2(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion poe2-sync-pob2",
+        description="Sync equipped PoE 2 gear and survival stats from a PoB2 code, pobb.in URL, or XML into Poe2GearLedger.",
+    )
+    parser.add_argument("source", help="PoB2 share code, pobb.in URL, XML file path, or '-' for stdin.")
+    parser.add_argument("--build", type=Path, default=None, help="Optional PoE 2 YAML build profile path.")
+    parser.add_argument("--ledger", type=Path, default=None, help="Optional Poe2GearLedger JSON path.")
+    parser.add_argument("--progress", type=Path, default=None, help="Optional ProgressStore JSON path.")
+    parser.add_argument("--character", default="Default", help="Character name (default: Default).")
+    args = parser.parse_args(argv)
+
+    src = sys.stdin.read() if args.source == "-" else args.source
+    prof = load_poe2_build(args.build) if args.build else None
+    ledger = Poe2GearLedger(args.ledger) if args.ledger else Poe2GearLedger()
+    progress = ProgressStore(args.progress) if args.progress else ProgressStore()
+    res = sync_pob2_character_to_companion(
+        src,
+        build=prof,
+        ledger=ledger,
+        progress=progress,
+        character=args.character,
+    )
+    if not res.success:
+        print(f"ERROR: {res.error}", file=sys.stderr)
+        return 1
+    print(
+        f"Synced PoE 2 character '{res.character_name}' ({res.class_name}/{res.ascendancy or 'Base'} Lv.{res.level}): "
+        f"{res.equipped_synced} equipped items, {len(res.survival_stats)} survival stats."
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv and raw_argv[0] == "import-build":
@@ -397,6 +432,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_poe2_export(raw_argv[1:])
     if raw_argv and raw_argv[0] == "poe2-filter":
         return _cmd_poe2_filter(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "poe2-sync-pob2":
+        return _cmd_poe2_sync_pob2(raw_argv[1:])
 
     parser = argparse.ArgumentParser(
         prog="d4companion",

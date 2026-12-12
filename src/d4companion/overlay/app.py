@@ -248,6 +248,8 @@ class CompanionController:
         self.ledger = GearLedger(ledger_path) if ledger_path is not None else GearLedger()
         self.poe2_ledger = Poe2GearLedger()
         self.poe2_character: str = (self.settings.poe2_character or "Default").strip() or "Default"
+        self.poe2_oauth_client_id: str = (self.settings.poe2_oauth_client_id or "").strip()
+        self._poe2_oauth_callback = None
         self.codex = CodexTracker()
         self.progress = ProgressStore()
         self.town_checklist = TownChecklist()
@@ -396,6 +398,7 @@ class CompanionController:
             port=self.bridge_port,
             poe2_builds_dir=self.poe2_builds_dir,
             on_poe2_imported=self.signals.bridge_poe2_imported.emit,
+            on_poe2_oauth_callback=self._dispatch_poe2_oauth_callback,
         )
         self._event_timer = QTimer()
         self._event_timer.timeout.connect(self._refresh_event_tooltip)
@@ -895,6 +898,7 @@ class CompanionController:
                 existing.poe2_league = self.poe2_league
                 existing.poe2_ledger = self.poe2_ledger
                 existing.poe2_character = self.poe2_character
+                existing.poe2_oauth_client_id = self.poe2_oauth_client_id
                 existing.triage_enabled = self.triage_enabled
                 existing.debug_captures = self.debug_captures
                 existing.auto_save_failed_scans = self.auto_save_failed_scans
@@ -952,6 +956,7 @@ class CompanionController:
             poe2_league=self.poe2_league,
             poe2_ledger=self.poe2_ledger,
             poe2_character=self.poe2_character,
+            poe2_oauth_client_id=self.poe2_oauth_client_id,
             initial_page=initial_page,
             on_activate_build=self._set_active_build,
             on_set_stage=self._set_stage,
@@ -963,6 +968,8 @@ class CompanionController:
             on_toggle_poe2_watch=self._toggle_poe2_watch,
             on_set_poe2_league=self._set_poe2_league,
             on_set_poe2_character=self._set_poe2_character,
+            on_set_poe2_oauth_client_id=self._set_poe2_oauth_client_id,
+            on_register_poe2_oauth_callback=self._register_poe2_oauth_callback,
             on_open_poe2_gems=self.toggle_poe2_gem_helper,
             on_open_poe2_passives=self.toggle_poe2_passive_helper,
             on_set_character=self._set_character,
@@ -1319,6 +1326,23 @@ class CompanionController:
         self.poe2_character = clean
         self.settings.poe2_character = clean
         self.settings.save()
+
+    def _set_poe2_oauth_client_id(self, client_id: str) -> None:
+        clean = (client_id or "").strip()
+        self.poe2_oauth_client_id = clean
+        self.settings.poe2_oauth_client_id = clean
+        self.settings.save()
+
+    def _register_poe2_oauth_callback(self, cb) -> bool:
+        self._poe2_oauth_callback = cb
+        return bool(self.local_bridge.is_running)
+
+    def _dispatch_poe2_oauth_callback(self, params: dict[str, str]) -> tuple[bool, str]:
+        if self._poe2_oauth_callback is None:
+            return False, "No active GGG OAuth sign-in waiting in SanctumForge."
+        cb = self._poe2_oauth_callback
+        self._poe2_oauth_callback = None
+        return cb(params)
 
     def _on_poe2_clipboard_item(self, raw_text: str) -> None:
         t0 = time.perf_counter()

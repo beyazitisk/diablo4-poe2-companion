@@ -402,6 +402,7 @@ class ControlCenterDialog(QDialog):
         poe2_league: str = "Standard",
         poe2_ledger: Poe2GearLedger | None = None,
         poe2_character: str = "Default",
+        poe2_oauth_client_id: str = "",
         initial_page: int = 0,
         on_activate_build: Callable[[BuildProfile], None] | None = None,
         on_set_stage: Callable[[str | None], None] | None = None,
@@ -413,6 +414,8 @@ class ControlCenterDialog(QDialog):
         on_toggle_poe2_watch: Callable[[bool], None] | None = None,
         on_set_poe2_league: Callable[[str], None] | None = None,
         on_set_poe2_character: Callable[[str], None] | None = None,
+        on_set_poe2_oauth_client_id: Callable[[str], None] | None = None,
+        on_register_poe2_oauth_callback: Callable[[Callable[[dict[str, str]], tuple[bool, str]] | None], bool] | None = None,
         on_open_poe2_gems: Callable[[], None] | None = None,
         on_open_poe2_passives: Callable[[], None] | None = None,
         on_set_character: Callable[[str], None] | None = None,
@@ -505,6 +508,7 @@ class ControlCenterDialog(QDialog):
         self.poe2_league = poe2_league
         self.poe2_ledger = poe2_ledger if poe2_ledger is not None else Poe2GearLedger()
         self.poe2_character = (poe2_character or "Default").strip() or "Default"
+        self.poe2_oauth_client_id = (poe2_oauth_client_id or "").strip()
         self._last_stats_snapshot: CharacterStatsSnapshot | None = None
 
         self._cb_activate_build = on_activate_build
@@ -517,6 +521,8 @@ class ControlCenterDialog(QDialog):
         self._cb_toggle_poe2_watch = on_toggle_poe2_watch
         self._cb_set_poe2_league = on_set_poe2_league
         self._cb_set_poe2_character = on_set_poe2_character
+        self._cb_set_poe2_oauth_client_id = on_set_poe2_oauth_client_id
+        self._cb_register_poe2_oauth_callback = on_register_poe2_oauth_callback
         self._cb_open_poe2_gems = on_open_poe2_gems
         self._cb_open_poe2_passives = on_open_poe2_passives
         self._cb_set_character = on_set_character

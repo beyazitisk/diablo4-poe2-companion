@@ -8,7 +8,7 @@ import webbrowser
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -44,8 +44,11 @@ from d4companion.poe2 import (
     POE2_GLOSSARY,
     POE2_MILESTONES,
     Poe2BuildProfile,
+    Poe2OAuthClient,
+    Poe2OAuthTokenStore,
     audit_poe2_character,
     check_poe2_survival_caps,
+    default_poe2_oauth_redirect_uri,
     discover_poe2_builds,
     evaluate_poe2_item,
     export_poe2_loot_filter,
@@ -55,6 +58,8 @@ from d4companion.poe2 import (
     is_poe2_clipboard_text,
     parse_poe2_clipboard,
     poe2_slot_label,
+    sync_ggg_character_to_companion,
+    sync_pob2_character_to_companion,
 )
 
 if TYPE_CHECKING:
@@ -87,6 +92,25 @@ class _Poe2ImportWorker(QThread):
             source_url=self.source_url,
         )
         self.finished_import.emit(res)
+
+
+class _Poe2FuncWorker(QThread):
+    finished_result = Signal(object, str)
+
+    def __init__(self, fn) -> None:
+        super().__init__()
+        self._fn = fn
+
+    def run(self) -> None:
+        try:
+            res = self._fn()
+            self.finished_result.emit(res, "")
+        except Exception as exc:
+            self.finished_result.emit(None, str(exc))
+
+
+class _OAuthCallbackBridge(QObject):
+    callback_done = Signal(bool, str)
 
 
 def _kpi(label: str, value: str, sub: str = "", color: str = "#f5ecde") -> QFrame:
@@ -1007,6 +1031,418 @@ def build_poe2_crafting_page(cc: ControlCenterDialog) -> QWidget:
     b_open_fdir.clicked.connect(_open_poe2_filter_dir)
     vl.addWidget(flt_card)
 
+    # Character Equipment & Batch Bag Sync Card (PoB2 Today + Official GGG OAuth 2.1 API)
+    sync_card = QFrame()
+    sync_card.setObjectName("card")
+    sl = QVBoxLayout(sync_card)
+    sl.setContentsMargins(14, 12, 14, 12)
+    sl.setSpacing(8)
+    sh_sync = QLabel(
+        "Tek Tık Karakter Ekipmanı & Toplu Çanta Tarayıcı (PoB2 + Resmi GGG OAuth API)"
+        if tr_mode
+        else "1-Click Character Gear & Batch Bag Scanner (PoB2 + Official GGG OAuth API)"
+    )
+    sh_sync.setObjectName("sectionTitle")
+    sl.addWidget(sh_sync)
+
+    sync_tabs = QTabWidget()
+    sync_workers: list[_Poe2FuncWorker] = []
+
+    # --- Sub-tab 1: PoB2 Character Equipment & Stats Sync (Zero Approval — Works Today!) ---
+    pob_tab = QWidget()
+    pl = QVBoxLayout(pob_tab)
+    pl.setContentsMargins(10, 10, 10, 10)
+    pl.setSpacing(8)
+    pob_desc = QLabel(
+        "GGG OAuth onayı beklemeden bugün çalışır: Path of Building 2'den kendi karakterinin paylaşım kodunu veya pobb.in linkini yapıştır → "
+        "tüm takılı ekipmanların + gerçek Direnç/Spirit/STR-DEX-INT değerlerin tek tıkla SanctumForge'a kaydedilir."
+        if tr_mode
+        else "Works today with zero API approval: paste your character's PoB2 share code or pobb.in URL → "
+        "syncs all worn gear into your Equipped Ledger plus real Resistances, Spirit & Attributes in 1 click."
+    )
+    pob_desc.setWordWrap(True)
+    pob_desc.setStyleSheet("color: #ddd4c7; font-size: 11.5px;")
+    pl.addWidget(pob_desc)
+
+    pob_inp = QPlainTextEdit()
+    pob_inp.setMaximumHeight(68)
+    pob_inp.setPlaceholderText(
+        "PoB2 karakter paylaşım kodu, https://pobb.in/... linki veya XML dosya yolu..."
+        if tr_mode
+        else "Paste PoB2 character share code, https://pobb.in/... URL, or XML file path..."
+    )
+    pl.addWidget(pob_inp)
+
+    pob_btns = QHBoxLayout()
+    b_pob_clip = QPushButton("Panodan Al & Senkronize Et" if tr_mode else "Paste & Sync Character")
+    b_pob_clip.setObjectName("primaryBtn")
+    b_pob_run = QPushButton("Kutudakini Senkronize Et" if tr_mode else "Sync Pasted PoB2")
+    b_pob_file = QPushButton("XML Dosya Seç" if tr_mode else "Open XML File")
+    pob_btns.addWidget(b_pob_clip)
+    pob_btns.addWidget(b_pob_run)
+    pob_btns.addWidget(b_pob_file)
+    pob_btns.addStretch(1)
+    pl.addLayout(pob_btns)
+
+    pob_status = QLabel("")
+    pob_status.setWordWrap(True)
+    pob_status.setStyleSheet("color: #8ee6b3; font-size: 11.5px;")
+    pl.addWidget(pob_status)
+
+    def _run_pob_sync(raw_src: str) -> None:
+        raw_src = raw_src.strip()
+        if not raw_src:
+            pob_status.setText("Önce bir PoB2 kodu veya pobb.in linki yapıştır." if tr_mode else "Paste a PoB2 code or pobb.in URL first.")
+            return
+        b_pob_clip.setEnabled(False)
+        b_pob_run.setEnabled(False)
+        pob_status.setText("PoB2 karakter ekipmanları ve statları aktarılıyor..." if tr_mode else "Syncing PoB2 character gear & stats...")
+
+        def _work():
+            return sync_pob2_character_to_companion(
+                raw_src,
+                build=cc.active_poe2_build,
+                ledger=cc.poe2_ledger,
+                progress=cc.progress,
+                character=cc.poe2_character,
+            )
+
+        w = _Poe2FuncWorker(_work)
+        sync_workers.append(w)
+
+        def _done(res, err_txt, wk=w) -> None:
+            if wk in sync_workers:
+                sync_workers.remove(wk)
+            b_pob_clip.setEnabled(True)
+            b_pob_run.setEnabled(True)
+            wk.deleteLater()
+            if err_txt or res is None or not res.success:
+                pob_status.setStyleSheet("color: #f28b82; font-size: 11.5px;")
+                pob_status.setText(err_txt or (res.error if res else "Sync failed."))
+                return
+            pob_status.setStyleSheet("color: #8ee6b3; font-size: 11.5px;")
+            st_cnt = len(res.survival_stats)
+            pob_status.setText(
+                f"✓ Senkronize edildi ({cc.poe2_character}): {res.equipped_synced} takılı eşya kaydedildi, "
+                f"{st_cnt} karakter statı (Direnç/Spirit/Attr) güncellendi! Artık yeni düşenlerde ↑ YÜKSELTME kıyası aktif."
+                if tr_mode
+                else f"✓ Synced ({cc.poe2_character}): {res.equipped_synced} equipped items saved, "
+                f"{st_cnt} survival stats updated! Live ↑ UPGRADE comparisons are now active."
+            )
+
+        w.finished_result.connect(_done)
+        w.start()
+
+    def _pob_from_clip() -> None:
+        cb = QGuiApplication.clipboard()
+        txt = (cb.text() or "").strip() if cb else ""
+        if txt:
+            pob_inp.setPlainText(txt)
+            _run_pob_sync(txt)
+
+    def _pob_open_file() -> None:
+        fp, _ = QFileDialog.getOpenFileName(
+            cc,
+            "PoB2 XML / Code",
+            str(Path.home() / "Documents"),
+            "PoB2 Files (*.xml *.txt);;All Files (*)",
+        )
+        if fp:
+            pob_inp.setPlainText(fp)
+            _run_pob_sync(fp)
+
+    b_pob_clip.clicked.connect(_pob_from_clip)
+    b_pob_run.clicked.connect(lambda: _run_pob_sync(pob_inp.toPlainText()))
+    b_pob_file.clicked.connect(_pob_open_file)
+    sync_tabs.addTab(pob_tab, "PoB2 Karakter Senkronu (Bugün Hazır)" if tr_mode else "PoB2 Character Sync (Ready Today)")
+
+    # --- Sub-tab 2: Official GGG OAuth 2.1 PKCE API (Equipped + Full Bag Batch Scan) ---
+    oauth_tab = QWidget()
+    ol = QVBoxLayout(oauth_tab)
+    ol.setContentsMargins(10, 10, 10, 10)
+    ol.setSpacing(8)
+
+    redirect_uri = default_poe2_oauth_redirect_uri(cc.bridge_port)
+    tok_store = Poe2OAuthTokenStore()
+    cur_tokens = tok_store.load()
+    oauth_client_box: list[Poe2OAuthClient | None] = [None]
+    oauth_sig = _OAuthCallbackBridge(sync_card)
+
+    oauth_desc = QLabel(
+        f"Resmi GGG OAuth 2.1 (PKCE S256) ile tek tıkta tüm takılı ekipmanlarını kaydeder ve <b>çantandaki (MainInventory) tüm eşyaları</b> "
+        f"Ctrl+C yapmadan toplu değerlendirir.<br><span style='color:#a89e92;'>Redirect URI: <code>{html.escape(redirect_uri)}</code> • Scopes: <code>account:profile account:characters</code></span>"
+        if tr_mode
+        else f"Official GGG OAuth 2.1 (PKCE S256) syncs all equipped gear and <b>batch-evaluates every item in your backpack (MainInventory)</b> "
+        f"with zero manual Ctrl+C.<br><span style='color:#a89e92;'>Redirect URI: <code>{html.escape(redirect_uri)}</code> • Scopes: <code>account:profile account:characters</code></span>"
+    )
+    oauth_desc.setWordWrap(True)
+    oauth_desc.setStyleSheet("color: #ddd4c7; font-size: 11.5px;")
+    ol.addWidget(oauth_desc)
+
+    cid_row = QHBoxLayout()
+    cid_row.addWidget(QLabel("GGG Client ID:"))
+    cid_edit = QLineEdit(cc.poe2_oauth_client_id or cur_tokens.client_id)
+    cid_edit.setPlaceholderText(
+        "oauth@grindinggear.com'dan gelen client_id..."
+        if tr_mode
+        else "Paste client_id from oauth@grindinggear.com..."
+    )
+    b_save_cid = QPushButton("Kaydet" if tr_mode else "Save")
+    b_connect = QPushButton("GGG Hesabıyla Bağlan" if tr_mode else "Connect GGG Account")
+    b_connect.setObjectName("primaryBtn")
+    b_disconnect = QPushButton("Bağlantıyı Kes" if tr_mode else "Disconnect")
+    conn_pill = QLabel(
+        (f"Bağlı: {cur_tokens.account_name or 'PoE 2'}" if tr_mode else f"Connected: {cur_tokens.account_name or 'PoE 2'}")
+        if cur_tokens.is_connected
+        else ("Bağlı Değil" if tr_mode else "Not Connected")
+    )
+    conn_pill.setObjectName("pillGreen" if cur_tokens.is_connected else "pillGold")
+    cid_row.addWidget(cid_edit, 1)
+    cid_row.addWidget(b_save_cid)
+    cid_row.addWidget(b_connect)
+    cid_row.addWidget(b_disconnect)
+    cid_row.addWidget(conn_pill)
+    ol.addLayout(cid_row)
+
+    char_row = QHBoxLayout()
+    char_row.addWidget(QLabel("PoE 2 Karakteri:" if tr_mode else "PoE 2 Character:"))
+    char_cb = QComboBox()
+    char_cb.setMinimumWidth(220)
+    b_list_chars = QPushButton("Karakterleri Getir" if tr_mode else "Load Characters")
+    b_scan_bag = QPushButton("Ekipman & Çantayı Toplu Tara" if tr_mode else "Sync Gear & Batch Scan Bag")
+    b_scan_bag.setObjectName("primaryBtn")
+    char_row.addWidget(char_cb)
+    char_row.addWidget(b_list_chars)
+    char_row.addWidget(b_scan_bag)
+    char_row.addStretch(1)
+    ol.addLayout(char_row)
+
+    oauth_status = QLabel("")
+    oauth_status.setWordWrap(True)
+    oauth_status.setStyleSheet("color: #ecc77d; font-size: 11.5px;")
+    ol.addWidget(oauth_status)
+
+    bag_view = QTextBrowser()
+    bag_view.setMaximumHeight(200)
+    bag_view.setPlaceholderText(
+        "GGG hesabını bağlayıp 'Ekipman & Çantayı Toplu Tara' dediğinde çantandaki tüm eşyaların yükseltme/ticaret/craft sonuçları burada listelenir..."
+        if tr_mode
+        else "Connect your GGG account and click 'Sync Gear & Batch Scan Bag' to see ranked upgrade/trade/craft verdicts for your entire backpack..."
+    )
+    ol.addWidget(bag_view)
+
+    def _get_oauth_client() -> Poe2OAuthClient:
+        cid = cid_edit.text().strip() or cc.poe2_oauth_client_id
+        return Poe2OAuthClient(cid, port=cc.bridge_port, token_store=tok_store)
+
+    def _save_cid() -> None:
+        val = cid_edit.text().strip()
+        cc.poe2_oauth_client_id = val
+        if cc._cb_set_poe2_oauth_client_id is not None:
+            cc._cb_set_poe2_oauth_client_id(val)
+        oauth_status.setText("✓ GGG OAuth Client ID kaydedildi." if tr_mode else "✓ GGG OAuth Client ID saved.")
+
+    def _refresh_chars() -> None:
+        client = _get_oauth_client()
+        if not tok_store.load().is_connected:
+            oauth_status.setText("Önce 'GGG Hesabıyla Bağlan' ile oturum aç." if tr_mode else "Connect your GGG account first.")
+            return
+        b_list_chars.setEnabled(False)
+        oauth_status.setText("PoE 2 karakterleri alınıyor..." if tr_mode else "Fetching PoE 2 characters...")
+        w = _Poe2FuncWorker(client.list_characters)
+        sync_workers.append(w)
+
+        def _done(chars, err_txt, wk=w) -> None:
+            if wk in sync_workers:
+                sync_workers.remove(wk)
+            b_list_chars.setEnabled(True)
+            wk.deleteLater()
+            if err_txt or chars is None:
+                oauth_status.setText(f"Hata: {err_txt}" if tr_mode else f"Error: {err_txt}")
+                return
+            char_cb.clear()
+            sel_i = 0
+            for idx, ch in enumerate(chars):
+                char_cb.addItem(f"{ch.name} — Lv.{ch.level} {ch.class_name} ({ch.league})", ch.name)
+                if ch.current:
+                    sel_i = idx
+            if chars:
+                char_cb.setCurrentIndex(sel_i)
+                oauth_status.setText(
+                    f"✓ {len(chars)} PoE 2 karakteri yüklendi."
+                    if tr_mode
+                    else f"✓ Loaded {len(chars)} PoE 2 characters."
+                )
+            else:
+                oauth_status.setText("Hesapta PoE 2 karakteri bulunamadı." if tr_mode else "No PoE 2 characters found on account.")
+
+        w.finished_result.connect(_done)
+        w.start()
+
+    def _on_oauth_done(ok: bool, msg: str) -> None:
+        t_now = tok_store.load()
+        if ok and t_now.is_connected:
+            conn_pill.setText(
+                f"Bağlı: {t_now.account_name or 'PoE 2'}" if tr_mode else f"Connected: {t_now.account_name or 'PoE 2'}"
+            )
+            conn_pill.setObjectName("pillGreen")
+            conn_pill.style().unpolish(conn_pill)
+            conn_pill.style().polish(conn_pill)
+            oauth_status.setText(f"✓ {msg}")
+            _refresh_chars()
+        else:
+            oauth_status.setText(f"⚠ {msg}")
+
+    oauth_sig.callback_done.connect(_on_oauth_done)
+
+    def _start_oauth_connect() -> None:
+        cid = cid_edit.text().strip()
+        if not cid:
+            oauth_status.setText(
+                "Önce oauth@grindinggear.com'dan gelen GGG Client ID'yi yapıştırıp Kaydet'e bas."
+                if tr_mode
+                else "Paste your GGG OAuth Client ID (from oauth@grindinggear.com) first."
+            )
+            return
+        _save_cid()
+        client = Poe2OAuthClient(cid, port=cc.bridge_port, token_store=tok_store)
+        oauth_client_box[0] = client
+        auth_url, _st, _ver = client.prepare_authorization()
+
+        def _handle_cb(params: dict[str, str]) -> tuple[bool, str]:
+            ok, msg, _toks = client.handle_callback_query(params)
+            oauth_sig.callback_done.emit(ok, msg)
+            return ok, msg
+
+        bridge_ok = False
+        if cc._cb_register_poe2_oauth_callback is not None:
+            bridge_ok = bool(cc._cb_register_poe2_oauth_callback(_handle_cb))
+        if not bridge_ok:
+            started, srv_msg = client.start_one_shot_callback_server(
+                lambda ok, msg, _t: oauth_sig.callback_done.emit(ok, msg)
+            )
+            if not started:
+                oauth_status.setText(f"⚠ {srv_msg}")
+                return
+
+        webbrowser.open(auth_url)
+        oauth_status.setText(
+            f"Tarayıcıda GGG izin sayfası açıldı ({redirect_uri} bekleniyor)..."
+            if tr_mode
+            else f"Opened GGG consent page in browser (waiting on {redirect_uri})..."
+        )
+
+    def _disconnect_oauth() -> None:
+        tok_store.clear()
+        char_cb.clear()
+        conn_pill.setText("Bağlı Değil" if tr_mode else "Not Connected")
+        conn_pill.setObjectName("pillGold")
+        conn_pill.style().unpolish(conn_pill)
+        conn_pill.style().polish(conn_pill)
+        oauth_status.setText("GGG OAuth oturumu kapatıldı." if tr_mode else "Disconnected GGG OAuth session.")
+
+    def _scan_selected_char() -> None:
+        cname = str(char_cb.currentData() or "").strip()
+        if not cname:
+            oauth_status.setText(
+                "Önce 'Karakterleri Getir' ile bir PoE 2 karakteri seç."
+                if tr_mode
+                else "Load and select a PoE 2 character first."
+            )
+            return
+        client = _get_oauth_client()
+        b_scan_bag.setEnabled(False)
+        oauth_status.setText(
+            f"'{cname}' ekipmanı ve tüm çanta envanteri çekiliyor..."
+            if tr_mode
+            else f"Fetching '{cname}' equipped gear & full backpack..."
+        )
+
+        def _work():
+            payload = client.fetch_character_detail(cname)
+            other_builds = [
+                p for _fp, p in discover_poe2_builds(cc.poe2_builds_dir)
+                if cc.active_poe2_build is None or p.id != cc.active_poe2_build.id
+            ]
+            return sync_ggg_character_to_companion(
+                payload,
+                build=cc.active_poe2_build,
+                ledger=cc.poe2_ledger,
+                character_slot_key=cname,
+                lang=cc.lang,
+                league=cc.poe2_league,
+                other_builds=other_builds,
+            )
+
+        w = _Poe2FuncWorker(_work)
+        sync_workers.append(w)
+
+        def _done(summary, err_txt, wk=w) -> None:
+            if wk in sync_workers:
+                sync_workers.remove(wk)
+            b_scan_bag.setEnabled(True)
+            wk.deleteLater()
+            if err_txt or summary is None or not summary.success:
+                oauth_status.setText(f"Hata: {err_txt or (summary.error if summary else 'Failed')}")
+                return
+            oauth_status.setText(
+                f"✓ {summary.character_name} (Lv.{summary.level} {summary.class_name}): "
+                f"{summary.equipped_synced} takılı eşya güncellendi, çantadaki {summary.bag_scanned} eşya toplu tarandı!"
+                if tr_mode
+                else f"✓ {summary.character_name} (Lv.{summary.level} {summary.class_name}): "
+                f"{summary.equipped_synced} equipped items synced, {summary.bag_scanned} bag items batch-scanned!"
+            )
+            if not summary.bag_rows:
+                bag_view.setHtml(
+                    "<span style='color:#a89e92;'>Çantada değerlendirilecek ekipman veya Waystone bulunamadı.</span>"
+                    if tr_mode
+                    else "<span style='color:#a89e92;'>No gear or Waystones found in backpack (MainInventory).</span>"
+                )
+                return
+            v_colors = {
+                "KEEP": "#5fe39d",
+                "TRADE": "#c792ea",
+                "CRAFT": "#ecc77d",
+                "SALVAGE_BENCH": "#7cc4f5",
+                "DISENCHANT": "#a89e92",
+                "VENDOR": "#8f857a",
+            }
+            rows_html = [
+                "<table width='100%' cellspacing='0' cellpadding='5' style='font-size:11.5px; color:#ddd4c7;'>",
+                "<tr style='color:#cfa254; font-weight:700;'>"
+                f"<th align='left'>{'Karar' if tr_mode else 'Verdict'}</th>"
+                f"<th align='left'>{'Eşya' if tr_mode else 'Item'}</th>"
+                f"<th align='left'>{'Slot' if tr_mode else 'Slot'}</th>"
+                f"<th align='left'>{'Özet' if tr_mode else 'Summary'}</th></tr>",
+            ]
+            for row_item in summary.bag_rows:
+                ev = row_item.evaluation
+                col = "#f28b82" if row_item.is_deadly_waystone else v_colors.get(ev.verdict, "#ddd4c7")
+                tag = "DEADLY WS" if row_item.is_deadly_waystone else ("↑ UPGRADE" if row_item.is_upgrade else ev.verdict)
+                rows_html.append(
+                    "<tr style='border-top:1px solid #2a241f;'>"
+                    f"<td><b style='color:{col};'>[{html.escape(tag)}]</b></td>"
+                    f"<td><b style='color:#f5ecde;'>{html.escape(row_item.item.name)}</b></td>"
+                    f"<td>{html.escape(poe2_slot_label(row_item.item.slot, cc.lang))}</td>"
+                    f"<td>{html.escape(ev.headline)}</td>"
+                    "</tr>"
+                )
+            rows_html.append("</table>")
+            bag_view.setHtml("".join(rows_html))
+
+        w.finished_result.connect(_done)
+        w.start()
+
+    b_save_cid.clicked.connect(_save_cid)
+    b_connect.clicked.connect(_start_oauth_connect)
+    b_disconnect.clicked.connect(_disconnect_oauth)
+    b_list_chars.clicked.connect(_refresh_chars)
+    b_scan_bag.clicked.connect(_scan_selected_char)
+    sync_tabs.addTab(oauth_tab, "Resmi GGG OAuth API (Çanta Toplu Tarama)" if tr_mode else "Official GGG OAuth API (Batch Bag Scan)")
+
+    sl.addWidget(sync_tabs)
+    vl.addWidget(sync_card)
+
     # Permanent Crafting & Currency Guide
     sh = QLabel(
         "PoE 2 Kalıcı Craft & Para Birimleri Rehberi (Scouring Yok!)"
@@ -1448,6 +1884,30 @@ def build_poe2_settings_page(cc: ControlCenterDialog) -> QWidget:
     b_data.clicked.connect(_open_data_dir)
     lg_row.addWidget(b_data)
     c2l.addLayout(lg_row)
+
+    oa_row = QHBoxLayout()
+    oa_row.addWidget(QLabel("GGG OAuth Client ID:"))
+    oa_ed = QLineEdit(cc.poe2_oauth_client_id)
+    oa_ed.setMaximumWidth(240)
+    oa_ed.setPlaceholderText("oauth@grindinggear.com client_id")
+    oa_btn = QPushButton("Kaydet" if tr_mode else "Save")
+    oa_st = QLabel(f"Redirect: {default_poe2_oauth_redirect_uri(cc.bridge_port)}")
+    oa_st.setStyleSheet("color: #a89e92; font-size: 11px;")
+
+    def _save_oa() -> None:
+        val = oa_ed.text().strip()
+        cc.poe2_oauth_client_id = val
+        if cc._cb_set_poe2_oauth_client_id is not None:
+            cc._cb_set_poe2_oauth_client_id(val)
+        oa_st.setStyleSheet("color: #5fe39d; font-size: 11px;")
+        oa_st.setText("✓ Kaydedildi" if tr_mode else "✓ Saved")
+
+    oa_btn.clicked.connect(_save_oa)
+    oa_row.addWidget(oa_ed)
+    oa_row.addWidget(oa_btn)
+    oa_row.addWidget(oa_st)
+    oa_row.addStretch(1)
+    c2l.addLayout(oa_row)
     vl.addWidget(c2)
 
     # Card 3: Live PoE 2 Hotkeys Editor & Summary

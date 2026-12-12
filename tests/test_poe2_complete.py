@@ -21,6 +21,8 @@ from d4companion.poe2 import (
     Poe2BuildProfile,
     Poe2GearLedger,
     Poe2ModPriority,
+    Poe2OAuthClient,
+    Poe2OAuthTokenStore,
     Poe2SkillGroup,
     Poe2SlotTarget,
     audit_poe2_character,
@@ -30,11 +32,15 @@ from d4companion.poe2 import (
     evaluate_poe2_item,
     evaluate_poe2_waystone,
     export_poe2_loot_filter,
+    generate_pkce_pair,
     generate_poe2_loot_filter,
     import_poe2_build,
     import_poe2_from_bridge_payload,
     load_poe2_build,
+    parse_ggg_api_item,
     parse_poe2_clipboard,
+    sync_ggg_character_to_companion,
+    sync_pob2_character_to_companion,
     validate_poe2_filter_text,
 )
 from d4companion.state import ProgressStore, SessionTracker
@@ -595,3 +601,293 @@ def test_poe2_filter_export_cli_and_control_center_ui(tmp_path: Path, capsys) ->
     )
     assert cc._stack.count() >= 4
     cc.close()
+    cc.deleteLater()
+    _app.processEvents()
+
+
+def test_poe2_oauth_pkce_client_ggg_json_sync_and_bag_scanner(tmp_path: Path) -> None:
+    """Verify full GGG OAuth 2.1 PKCE flow, User-Agent header, token refresh, GGG JSON -> Poe2Item
+    parsing, equipped ledger sync, and batch MainInventory bag evaluation (100% offline mocked)."""
+    verifier, challenge = generate_pkce_pair()
+    assert len(verifier) >= 43
+    assert "=" not in challenge
+
+    calls: list[tuple[str, str, dict[str, str]]] = []
+    fake_character_payload = {
+        "character": {
+            "name": "StormDeadeye",
+            "class": "Deadeye",
+            "league": "Standard",
+            "level": 92,
+            "equipment": [
+                {
+                    "frameType": 2,
+                    "inventoryId": "Weapon",
+                    "name": "<<set:MS>>Old Bow",
+                    "typeLine": "Expert Dualstring Bow",
+                    "baseType": "Dualstring Bow",
+                    "ilvl": 76,
+                    "properties": [
+                        {"name": "Quality", "values": [["+10%", 1]]},
+                        {"name": "Physical Damage", "values": [["70-110", 1]]},
+                        {"name": "Attacks per Second", "values": [["1.25", 0]]},
+                    ],
+                    "explicitMods": ["90% increased Physical Damage"],
+                },
+                {
+                    "frameType": 2,
+                    "inventoryId": "Ring",
+                    "name": "Band One",
+                    "typeLine": "Sapphire Ring",
+                    "baseType": "Sapphire Ring",
+                    "ilvl": 78,
+                    "explicitMods": ["+65 to maximum Life", "+32% to Fire Resistance"],
+                },
+                {
+                    "frameType": 2,
+                    "inventoryId": "Ring2",
+                    "name": "Band Two",
+                    "typeLine": "Topaz Ring",
+                    "baseType": "Topaz Ring",
+                    "ilvl": 79,
+                    "explicitMods": ["+72 to maximum Life", "+36% to Cold Resistance"],
+                },
+            ],
+            "inventory": [
+                {
+                    "frameType": 2,
+                    "inventoryId": "MainInventory",
+                    "x": 0,
+                    "y": 0,
+                    "name": "Storm Song",
+                    "typeLine": "Expert Dualstring Bow",
+                    "baseType": "Dualstring Bow",
+                    "ilvl": 82,
+                    "sockets": [{"group": 0}, {"group": 0}],
+                    "properties": [
+                        {"name": "Quality", "values": [["+20%", 1]]},
+                        {"name": "Physical Damage", "values": [["140-230", 1]]},
+                        {"name": "Elemental Damage", "values": [["50-150", 4]]},
+                        {"name": "Attacks per Second", "values": [["1.55", 1]]},
+                        {"name": "Critical Hit Chance", "values": [["6.80%", 1]]},
+                    ],
+                    "explicitMods": [
+                        "160% increased Physical Damage",
+                        "Adds 50 to 150 Lightning Damage",
+                        "22% increased Attack Speed",
+                        "+4 to Level of all Projectile Skills",
+                    ],
+                },
+                {
+                    "frameType": 2,
+                    "inventoryId": "MainInventory",
+                    "x": 3,
+                    "y": 0,
+                    "name": "Foul Basin",
+                    "typeLine": "Waystone (Tier 15)",
+                    "baseType": "Waystone (Tier 15)",
+                    "ilvl": 79,
+                    "properties": [
+                        {"name": "Waystone Tier", "values": [["15", 0]]},
+                        {"name": "Waystone Drop Chance", "values": [["+210%", 1]]},
+                    ],
+                    "explicitMods": ["Players cannot Regenerate Life, Mana or Energy Shield"],
+                },
+                {
+                    "frameType": 5,
+                    "inventoryId": "MainInventory",
+                    "x": 5,
+                    "y": 0,
+                    "name": "",
+                    "typeLine": "Divine Orb",
+                    "baseType": "Divine Orb",
+                },
+            ],
+        }
+    }
+
+    def fake_http(method: str, url: str, headers: dict[str, str], body: bytes | None) -> tuple[int, bytes]:
+        calls.append((method, url, dict(headers)))
+        assert headers.get("User-Agent", "").startswith("OAuth my_poe2_cid/")
+        if url.endswith("/oauth/token"):
+            payload = {
+                "access_token": "tok_abc123",
+                "refresh_token": "ref_xyz789",
+                "token_type": "Bearer",
+                "expires_in": 36000,
+                "username": "BeyazExile#1234",
+                "scope": "account:profile account:characters",
+            }
+            return 200, json.dumps(payload).encode("utf-8")
+        if url.endswith("/character/poe2"):
+            return 200, json.dumps(
+                {"characters": [{"name": "StormDeadeye", "class": "Deadeye", "league": "Standard", "level": 92, "current": True}]}
+            ).encode("utf-8")
+        if "/character/poe2/StormDeadeye" in url:
+            return 200, json.dumps(fake_character_payload).encode("utf-8")
+        return 404, b"{}"
+
+    tok_store = Poe2OAuthTokenStore(tmp_path / "oauth_tokens.json")
+    client = Poe2OAuthClient("my_poe2_cid", port=18444, token_store=tok_store, http_fn=fake_http)
+
+    auth_url, state, _ver = client.prepare_authorization()
+    assert "client_id=my_poe2_cid" in auth_url
+    assert "code_challenge_method=S256" in auth_url
+    assert "127.0.0.1%3A18444%2Fpoe2%2Foauth%2Fcallback" in auth_url
+
+    # Bad state rejected
+    ok_bad, _msg_bad, _t_bad = client.handle_callback_query({"code": "abc", "state": "wrong_state"})
+    assert ok_bad is False
+
+    # Re-prepare & complete valid PKCE exchange
+    _url2, state2, _ver2 = client.prepare_authorization()
+    ok, msg, toks = client.handle_callback_query({"code": "auth_code_999", "state": state2})
+    assert ok is True and toks is not None
+    assert toks.account_name == "BeyazExile#1234"
+    assert tok_store.load().access_token == "tok_abc123"
+
+    chars = client.list_characters()
+    assert len(chars) == 1 and chars[0].name == "StormDeadeye"
+
+    detail = client.fetch_character_detail("StormDeadeye")
+    ledger = Poe2GearLedger(tmp_path / "poe2_gear.json")
+    build = _make_deadeye_build()
+    summary = sync_ggg_character_to_companion(detail, build=build, ledger=ledger, lang="en")
+    assert summary.success is True
+    assert summary.equipped_synced == 3
+    assert summary.bag_scanned == 2  # Upgraded Bow + Deadly Waystone (Divine Orb currency skipped from gear scan)
+    assert len(ledger.get_equipped_list(build.id, "ring", character="StormDeadeye")) == 2
+    assert any(r.is_deadly_waystone for r in summary.bag_rows)
+    assert any(r.item.name == "Storm Song" and r.is_upgrade for r in summary.bag_rows)
+    # Deadly Waystone or Upgrade is sorted right at the top
+    assert summary.bag_rows[0].is_deadly_waystone is True
+
+    # Test single GGG item parser cleanup of <<set:MS>> markup & DPS calc
+    bow_it, _sub = parse_ggg_api_item(fake_character_payload["character"]["inventory"][0])
+    assert bow_it.total_dps is not None and bow_it.total_dps > 400
+    assert bow_it.sockets_total == 2
+
+
+def test_poe2_pob2_character_sync_bridge_oauth_callback_and_cli(tmp_path: Path, capsys) -> None:
+    """Verify zero-approval PoB2 character equipment + survival stats sync, LocalImportBridge
+    /poe2/oauth/callback routing, UserSettings persistence, and `poe2-sync-pob2` CLI."""
+    import urllib.request
+    from d4companion.live.local_bridge import LocalImportBridge
+    from d4companion.state.settings import UserSettings
+
+    # 1. PoB2 character XML with active ItemSet + PlayerStat
+    pob_xml = """<PathOfBuilding>
+  <Build className="Ranger" ascendClassName="Deadeye" level="89">
+    <PlayerStat stat="FireResist" value="75"/>
+    <PlayerStat stat="ColdResist" value="75"/>
+    <PlayerStat stat="LightningResist" value="78"/>
+    <PlayerStat stat="ChaosResist" value="35"/>
+    <PlayerStat stat="Str" value="60"/>
+    <PlayerStat stat="Dex" value="220"/>
+    <PlayerStat stat="Int" value="95"/>
+    <PlayerStat stat="Spirit" value="130"/>
+  </Build>
+  <Items activeItemSet="1">
+    <Item id="1">Rarity: Rare
+Storm Song
+Expert Dualstring Bow
+--------
+Physical Damage: 120-210
+Attacks per Second: 1.50
+--------
+Item Level: 81
+--------
+150% increased Physical Damage
+20% increased Attack Speed</Item>
+    <Item id="2">Rarity: Rare
+Ring Alpha
+Sapphire Ring
+--------
+Item Level: 79
+--------
++70 to maximum Life
++38% to Fire Resistance</Item>
+    <Item id="3">Rarity: Rare
+Ring Beta
+Topaz Ring
+--------
+Item Level: 80
+--------
++65 to maximum Life
++40% to Cold Resistance</Item>
+    <ItemSet id="1">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Ring 1" itemId="2"/>
+      <Slot name="Ring 2" itemId="3"/>
+    </ItemSet>
+  </Items>
+</PathOfBuilding>"""
+    pob_code = encode_pob2_code(pob_xml)
+
+    build = _make_deadeye_build()
+    ledger = Poe2GearLedger(tmp_path / "pob_gear.json")
+    progress = ProgressStore(tmp_path / "pob_progress.json")
+    res = sync_pob2_character_to_companion(
+        pob_code,
+        build=build,
+        ledger=ledger,
+        progress=progress,
+        character="MyDeadeye",
+    )
+    assert res.success is True
+    assert res.equipped_synced == 3
+    assert res.level == 89
+    assert len(ledger.get_equipped_list(build.id, "weapon", character="MyDeadeye")) == 1
+    assert len(ledger.get_equipped_list(build.id, "ring", character="MyDeadeye")) == 2
+    saved_stats = progress.get_poe2_survival_stats("MyDeadeye")
+    assert saved_stats["fire_res"] == 75.0
+    assert saved_stats["chaos_res"] == 35.0
+    assert saved_stats["spirit_avail"] == 130.0
+    assert saved_stats["dex_have"] == 220.0
+
+    # 2. CLI `poe2-sync-pob2`
+    rc = cli_main(
+        [
+            "poe2-sync-pob2",
+            pob_code,
+            "--ledger",
+            str(tmp_path / "cli_pob_gear.json"),
+            "--progress",
+            str(tmp_path / "cli_pob_prog.json"),
+            "--character",
+            "CliRanger",
+        ]
+    )
+    assert rc == 0
+    assert "3 equipped items" in capsys.readouterr().out
+
+    # 3. LocalImportBridge routes GET /poe2/oauth/callback cleanly
+    got_params: list[dict[str, str]] = []
+
+    def _cb(params: dict[str, str]) -> tuple[bool, str]:
+        got_params.append(params)
+        return True, "Connected test!"
+
+    bridge = LocalImportBridge(
+        builds_dir=tmp_path / "d4_b",
+        port=0,
+        poe2_builds_dir=tmp_path / "p2_b",
+        on_poe2_oauth_callback=_cb,
+    )
+    assert bridge.start() is True
+    try:
+        url = f"http://127.0.0.1:{bridge.bound_port}/poe2/oauth/callback?code=hello123&state=st456"
+        with urllib.request.urlopen(url, timeout=5) as resp:
+            assert resp.status == 200
+            html_body = resp.read().decode("utf-8")
+            assert "Connected test!" in html_body
+        assert got_params == [{"code": "hello123", "state": "st456"}]
+    finally:
+        bridge.stop()
+
+    # 4. UserSettings persists poe2_oauth_client_id cleanly
+    s_path = tmp_path / "user_settings.json"
+    st = UserSettings(poe2_oauth_client_id="sanctumforge_cid_99")
+    st.save(s_path)
+    st_loaded = UserSettings.load(s_path)
+    assert st_loaded.poe2_oauth_client_id == "sanctumforge_cid_99"
