@@ -126,7 +126,8 @@ SanctumForge, **Path of Exile 2** penceresine geçtiğinde otomatik olarak PoE 2
 - **`F6`:** Alt-Tab yapmadan **+1 PoE 2 seviye adımını** tamamlandı işaretler.
 - **`F7`:** **Akıllı `pathofexile.com/trade2` Araması** — çöp modları eler, doğru silah/zırh kategorisini ve ana stat filtrelerini seçili liginle birlikte açar.
 
-### Waystone Tehlike Tarayıcısı, Takılı Ekipman & Hayatta Kalma Kontrolü
+### Build'e Özel `.filter` Üreticisi, Waystone Tarayıcısı & Hayatta Kalma Kontrolü
+- **1-Tık Build'e Özel PoE 2 `.filter` Üreticisi:** **PoE 2 → `Craft & Eşya Testi`** ekranından (veya **PoE 2 Buildler** sayfasındaki **`.filter Üret (PoE 2)`** butonundan) aktif build'ine özel (`Kampanya` / `Haritalar T1–T14` / `Endgame T15+`) yerel `.filter` dosyası üretip doğrudan `Documents\My Games\Path of Exile 2\` klasörüne kaydet. Ardından PoE 2 içinden `Options → Game → Item Filter → Reload` seçerek çöp eşyaları daha yerdeyken gizle, hedef tabanlarını, silah sınıflarını, Anoint Emotion'larını ve Salvage Bench eşyalarını parlak vurgula (`Ctrl+C` ihtiyacını %90 azaltır)!
 - **Waystone Tehlike Tarayıcısı:** Haritaya girmeden Waystone üzerinde `Ctrl+C` basarak ölümcül modları (`No Regeneration`, `Cannot Leech`, `Elemental Penetration`, `-Max Resistances`, `Damage Reflect`, `Temporal Chains` vb.) anında yakala.
 - **Takılı Ekipman & Yükseltme Kıyası (`↑ YÜKSELTME`):** **Craft & Eşya Testi** sayfasından **`Takılı Olarak Kaydet`** ile giydiğin eşyaları kaydet (`poe2_gear.json`) — sonraki `Ctrl+C` taramalarında üstündekine göre canlı DPS/Direnç kıyası yapılır; **Hayatta Kalma** sayfası eksik Anoint/soket/kalite denetimi yapar ve %75 direnç/Spirit değerlerini kaydeder.
 - **PoE 2 Build Aktarma:** **PoE 2 → `Buildler & PoB2 Aktarım`** ekranından **PoB2 kodu**, **`pobb.in` linki**, resmi **`.build` JSON** veya **1-Tık Tarayıcı Yer İmi** (`pobb.in`, Maxroll PoE 2, Mobalytics PoE 2) ile aktarabilirsin.

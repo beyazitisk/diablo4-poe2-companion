@@ -173,6 +173,11 @@ def get_poe2_game_planner_dir() -> Path:
     return Path.home() / "Documents" / "My Games" / "Path of Exile 2" / "BuildPlanner"
 
 
+def get_poe2_filters_dir() -> Path:
+    """Official Path of Exile 2 local Item Filter directory (`Documents\\My Games\\Path of Exile 2`)."""
+    return Path.home() / "Documents" / "My Games" / "Path of Exile 2"
+
+
 def get_models_dir() -> Path:
     rt = get_runtime_root() / "models"
     if rt.exists():

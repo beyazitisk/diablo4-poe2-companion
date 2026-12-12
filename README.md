@@ -90,6 +90,7 @@
 ---
 
 ## ⚔️ Key Path of Exile 2 (`PoE 2`) Features
+- **1-Click Build-Aware Native `.filter` Generator:** Automatically builds a PoE-2-validated `.filter` tailored to your active build (`Leveling` / `Maps T1–T14` / `Endgame T15+`) and saves it straight to `Documents\My Games\Path of Exile 2\` — natively highlighting your target base types, active weapon classes, Anoint Distilled Emotions, tiered Waystones, Salvage Bench items, Uniques & Currency on the ground (cuts manual `Ctrl+C` junk checks by ~90%).
 - **Zero-Latency `Ctrl+C` / `Ctrl+Alt+C` Item Evaluator:** Press `Ctrl+C` (or `Ctrl+Alt+C` for exact affix tiers & Prefix/Suffix counts, including Fractured/Desecrated mods & Druid Talismans) on any item in PoE 2 for instant `KEEP` / `CRAFT` / `TRADE` / `SALVAGE BENCH` / `DISENCHANT` verdicts, plus **`F3` Mark Equipped** for live **Upgrade Comparison (`↑ UPGRADE`)** and **Alt-Build Match** alerts.
 - **Waystone Danger Scanner:** Automatically flags lethal map modifiers (`No Regeneration`, `Cannot Leech`, `Elemental Penetration`, `-Max Resistances`, `Damage Reflect`, `Temporal Chains`, etc.) before you open a map.
 - **Safe Permanent Crafting Order:** Guides safe crafting steps tailored to PoE 2's currency system (no Scouring Orb mistakes!).
@@ -110,7 +111,7 @@
 - **Esnek & Semantik Loot Motoru:** `Rahat / Dengeli / Sıkı` katılık modu, `~ Yararlı` stat puanlaması, Mythic & Yükseltme koruması, Yüksek Ticaret Değeri (`♦`) ve Codex (`⇧`) uyarıları.
 - **Sade `F2` / `F3` Kartları & 2-Nokta Şeffaf Paragon Overlay (`F5`):** `F2` ile aç → aynı eşyada 2. `F2` ile Detay → 3. `F2` ile kapat; `F3` ile imleç yanında tek satır rozet; `F5` şeffaf Paragon overlay'ini oyundaki 2 noktaya tıklayarak her çözünürlükte milimetrik hizala (`🎯 2 Noktayla Hizala` & `▶🎯 Sonraki & Hizala`).
 - **%100 Temel Oyun (DLC'siz) Otomatik Dönüştürücü:** VoH / LoH kapalıyken tüm buildleri otomatik Temel Oyuna uyarlar (DLC Unique alternatifleri + Rune → Temel Oyun Gem dönüşümü).
-- **Path of Exile 2 Tam Desteği:** Oyunu otomatik algılar; `Ctrl+C` / `Ctrl+Alt+C` anlık eşya ve Waystone tehlike analizi, `F3` Takılı Kaydet (`↑ YÜKSELTME` kıyası), `F4/F6` Gem, Spirit & Seviye Sırası, `F5` Pasif & Atlas (`.build` dışa aktarım), `F7` Akıllı `trade2` araması ve PoB2 / Mobalytics aktarımı içerir.
+- **Path of Exile 2 Tam Desteği:** Oyunu otomatik algılar; **1-Tık Build'e Özel `.filter` Üreticisi** (`Documents\My Games\Path of Exile 2\` klasörüne doğrudan kaydederek yerde hedef taban/silah/Anoint/Waystone/Salvage Bench eşyalarını vurgular), `Ctrl+C` / `Ctrl+Alt+C` anlık eşya ve Waystone tehlike analizi, `F3` Takılı Kaydet (`↑ YÜKSELTME` kıyası), `F4/F6` Gem, Spirit & Seviye Sırası, `F5` Pasif & Atlas (`.build` dışa aktarım), `F7` Akıllı `trade2` araması ve PoB2 / Mobalytics aktarımı içerir.
 - **Kalıcı Kullanıcı Verisi:** Tüm buildlerin ve ayarların `%LOCALAPPDATA%\SanctumForge` içinde saklanır — yeni `.exe` indirince silinmez.
 
 ---

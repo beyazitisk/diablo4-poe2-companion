@@ -26,7 +26,9 @@ from d4companion.pipeline import TooltipScanner
 from d4companion.poe2 import (
     discover_poe2_builds,
     evaluate_poe2_item,
+    export_poe2_loot_filter,
     export_to_ggg_build_file,
+    generate_poe2_loot_filter,
     import_poe2_build,
     load_poe2_build,
     parse_poe2_clipboard,
@@ -324,6 +326,53 @@ def _cmd_poe2_export(argv: list[str]) -> int:
     return 0
 
 
+def _cmd_poe2_filter(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion poe2-filter",
+        description="Generate a build-aware Path of Exile 2 native .filter file into Documents/My Games/Path of Exile 2.",
+    )
+    parser.add_argument("--build", type=Path, default=None, help="Optional PoE 2 YAML build profile path.")
+    parser.add_argument(
+        "--strictness",
+        choices=("leveling", "maps", "endgame"),
+        default="maps",
+        help="Filter strictness preset (default: maps).",
+    )
+    parser.add_argument(
+        "--no-salvage-bench",
+        action="store_true",
+        help="Disable Salvage Bench (socket/quality) highlight rules.",
+    )
+    parser.add_argument("--out-dir", type=Path, default=None, help="Optional output directory.")
+    parser.add_argument("--filename", default=None, help="Optional output filename (.filter appended if omitted).")
+    parser.add_argument("--stdout", action="store_true", help="Print the generated .filter text to stdout instead of writing a file.")
+    args = parser.parse_args(argv)
+
+    prof = load_poe2_build(args.build) if args.build else None
+    if args.stdout:
+        text, _summary = generate_poe2_loot_filter(
+            prof,
+            strictness=args.strictness,
+            include_salvage_bench=not args.no_salvage_bench,
+        )
+        print(text)
+        return 0
+    out_path, summary = export_poe2_loot_filter(
+        prof,
+        strictness=args.strictness,
+        include_salvage_bench=not args.no_salvage_bench,
+        out_dir=args.out_dir,
+        filename=args.filename,
+    )
+    print(
+        f"Generated PoE 2 loot filter for '{summary.build_name}' ({summary.strictness}, "
+        f"{summary.rule_blocks_count} rules, {summary.target_bases_count} target bases)"
+    )
+    print(f"Saved to: {out_path}")
+    print("In PoE 2: Options -> Game -> Item Filter -> Select & Reload")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv and raw_argv[0] == "import-build":
@@ -346,6 +395,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_poe2_import(raw_argv[1:])
     if raw_argv and raw_argv[0] == "poe2-export":
         return _cmd_poe2_export(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "poe2-filter":
+        return _cmd_poe2_filter(raw_argv[1:])
 
     parser = argparse.ArgumentParser(
         prog="d4companion",

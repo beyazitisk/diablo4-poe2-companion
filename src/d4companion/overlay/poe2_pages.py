@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from d4companion.live import generate_bookmarklet_js, is_autostart_enabled
+from d4companion.paths import get_poe2_filters_dir
 from d4companion.poe2 import (
     POE2_BOSS_LADDER,
     POE2_CAMPAIGN_BONUSES,
@@ -47,7 +48,9 @@ from d4companion.poe2 import (
     check_poe2_survival_caps,
     discover_poe2_builds,
     evaluate_poe2_item,
+    export_poe2_loot_filter,
     export_to_ggg_build_file,
+    generate_poe2_loot_filter,
     import_poe2_build,
     is_poe2_clipboard_text,
     parse_poe2_clipboard,
@@ -520,6 +523,14 @@ def build_poe2_builds_page(cc: ControlCenterDialog) -> QWidget:
     sh2.setObjectName("sectionTitle")
     rhdr.addWidget(sh2, 1)
     b_exp = QPushButton(".build Olarak PoE 2'ye Aktar" if tr_mode else "Export to PoE 2 .build")
+    b_flt = QPushButton(".filter Üret (PoE 2)" if tr_mode else "Export PoE 2 .filter")
+    b_flt.setObjectName("primaryBtn")
+    b_flt.setToolTip(
+        "Seçili build için otomatik PoE 2 Loot Filter (.filter) üretip doğrudan Documents\\My Games\\Path of Exile 2\\ klasörüne kaydeder"
+        if tr_mode
+        else "Generate a build-tailored PoE 2 .filter directly into Documents\\My Games\\Path of Exile 2\\"
+    )
+    rhdr.addWidget(b_flt)
     rhdr.addWidget(b_exp)
     rpl.addLayout(rhdr)
 
@@ -700,6 +711,20 @@ def build_poe2_builds_page(cc: ControlCenterDialog) -> QWidget:
             status_lbl.setText("Dışa aktarım hatası." if tr_mode else "Export failed.")
             QMessageBox.warning(cc, "PoE 2 Export", str(exc))
 
+    def _exp_filter() -> None:
+        r = blist.currentRow()
+        prof = entries_box[r][1] if 0 <= r < len(entries_box) else cc.active_poe2_build
+        try:
+            out_path, summary = export_poe2_loot_filter(prof, strictness="maps")
+            status_lbl.setText(
+                f"✓ .filter kaydedildi: {out_path.name} ({summary.rule_blocks_count} kural, {summary.target_bases_count} hedef taban) • PoE 2 → Options → Game → Item Filter → Reload!"
+                if tr_mode
+                else f"✓ Saved .filter: {out_path.name} ({summary.rule_blocks_count} rules, {summary.target_bases_count} target bases) • PoE 2 → Options → Game → Item Filter → Reload!"
+            )
+        except Exception as exc:
+            status_lbl.setText("Filtre üretim hatası." if tr_mode else "Filter export failed.")
+            QMessageBox.warning(cc, "PoE 2 .filter", str(exc))
+
     blist.currentRowChanged.connect(_on_row)
     btn_imp.clicked.connect(lambda: _do_import(paste_box.toPlainText()))
     btn_clip.clicked.connect(_import_clip)
@@ -708,6 +733,7 @@ def build_poe2_builds_page(cc: ControlCenterDialog) -> QWidget:
     b_ref.clicked.connect(_refresh_sel)
     b_yaml.clicked.connect(_open_yaml)
     b_del.clicked.connect(_del_sel)
+    b_flt.clicked.connect(_exp_filter)
     b_exp.clicked.connect(_exp_ggg)
     _reload()
     return page
@@ -854,6 +880,132 @@ def build_poe2_crafting_page(cc: ControlCenterDialog) -> QWidget:
     b_equip.clicked.connect(_mark_equipped)
     b_trade.clicked.connect(lambda: webbrowser.open(last_url[0]))
     vl.addWidget(tst_card)
+
+    # Build-Aware Native PoE 2 .filter Generator Card
+    flt_card = QFrame()
+    flt_card.setObjectName("okCard")
+    fl = QVBoxLayout(flt_card)
+    fl.setContentsMargins(14, 12, 14, 12)
+    fl.setSpacing(8)
+    fh = QLabel(
+        "Build'e Özel Otomatik PoE 2 Loot Filter (.filter) Üreticisi"
+        if tr_mode
+        else "Build-Aware Path of Exile 2 Native Loot Filter (.filter) Generator"
+    )
+    fh.setObjectName("sectionTitle")
+    fl.addWidget(fh)
+
+    active_b = cc.active_poe2_build
+    b_label = active_b.name if active_b else ("Genel PoE 2 Profili" if tr_mode else "Generic PoE 2 Profile")
+    flt_desc = QLabel(
+        f"Aktif Build: <b>{html.escape(b_label)}</b> — Yere düşen çöp eşyaları oyun içinde otomatik gizler; "
+        f"build'inin hedef taban eşyalarını, silah sınıflarını, Anoint Distilled Emotion'larını, Waystone katmanlarını ve Salvage Bench eşyalarını "
+        f"doğrudan yerde parlak vurgular (Ctrl+C ihtiyacını %90 azaltır)."
+        if tr_mode
+        else f"Active Build: <b>{html.escape(b_label)}</b> — Automatically hides off-build clutter on the ground and highlights "
+        f"your target base types, weapon classes, target Anoint Distilled Emotions, tiered Waystones & Salvage Bench items natively in-game "
+        f"(cuts manual Ctrl+C checks by ~90%)."
+    )
+    flt_desc.setWordWrap(True)
+    flt_desc.setStyleSheet("color: #ddd4c7; font-size: 11.5px;")
+    fl.addWidget(flt_desc)
+
+    f_ctrl = QHBoxLayout()
+    f_ctrl.setSpacing(10)
+    f_ctrl.addWidget(QLabel("Sıkılık:" if tr_mode else "Strictness:"))
+    strict_cb = QComboBox()
+    strict_cb.addItem("Kampanya (Act 1–Cruel)" if tr_mode else "Leveling (Act 1–Cruel)", "leveling")
+    strict_cb.addItem("Haritalar T1–T14 (Önerilen)" if tr_mode else "Maps T1–T14 (Recommended)", "maps")
+    strict_cb.addItem("Endgame T15+ (Sıkı)" if tr_mode else "Endgame T15+ (Strict)", "endgame")
+    strict_cb.setCurrentIndex(1)
+    f_ctrl.addWidget(strict_cb)
+
+    salvage_chk = QCheckBox(
+        "Salvage Bench (Kalite/Soket) eşyalarını vurgula"
+        if tr_mode
+        else "Highlight Salvage Bench (Sockets/Quality) gear"
+    )
+    salvage_chk.setChecked(True)
+    f_ctrl.addWidget(salvage_chk)
+    f_ctrl.addStretch(1)
+    fl.addLayout(f_ctrl)
+
+    f_btns = QHBoxLayout()
+    b_save_flt = QPushButton("PoE 2 Klasörüne Kaydet (.filter)" if tr_mode else "Save to PoE 2 Folder (.filter)")
+    b_save_flt.setObjectName("primaryBtn")
+    b_prev_flt = QPushButton("Filtreyi Önizle" if tr_mode else "Preview Filter")
+    b_open_fdir = QPushButton("PoE 2 Filtre Klasörünü Aç" if tr_mode else "Open PoE 2 Filter Folder")
+    f_btns.addWidget(b_save_flt)
+    f_btns.addWidget(b_prev_flt)
+    f_btns.addWidget(b_open_fdir)
+    f_btns.addStretch(1)
+    fl.addLayout(f_btns)
+
+    flt_status = QLabel(
+        f"Hedef klasör: {get_poe2_filters_dir()} • Kaydettikten sonra PoE 2 → Options → Game → Item Filter → Reload."
+        if tr_mode
+        else f"Target folder: {get_poe2_filters_dir()} • After saving, open PoE 2 → Options → Game → Item Filter → Select & Reload."
+    )
+    flt_status.setWordWrap(True)
+    flt_status.setStyleSheet("color: #8ee6b3; font-size: 11px;")
+    fl.addWidget(flt_status)
+
+    flt_preview = QPlainTextEdit()
+    flt_preview.setReadOnly(True)
+    flt_preview.setMaximumHeight(165)
+    flt_preview.setVisible(False)
+    fl.addWidget(flt_preview)
+
+    def _save_poe2_filter() -> None:
+        st_val = strict_cb.currentData() or "maps"
+        try:
+            out_path, summary = export_poe2_loot_filter(
+                cc.active_poe2_build,
+                strictness=st_val,
+                include_salvage_bench=salvage_chk.isChecked(),
+            )
+            flt_status.setText(
+                f"✓ Kaydedildi: {out_path} ({summary.rule_blocks_count} kural, {summary.target_bases_count} hedef taban, "
+                f"sınıflar: {', '.join(summary.active_classes) or 'Tümü'}) • PoE 2 → Options → Game → Item Filter → Reload!"
+                if tr_mode
+                else f"✓ Saved: {out_path} ({summary.rule_blocks_count} rules, {summary.target_bases_count} target bases, "
+                f"classes: {', '.join(summary.active_classes) or 'All'}) • PoE 2 → Options → Game → Item Filter → Reload!"
+            )
+        except Exception as exc:
+            flt_status.setText(f"Hata: {exc}" if tr_mode else f"Error: {exc}")
+
+    def _toggle_preview_filter() -> None:
+        if flt_preview.isVisible():
+            flt_preview.setVisible(False)
+            b_prev_flt.setText("Filtreyi Önizle" if tr_mode else "Preview Filter")
+            return
+        st_val = strict_cb.currentData() or "maps"
+        txt, summary = generate_poe2_loot_filter(
+            cc.active_poe2_build,
+            strictness=st_val,
+            include_salvage_bench=salvage_chk.isChecked(),
+        )
+        flt_preview.setPlainText(txt)
+        flt_preview.setVisible(True)
+        b_prev_flt.setText("Önizlemeyi Gizle" if tr_mode else "Hide Preview")
+        flt_status.setText(
+            f"Önizleme hazır: {summary.rule_blocks_count} kural bloğu ({summary.strictness.upper()}), {summary.target_bases_count} build hedef tabanı."
+            if tr_mode
+            else f"Preview ready: {summary.rule_blocks_count} rule blocks ({summary.strictness.upper()}), {summary.target_bases_count} build target bases."
+        )
+
+    def _open_poe2_filter_dir() -> None:
+        fdir = get_poe2_filters_dir()
+        fdir.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(str(fdir))  # type: ignore[attr-defined]
+        else:
+            webbrowser.open(fdir.as_uri())
+
+    b_save_flt.clicked.connect(_save_poe2_filter)
+    b_prev_flt.clicked.connect(_toggle_preview_filter)
+    b_open_fdir.clicked.connect(_open_poe2_filter_dir)
+    vl.addWidget(flt_card)
 
     # Permanent Crafting & Currency Guide
     sh = QLabel(

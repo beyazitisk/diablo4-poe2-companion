@@ -19,6 +19,13 @@ from .evaluator import (
     evaluate_poe2_waystone,
     poe2_slot_label,
 )
+from .filter_generator import (
+    Poe2FilterStrictness,
+    Poe2FilterSummary,
+    export_poe2_loot_filter,
+    generate_poe2_loot_filter,
+    validate_poe2_filter_text,
+)
 from .gear_ledger import (
     Poe2AuditReport,
     Poe2EquippedRecord,
@@ -59,6 +66,8 @@ __all__ = [
     "Poe2CraftStep",
     "Poe2EquippedRecord",
     "Poe2EvaluationResult",
+    "Poe2FilterStrictness",
+    "Poe2FilterSummary",
     "Poe2GearLedger",
     "Poe2ImportResult",
     "Poe2Item",
@@ -81,8 +90,10 @@ __all__ = [
     "evaluate_poe2_item",
     "evaluate_poe2_trade_value",
     "evaluate_poe2_waystone",
+    "export_poe2_loot_filter",
     "export_to_ggg_build_file",
     "generate_poe2_leveling_order",
+    "generate_poe2_loot_filter",
     "import_poe2_build",
     "import_poe2_from_bridge_payload",
     "is_poe2_clipboard_text",
@@ -90,4 +101,5 @@ __all__ = [
     "load_poe2_build",
     "parse_poe2_clipboard",
     "poe2_slot_label",
+    "validate_poe2_filter_text",
 ]

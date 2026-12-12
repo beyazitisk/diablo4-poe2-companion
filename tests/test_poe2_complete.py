@@ -29,9 +29,13 @@ from d4companion.poe2 import (
     encode_pob2_code,
     evaluate_poe2_item,
     evaluate_poe2_waystone,
+    export_poe2_loot_filter,
+    generate_poe2_loot_filter,
     import_poe2_build,
     import_poe2_from_bridge_payload,
+    load_poe2_build,
     parse_poe2_clipboard,
+    validate_poe2_filter_text,
 )
 from d4companion.state import ProgressStore, SessionTracker
 
@@ -461,3 +465,133 @@ def test_poe2_f3_hotkey_marks_last_item_equipped_and_druid_ascendancy(tmp_path: 
         ctrl.overlay.hide()
         ctrl.mini_hud.hide()
         ctrl.tray.hide()
+
+
+def test_poe2_filter_generator_all_starter_builds_and_strictness(tmp_path: Path) -> None:
+    """Validate build-aware PoE 2 .filter generation across all bundled builds & strictness presets."""
+    starter_dir = Path(__file__).resolve().parents[1] / "builds" / "poe2"
+    starter_yamls = sorted(starter_dir.glob("*.yaml"))
+    assert len(starter_yamls) >= 3
+
+    profiles = [load_poe2_build(p) for p in starter_yamls]
+    # Also test None (generic) + Druid Talisman profile
+    druid_prof = Poe2BuildProfile(
+        id="druid_test",
+        name="Primal Druid",
+        class_name="Druid",
+        ascendancy="Shaman",
+        slots={
+            "weapon": Poe2SlotTarget(slot="weapon", target_base_types=["Lupine Talisman"]),
+        },
+    )
+
+    for prof in [*profiles, druid_prof, None]:
+        for strict in ("leveling", "maps", "endgame"):
+            txt, summary = generate_poe2_loot_filter(prof, strictness=strict)  # type: ignore[arg-type]
+            errs = validate_poe2_filter_text(txt)
+            assert errs == [], f"Invalid filter for {prof.id if prof else 'generic'} ({strict}): {errs}"
+            assert summary.rule_blocks_count >= 12
+            assert 'BaseType == "Gold"' in txt
+            assert 'Class == "Quest Items"' in txt
+            assert "WaystoneTier >= 15" in txt
+            assert "LinkedSockets" not in txt
+            assert "MapTier" not in txt
+
+    # Deadeye-specific build highlights & strictness differences
+    deadeye = _make_deadeye_build()
+    deadeye.slots["weapon"].target_base_types = ["Dualstring Bow", "Gemini Bow"]
+    deadeye.slots["quiver"] = Poe2SlotTarget(slot="quiver", target_base_types=["Primed Quiver"])
+    deadeye.anoint_emotions = ["Distilled Isolation", "Distilled Suffering", "Distilled Ire"]
+
+    txt_maps, sum_maps = generate_poe2_loot_filter(deadeye, strictness="maps", include_salvage_bench=True)
+    assert validate_poe2_filter_text(txt_maps) == []
+    assert '"Dualstring Bow"' in txt_maps
+    assert '"Gemini Bow"' in txt_maps
+    assert '"Primed Quiver"' in txt_maps
+    assert '"Distilled Isolation"' in txt_maps
+    assert 'Class "Bows" "Quivers"' in txt_maps
+    assert "Sockets >= 2" in txt_maps
+    assert sum_maps.target_bases_count == 3
+
+    txt_no_salv, _ = generate_poe2_loot_filter(deadeye, strictness="maps", include_salvage_bench=False)
+    assert "Sockets >= 2" not in txt_no_salv
+
+    txt_end, _ = generate_poe2_loot_filter(deadeye, strictness="endgame")
+    assert "WaystoneTier < 11" in txt_end
+    assert "StackSize < 200" in txt_end
+
+    txt_lvl, _ = generate_poe2_loot_filter(deadeye, strictness="leveling")
+    assert "WaystoneTier < 11" not in txt_lvl
+    assert "StackSize < 200" not in txt_lvl
+
+    txt_druid, sum_druid = generate_poe2_loot_filter(druid_prof, strictness="maps")
+    assert "Talismans" in sum_druid.active_classes
+    assert '"Lupine Talisman"' in txt_druid
+
+    # Validator must catch PoE-1-only directives, bad font size, and unbalanced quotes
+    bad_filter = 'Show\n    LinkedSockets >= 5\n    SetFontSize 99\n    BaseType "Broken\n'
+    bad_errs = validate_poe2_filter_text(bad_filter)
+    assert len(bad_errs) == 3
+
+
+def test_poe2_filter_export_cli_and_control_center_ui(tmp_path: Path, capsys) -> None:
+    """Verify .filter file export, CLI `poe2-filter`, and headless PoE 2 Control Center pages."""
+    from d4companion.data import DlcConfig
+    from d4companion.overlay.control_center import ControlCenterDialog
+    from d4companion.state import GearLedger, TownChecklist
+
+    starter_dir = Path(__file__).resolve().parents[1] / "builds" / "poe2"
+    deadeye_yaml = starter_dir / "ranger_lightning_arrow_deadeye.yaml"
+    assert deadeye_yaml.exists()
+
+    prof = load_poe2_build(deadeye_yaml)
+    out_path, summary = export_poe2_loot_filter(prof, strictness="maps", out_dir=tmp_path / "filters")
+    assert out_path.exists()
+    assert out_path.suffix == ".filter"
+    assert not out_path.name.endswith(".filter.txt")
+    assert summary.output_path == out_path
+    assert validate_poe2_filter_text(out_path.read_text(encoding="utf-8")) == []
+
+    # CLI file export + stdout mode
+    rc = cli_main(
+        [
+            "poe2-filter",
+            "--build",
+            str(deadeye_yaml),
+            "--strictness",
+            "endgame",
+            "--out-dir",
+            str(tmp_path / "cli_filters"),
+            "--filename",
+            "MyDeadeye",
+        ]
+    )
+    assert rc == 0
+    cli_file = tmp_path / "cli_filters" / "MyDeadeye.filter"
+    assert cli_file.exists()
+    assert validate_poe2_filter_text(cli_file.read_text(encoding="utf-8")) == []
+    _ = capsys.readouterr()
+
+    rc_stdout = cli_main(["poe2-filter", "--strictness", "leveling", "--stdout"])
+    assert rc_stdout == 0
+    stdout_txt = capsys.readouterr().out
+    assert validate_poe2_filter_text(stdout_txt) == []
+
+    # Headless Control Center PoE 2 pages render cleanly with the new .filter UI
+    _app = QApplication.instance() or QApplication([])
+    cc = ControlCenterDialog(
+        builds_dir=tmp_path / "d4_builds",
+        active_build=None,
+        dlc_config=DlcConfig(),
+        progress=ProgressStore(tmp_path / "progress.json"),
+        ledger=GearLedger(tmp_path / "d4_gear.json"),
+        town_checklist=TownChecklist(),
+        lang="tr",
+        effective_game="poe2",
+        game_mode="poe2",
+        poe2_builds_dir=starter_dir,
+        active_poe2_build=prof,
+        poe2_ledger=Poe2GearLedger(tmp_path / "poe2_gear.json"),
+    )
+    assert cc._stack.count() >= 4
+    cc.close()
