@@ -852,10 +852,15 @@ def build_poe2_crafting_page(cc: ControlCenterDialog) -> QWidget:
             lang=cc.lang,
             league=cc.poe2_league,
             equipped_item=eq_ref,
+            economy=cc.poe2_economy.snapshot,
         )
         if ev.trade_search_url:
             last_url[0] = ev.trade_search_url
         lines = [f"[{ev.verdict}] {it.name} ({it.base_type or it.item_class})", ev.headline]
+        if ev.market_price_text:
+            lines.append(f"💰 {ev.market_price_text}")
+        if ev.omen_recipe is not None:
+            lines.append(f"✦ {ev.omen_recipe.title}: {ev.omen_recipe.reason}")
         if ev.upgrade_comparison is not None:
             lines.append(f"[{ev.upgrade_comparison.status}] {ev.upgrade_comparison.summary}")
         if it.prefixes_count is not None and it.suffixes_count is not None and it.max_affixes_per_side > 0:

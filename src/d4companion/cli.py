@@ -24,7 +24,11 @@ from d4companion.parsing import scan_character_stats_image
 from d4companion.paths import get_builds_dir, get_poe2_builds_dir
 from d4companion.pipeline import TooltipScanner
 from d4companion.poe2 import (
+    Poe2EconomyStore,
     Poe2GearLedger,
+    build_tablet_or_relic_regex,
+    build_vendor_sniper_regex,
+    build_waystone_regex,
     discover_poe2_builds,
     evaluate_poe2_item,
     export_poe2_loot_filter,
@@ -33,6 +37,7 @@ from d4companion.poe2 import (
     import_poe2_build,
     load_poe2_build,
     parse_poe2_clipboard,
+    simulate_poe2_craft,
     sync_pob2_character_to_companion,
 )
 from d4companion.state import CodexTracker, GearLedger, ProgressStore
@@ -408,6 +413,89 @@ def _cmd_poe2_sync_pob2(argv: list[str]) -> int:
     return 0
 
 
+def _cmd_poe2_regex(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion poe2-regex",
+        description="Generate a <=250-char PoE 2 Stash/Vendor/Waystone/Tablet/Relic search regex.",
+    )
+    parser.add_argument("--mode", choices=("waystone", "vendor", "tablet", "relic"), default="waystone")
+    parser.add_argument("--build", type=Path, default=None, help="Optional PoE 2 YAML build profile.")
+    parser.add_argument("--min-tier", type=int, default=15, help="Minimum Waystone tier (default: 15).")
+    parser.add_argument("--min-drop", type=int, default=0, help="Minimum Waystone drop chance % (default: 0).")
+    parser.add_argument("--preset", action="append", default=[], help="Preset key(s) for tablet/relic mode.")
+    args = parser.parse_args(argv)
+
+    prof = load_poe2_build(args.build) if args.build else None
+    if args.mode == "waystone":
+        res = build_waystone_regex(prof, min_tier=args.min_tier, min_drop_chance=args.min_drop)
+    elif args.mode == "vendor":
+        res = build_vendor_sniper_regex(prof)
+    else:
+        res = build_tablet_or_relic_regex(args.mode, args.preset)
+    print(res.regex)
+    print(f"# {res.char_count}/{res.max_chars} chars — {res.summary('en')}")
+    return 0
+
+
+def _cmd_poe2_economy(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion poe2-economy",
+        description="Query live or cached poe.ninja Path of Exile 2 market prices.",
+    )
+    parser.add_argument("--league", default="", help="Optional league name (auto-selects active league if omitted).")
+    parser.add_argument("--category", default="all", help="Filter category (Currency, Ritual, Delirium, etc.).")
+    parser.add_argument("--lookup", default="", help="Optional specific item name to look up.")
+    parser.add_argument("--offline", action="store_true", help="Use cached/offline baseline without live HTTP fetch.")
+    parser.add_argument("--limit", type=int, default=15, help="Max items to display.")
+    args = parser.parse_args(argv)
+
+    store = Poe2EconomyStore()
+    snap = store.snapshot if args.offline else store.refresh(league=args.league or None, force=bool(args.league))
+    if args.lookup:
+        ent = snap.lookup(args.lookup)
+        if ent is None:
+            print(f"No price found for '{args.lookup}' in {snap.league}.")
+            return 1
+        print(f"{ent.name} [{ent.category}]: {ent.format_price('en')}")
+        return 0
+    print(f"PoE 2 Economy ({snap.league}) — 1 Divine = {snap.divine_in_exalted:.1f} Ex | 1 Chaos = {snap.chaos_in_exalted:.2f} Ex")
+    for ent in snap.top_entries(category=args.category, limit=args.limit):
+        print(f"  {ent.name:34s}  {ent.exalted_value:8.2f} Ex  ({ent.divine_value:6.3f} Div)  [{ent.category}]")
+    return 0
+
+
+def _cmd_poe2_craft_sim(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="d4companion poe2-craft-sim",
+        description="Simulate PoE 2 crafting odds, expected attempts, and live Exalted/Divine cost.",
+    )
+    parser.add_argument("--slot", default="weapon")
+    parser.add_argument(
+        "--method",
+        choices=("exalt_slam", "omen_targeted_exalt", "greater_essence", "chaos_reroll", "omen_whittling", "vaal_corrupt"),
+        default="omen_targeted_exalt",
+    )
+    parser.add_argument("--hits", type=int, default=2, help="Number of acceptable target mod groups.")
+    parser.add_argument("--open-slots", type=int, default=2, help="Open affix slots.")
+    parser.add_argument("--ilvl", type=int, default=80, help="Item level.")
+    parser.add_argument("--budget-div", type=float, default=0.0, help="Optional trade buyout alternative in Divine.")
+    args = parser.parse_args(argv)
+
+    store = Poe2EconomyStore()
+    res = simulate_poe2_craft(
+        slot=args.slot,
+        method=args.method,
+        desired_mod_count=args.hits,
+        open_slots=args.open_slots,
+        item_level=args.ilvl,
+        economy=store.snapshot,
+        max_trade_budget_div=args.budget_div,
+    )
+    print(res.verdict("en"))
+    print(res.breakdown("en"))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv and raw_argv[0] == "import-build":
@@ -434,6 +522,12 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_poe2_filter(raw_argv[1:])
     if raw_argv and raw_argv[0] == "poe2-sync-pob2":
         return _cmd_poe2_sync_pob2(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "poe2-regex":
+        return _cmd_poe2_regex(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "poe2-economy":
+        return _cmd_poe2_economy(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "poe2-craft-sim":
+        return _cmd_poe2_craft_sim(raw_argv[1:])
 
     parser = argparse.ArgumentParser(
         prog="d4companion",

@@ -52,11 +52,16 @@ from d4companion.paths import get_builds_dir, get_poe2_builds_dir, get_runtime_r
 from d4companion.pipeline import ScanResult, TooltipScanner
 from d4companion.poe2 import (
     Poe2BuildProfile,
+    Poe2ClientLogWatcher,
+    Poe2EconomyStore,
     Poe2GearLedger,
     Poe2ImportResult,
+    Poe2LogEvent,
     compare_poe2_items,
     discover_poe2_builds,
+    discover_poe2_client_log_path,
     evaluate_poe2_item,
+    generate_poe2_leveling_order,
     is_poe2_clipboard_text,
     parse_poe2_clipboard,
 )
@@ -249,6 +254,14 @@ class CompanionController:
         self.poe2_ledger = Poe2GearLedger()
         self.poe2_character: str = (self.settings.poe2_character or "Default").strip() or "Default"
         self.poe2_oauth_client_id: str = (self.settings.poe2_oauth_client_id or "").strip()
+        self.poe2_client_log_path: str = (self.settings.poe2_client_log_path or "").strip()
+        self.poe2_client_log_watch: bool = bool(self.settings.poe2_client_log_watch)
+        self.poe2_economy = Poe2EconomyStore()
+        self.poe2_log_watcher = Poe2ClientLogWatcher(
+            log_path=discover_poe2_client_log_path(self.poe2_client_log_path or None),
+            on_event=self._on_poe2_log_event,
+            start_at_end=True,
+        )
         self._poe2_oauth_callback = None
         self.codex = CodexTracker()
         self.progress = ProgressStore()
@@ -840,6 +853,16 @@ class CompanionController:
             p2b = self.active_poe2_build
             b_name = p2b.name if p2b else "—"
             sp_txt = f"{p2b.total_spirit_used}/{p2b.target_spirit}" if p2b else ""
+            z_txt = ""
+            st = self.poe2_log_watcher.stats
+            if st.current_zone:
+                if st.in_map:
+                    el = int(st.current_map_elapsed)
+                    z_txt = f"⏱ {el // 60:02d}:{el % 60:02d} • {st.current_zone[:18]}"
+                else:
+                    z_txt = st.current_zone[:20]
+                if st.character_level > 0:
+                    z_txt = f"Lv.{st.character_level} • {z_txt}"
             self.mini_hud.update_status(
                 hotkey_scan=self.hotkey_spec,
                 hotkey_triage=self.triage_hotkey_spec,
@@ -854,6 +877,7 @@ class CompanionController:
                 game="poe2",
                 poe2_spirit_text=sp_txt,
                 poe2_league=self.poe2_league,
+                poe2_zone_text=z_txt,
             )
             return
         b_name = self.active_build.name if self.active_build else "—"
@@ -899,11 +923,15 @@ class CompanionController:
                 existing.poe2_ledger = self.poe2_ledger
                 existing.poe2_character = self.poe2_character
                 existing.poe2_oauth_client_id = self.poe2_oauth_client_id
+                existing.poe2_economy = self.poe2_economy
+                existing.poe2_log_watcher = self.poe2_log_watcher
+                existing.poe2_client_log_path = self.poe2_client_log_path
+                existing.poe2_client_log_watch = self.poe2_client_log_watch
                 existing.triage_enabled = self.triage_enabled
                 existing.debug_captures = self.debug_captures
                 existing.auto_save_failed_scans = self.auto_save_failed_scans
                 existing.active_character = self.active_character
-                existing._current_page = max(0, min(5, initial_page))
+                existing._current_page = max(0, min(6, initial_page))
                 existing._build_ui()
                 existing.showNormal()
                 existing.raise_()
@@ -957,6 +985,10 @@ class CompanionController:
             poe2_ledger=self.poe2_ledger,
             poe2_character=self.poe2_character,
             poe2_oauth_client_id=self.poe2_oauth_client_id,
+            poe2_economy=self.poe2_economy,
+            poe2_log_watcher=self.poe2_log_watcher,
+            poe2_client_log_path=self.poe2_client_log_path,
+            poe2_client_log_watch=self.poe2_client_log_watch,
             initial_page=initial_page,
             on_activate_build=self._set_active_build,
             on_set_stage=self._set_stage,
@@ -970,6 +1002,8 @@ class CompanionController:
             on_set_poe2_character=self._set_poe2_character,
             on_set_poe2_oauth_client_id=self._set_poe2_oauth_client_id,
             on_register_poe2_oauth_callback=self._register_poe2_oauth_callback,
+            on_toggle_poe2_log_watch=self._toggle_poe2_log_watch,
+            on_set_poe2_client_log_path=self._set_poe2_client_log_path,
             on_open_poe2_gems=self.toggle_poe2_gem_helper,
             on_open_poe2_passives=self.toggle_poe2_passive_helper,
             on_set_character=self._set_character,
@@ -1229,11 +1263,67 @@ class CompanionController:
             self.poe2_passive_helper.activateWindow()
 
     def _poll_foreground_game(self) -> None:
-        if self.game_mode != "auto":
-            return
-        detected = detect_foreground_game()
-        if detected in ("d4", "poe2") and detected != self.effective_game:
-            self._apply_effective_game(detected, announce=True)
+        if self.game_mode == "auto":
+            detected = detect_foreground_game()
+            if detected in ("d4", "poe2") and detected != self.effective_game:
+                self._apply_effective_game(detected, announce=True)
+        if self.effective_game == "poe2" and self.poe2_client_log_watch:
+            events = self.poe2_log_watcher.poll()
+            if events or (self.show_mini_hud and self.poe2_log_watcher.stats.in_map):
+                self._refresh_mini_hud()
+
+    def _on_poe2_log_event(self, ev: Poe2LogEvent) -> None:
+        tr_mode = self.lang == "tr"
+        if ev.kind == "zone_enter" and ev.zone_bonus is not None:
+            zb = ev.zone_bonus
+            title = (
+                f"★ {zb.act} Kalıcı Bonus: {zb.zone}"
+                if tr_mode
+                else f"★ {zb.act} Permanent Bonus: {zb.zone}"
+            )
+            self.overlay.show_notice(
+                title,
+                f"{zb.reward(self.lang)} — {zb.how(self.lang)}",
+                duration_ms=7000,
+            )
+            if self.triage_sound:
+                play_triage_chime("KEEP")
+        elif ev.kind == "level_up":
+            steps = generate_poe2_leveling_order(self.active_poe2_build, lang=self.lang)
+            hint = ""
+            for st in steps:
+                if f"lv.{ev.level}" in st.level_range.lower() or f"lvl {ev.level}" in st.level_range.lower():
+                    hint = st.title
+                    break
+            if not hint and steps:
+                idx = min(len(steps) - 1, max(0, ev.level // 10))
+                hint = f"{steps[idx].level_range}: {steps[idx].title}"
+            self.overlay.show_notice(
+                f"PoE 2 — Seviye {ev.level}!" if tr_mode else f"PoE 2 — Level {ev.level}!",
+                hint or ("F4 ile güncel Gem & Spirit adımlarını kontrol et." if tr_mode else "Press F4 to check Gem & Spirit milestones."),
+                duration_ms=4500,
+            )
+        elif ev.kind == "trade_whisper":
+            loc = f" • {ev.stash_tab} ({ev.stash_pos})" if ev.stash_tab else ""
+            self.overlay.show_notice(
+                f"💰 PoE 2 Ticaret Fısıltısı — {ev.buyer}" if tr_mode else f"💰 PoE 2 Trade Whisper — {ev.buyer}",
+                f"{ev.trade_item} → {ev.trade_price}{loc}",
+                duration_ms=9000,
+            )
+            if self.triage_sound:
+                play_triage_chime("KEEP")
+
+    def _toggle_poe2_log_watch(self, enabled: bool) -> None:
+        self.poe2_client_log_watch = bool(enabled)
+        self.settings.poe2_client_log_watch = self.poe2_client_log_watch
+        self.settings.save()
+
+    def _set_poe2_client_log_path(self, raw_path: str) -> None:
+        clean = (raw_path or "").strip()
+        self.poe2_client_log_path = clean
+        self.settings.poe2_client_log_path = clean
+        self.settings.save()
+        self.poe2_log_watcher.set_log_path(discover_poe2_client_log_path(clean or None))
 
     def _apply_effective_game(self, game: str, announce: bool = False) -> None:
         self.effective_game = game
@@ -1379,6 +1469,7 @@ class CompanionController:
             league=self.poe2_league,
             other_builds=other_p2 or None,
             equipped_item=eq_ref,
+            economy=self.poe2_economy.snapshot,
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         t_url, _ = build_poe2_trade_url(item, league=self.poe2_league)

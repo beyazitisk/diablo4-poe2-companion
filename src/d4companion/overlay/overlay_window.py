@@ -886,6 +886,33 @@ class OverlayCard(QWidget):
             parts.append("<div style='margin-top:5px;'>" + "".join(rows) + "</div>")
 
         # Next Safe Permanent Craft Step (No Scouring!)
+        if ev.market_price_text:
+            mp_lbl = "Canlı Piyasa Fiyatı" if lang == "tr" else "Live Market Price"
+            parts.append(
+                f"<div style='background-color:#261b33; border:1px solid #8a4cd4; padding:6px 9px; margin-top:6px;'>"
+                f"<span style='color:#d8b4fe; font-size:11.5px; font-weight:700;'>&#128176; {esc(mp_lbl)}:</span> "
+                f"<b style='color:#ffffff; font-size:12px;'>{esc(ev.market_price_text)}</b></div>"
+            )
+
+        if ev.omen_recipe is not None:
+            om = ev.omen_recipe
+            cost_bit = (
+                f" (~{om.est_cost_exalted:,.1f} Ex / {om.est_cost_divine:.2f} Div)"
+                if om.est_cost_exalted > 0
+                else ""
+            )
+            warn_html = (
+                f"<div style='color:#f5c26b; font-size:10.5px; margin-top:3px;'>&#9888; {esc(om.warning)}</div>"
+                if om.warning
+                else ""
+            )
+            parts.append(
+                f"<div style='background-color:#22182b; border:1px solid #7548a8; padding:7px 9px; margin-top:6px;'>"
+                f"<div style='color:#d8b4fe; font-size:11.5px; font-weight:700;'>&#10022; {esc(om.title)}{esc(cost_bit)}</div>"
+                f"<div style='color:#e8dff0; font-size:11px; margin-top:2px;'>{esc(om.reason)}</div>"
+                f"{warn_html}</div>"
+            )
+
         if ev.next_craft_step is not None:
             st = ev.next_craft_step
             lbl = "Sıradaki Craft Adımı" if lang == "tr" else "Next Safe Craft Step"
@@ -999,6 +1026,7 @@ class MiniHudStrip(QWidget):
         hotkey_trade: str = "F7",
         poe2_spirit_text: str = "",
         poe2_league: str = "",
+        poe2_zone_text: str = "",
     ) -> str:
         esc = html.escape
         tr_mode = lang == "tr"
@@ -1011,6 +1039,7 @@ class MiniHudStrip(QWidget):
             tr_w = "Trade"
             sp_part = f" &nbsp;&bull;&nbsp; <span style='color:#ecc77d;'>Spirit {esc(poe2_spirit_text)}</span>" if poe2_spirit_text else ""
             lg_part = f" &nbsp;&bull;&nbsp; <span style='color:#7cc4f5;'>{esc(poe2_league)}</span>" if poe2_league else ""
+            zn_part = f" &nbsp;&bull;&nbsp; <span style='color:#5fe39d;'>{esc(poe2_zone_text)}</span>" if poe2_zone_text else ""
             return (
                 f"<span style='color:#3fb984; font-weight:700;'>PoE 2</span> &nbsp;&bull;&nbsp; "
                 f"<b style='color:#ecc77d;'>[Ctrl+C]</b> {ev_w} &nbsp;&bull;&nbsp; "
@@ -1018,7 +1047,7 @@ class MiniHudStrip(QWidget):
                 f"<b style='color:#ecc77d;'>[{esc(hotkey_skills)}]</b> {g_w} &nbsp;&bull;&nbsp; "
                 f"<b style='color:#ecc77d;'>[{esc(hotkey_paragon)}]</b> {p_w} &nbsp;&bull;&nbsp; "
                 f"<b style='color:#ecc77d;'>[{esc(hotkey_trade)}]</b> {tr_w}"
-                f"{sp_part}{lg_part} &nbsp;&bull;&nbsp; "
+                f"{sp_part}{lg_part}{zn_part} &nbsp;&bull;&nbsp; "
                 f"<span style='color:#f5ecde;'>{esc(short_build or '—')}</span>"
             )
         str_map = (
@@ -1061,6 +1090,7 @@ class MiniHudStrip(QWidget):
         hotkey_trade: str = "F7",
         poe2_spirit_text: str = "",
         poe2_league: str = "",
+        poe2_zone_text: str = "",
     ) -> None:
         self._lbl.setText(
             self.format_status_html(
@@ -1076,6 +1106,7 @@ class MiniHudStrip(QWidget):
                 hotkey_trade=hotkey_trade,
                 poe2_spirit_text=poe2_spirit_text,
                 poe2_league=poe2_league,
+                poe2_zone_text=poe2_zone_text,
             )
         )
         self.adjustSize()

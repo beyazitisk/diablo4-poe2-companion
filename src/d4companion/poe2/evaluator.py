@@ -4,6 +4,8 @@ import re
 import urllib.parse
 from dataclasses import dataclass, field
 
+from d4companion.poe2.craft_advisor import Poe2OmenRecipe, advise_poe2_omen_craft
+from d4companion.poe2.economy import Poe2EconomySnapshot
 from d4companion.poe2.gear_ledger import Poe2UpgradeComparison, compare_poe2_items
 from d4companion.poe2.models import Poe2Item, Poe2Mod
 from d4companion.poe2.schema import Poe2BuildProfile, Poe2ModPriority, Poe2SlotTarget
@@ -220,6 +222,8 @@ class Poe2EvaluationResult:
     trade_search_url: str = ""
     alt_match_label: str = ""
     upgrade_comparison: Poe2UpgradeComparison | None = None
+    market_price_text: str = ""
+    omen_recipe: Poe2OmenRecipe | None = None
     lang: str = "en"
 
     @property
@@ -643,6 +647,7 @@ def evaluate_poe2_item(
     league: str = "Standard",
     other_builds: list[Poe2BuildProfile] | None = None,
     equipped_item: Poe2Item | None = None,
+    economy: Poe2EconomySnapshot | None = None,
 ) -> Poe2EvaluationResult:
     """Evaluate any Path of Exile 2 clipboard item against a Poe2BuildProfile."""
     if item.is_waystone:
@@ -650,6 +655,10 @@ def evaluate_poe2_item(
 
     trade_url = build_poe2_trade_url(item, league=league)
     trade_alert = evaluate_poe2_trade_value(item, lang=lang)
+    price_entry = economy.lookup(item.name or item.base_type, gem_level=item.item_level) if economy is not None else None
+    if price_entry is None and economy is not None and item.base_type and item.base_type != item.name:
+        price_entry = economy.lookup(item.base_type, gem_level=item.item_level)
+    market_price_text = price_entry.format_price(lang) if price_entry is not None else ""
 
     if item.rarity in ("currency", "gem", "quest") or item.slot in ("currency", "gem", "tablet", "relic"):
         headline = (
@@ -657,17 +666,22 @@ def evaluate_poe2_item(
             if item.name != item.base_type
             else item.name
         )
+        cur_verdict = "TRADE" if (price_entry is not None and price_entry.exalted_value >= 15.0) else "INFO"
+        if price_entry is not None:
+            headline = f"{item.name} • {market_price_text}"
         return Poe2EvaluationResult(
             item=item,
             build_name=build.name if build else "Path of Exile 2",
-            verdict="INFO",
-            score=50.0,
+            verdict=cur_verdict,
+            score=85.0 if cur_verdict == "TRADE" else 50.0,
             headline=headline,
             trade_search_url=trade_url,
+            market_price_text=market_price_text,
             reasons=[
-                "Craft / Gem / Atlas eşyası okundu."
-                if lang == "tr"
-                else "Currency / Gem / Atlas item inspected."
+                "Canlı poe.ninja piyasa fiyatı bulundu!" if (price_entry is not None and lang == "tr")
+                else ("Live poe.ninja market price matched!" if price_entry is not None else (
+                    "Craft / Gem / Atlas eşyası okundu." if lang == "tr" else "Currency / Gem / Atlas item inspected."
+                ))
             ],
             lang=lang,
         )
@@ -862,6 +876,12 @@ def evaluate_poe2_item(
                 else f"Strong match for your other saved PoE 2 build ({best_alt_name}) — stash before salvaging!"
             )
 
+    omen_recipe = (
+        advise_poe2_omen_craft(item, build=build, economy=economy, lang=lang)
+        if verdict in ("KEEP", "CRAFT")
+        else None
+    )
+
     return Poe2EvaluationResult(
         item=item,
         build_name=build.name if build else "Path of Exile 2",
@@ -877,6 +897,8 @@ def evaluate_poe2_item(
         trade_search_url=trade_url,
         alt_match_label=alt_match_label,
         upgrade_comparison=upgrade_cmp,
+        market_price_text=market_price_text,
+        omen_recipe=omen_recipe,
         lang=lang,
     )
 

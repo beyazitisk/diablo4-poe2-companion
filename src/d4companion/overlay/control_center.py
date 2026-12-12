@@ -92,9 +92,16 @@ from d4companion.overlay.poe2_pages import (
     build_poe2_settings_page,
     build_poe2_survival_page,
 )
+from d4companion.overlay.poe2_power_tools import build_poe2_power_tools_page
 from d4companion.overlay.theme import DESKTOP_THEME_QSS
 from d4companion.parsing import CharacterStatsSnapshot, scan_character_stats_image
-from d4companion.poe2 import Poe2BuildProfile, Poe2GearLedger, discover_poe2_builds
+from d4companion.poe2 import (
+    Poe2BuildProfile,
+    Poe2ClientLogWatcher,
+    Poe2EconomyStore,
+    Poe2GearLedger,
+    discover_poe2_builds,
+)
 from d4companion.state import GearLedger, ProgressStore, SessionTracker, TownChecklist
 
 
@@ -403,6 +410,10 @@ class ControlCenterDialog(QDialog):
         poe2_ledger: Poe2GearLedger | None = None,
         poe2_character: str = "Default",
         poe2_oauth_client_id: str = "",
+        poe2_economy: Poe2EconomyStore | None = None,
+        poe2_log_watcher: Poe2ClientLogWatcher | None = None,
+        poe2_client_log_path: str = "",
+        poe2_client_log_watch: bool = True,
         initial_page: int = 0,
         on_activate_build: Callable[[BuildProfile], None] | None = None,
         on_set_stage: Callable[[str | None], None] | None = None,
@@ -416,6 +427,8 @@ class ControlCenterDialog(QDialog):
         on_set_poe2_character: Callable[[str], None] | None = None,
         on_set_poe2_oauth_client_id: Callable[[str], None] | None = None,
         on_register_poe2_oauth_callback: Callable[[Callable[[dict[str, str]], tuple[bool, str]] | None], bool] | None = None,
+        on_toggle_poe2_log_watch: Callable[[bool], None] | None = None,
+        on_set_poe2_client_log_path: Callable[[str], None] | None = None,
         on_open_poe2_gems: Callable[[], None] | None = None,
         on_open_poe2_passives: Callable[[], None] | None = None,
         on_set_character: Callable[[str], None] | None = None,
@@ -509,6 +522,10 @@ class ControlCenterDialog(QDialog):
         self.poe2_ledger = poe2_ledger if poe2_ledger is not None else Poe2GearLedger()
         self.poe2_character = (poe2_character or "Default").strip() or "Default"
         self.poe2_oauth_client_id = (poe2_oauth_client_id or "").strip()
+        self.poe2_economy = poe2_economy if poe2_economy is not None else Poe2EconomyStore()
+        self.poe2_log_watcher = poe2_log_watcher if poe2_log_watcher is not None else Poe2ClientLogWatcher()
+        self.poe2_client_log_path = (poe2_client_log_path or "").strip()
+        self.poe2_client_log_watch = bool(poe2_client_log_watch)
         self._last_stats_snapshot: CharacterStatsSnapshot | None = None
 
         self._cb_activate_build = on_activate_build
@@ -523,6 +540,8 @@ class ControlCenterDialog(QDialog):
         self._cb_set_poe2_character = on_set_poe2_character
         self._cb_set_poe2_oauth_client_id = on_set_poe2_oauth_client_id
         self._cb_register_poe2_oauth_callback = on_register_poe2_oauth_callback
+        self._cb_toggle_poe2_log_watch = on_toggle_poe2_log_watch
+        self._cb_set_poe2_client_log_path = on_set_poe2_client_log_path
         self._cb_open_poe2_gems = on_open_poe2_gems
         self._cb_open_poe2_passives = on_open_poe2_passives
         self._cb_set_character = on_set_character
@@ -560,7 +579,7 @@ class ControlCenterDialog(QDialog):
         self._selected_profile: BuildProfile | None = active_build
         self._last_warnings: dict[str, list[str]] = {}
         self._import_worker: _ImportWorker | None = None
-        self._current_page = max(0, min(5, initial_page))
+        self._current_page = max(0, min(6, initial_page))
 
         self.setStyleSheet(DESKTOP_THEME_QSS)
         self.resize(1180, 720)
@@ -641,7 +660,8 @@ class ControlCenterDialog(QDialog):
                 [
                     "Genel Bakış && Kampanya",
                     "Buildler && PoB2 Aktarım",
-                    "Craft, Para && Test",
+                    "Craft, Filtre && Senkron",
+                    "Power Tools (Ekonomi && Regex)",
                     "Direnç && Spirit Limit",
                     "Bosslar && Sözlük",
                     "Ayarlar",
@@ -650,7 +670,8 @@ class ControlCenterDialog(QDialog):
                 else [
                     "Overview && Campaign",
                     "Builds && PoB2 Importer",
-                    "Crafting && Currency",
+                    "Crafting, Filter && Sync",
+                    "Power Tools (Economy && Regex)",
                     "Survival Caps && Spirit",
                     "Bosses && Glossary",
                     "Settings",
@@ -896,6 +917,7 @@ class ControlCenterDialog(QDialog):
             self._stack.addWidget(build_poe2_overview_page(self))
             self._stack.addWidget(build_poe2_builds_page(self))
             self._stack.addWidget(build_poe2_crafting_page(self))
+            self._stack.addWidget(build_poe2_power_tools_page(self))
             self._stack.addWidget(build_poe2_survival_page(self))
             self._stack.addWidget(build_poe2_guides_page(self))
             self._stack.addWidget(build_poe2_settings_page(self))

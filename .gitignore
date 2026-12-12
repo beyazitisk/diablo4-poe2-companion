@@ -25,6 +25,9 @@ character_gear.json
 character_progress.json
 codex_rolls.json
 user_settings.json
+poe2_gear.json
+poe2_economy_cache.json
+poe2_oauth_tokens.json
 .cache/
 *.debug.png
 

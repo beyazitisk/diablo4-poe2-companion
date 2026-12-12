@@ -40,6 +40,8 @@ class UserSettings:
     poe2_clipboard_watch: bool = True
     poe2_league: str = "Standard"
     poe2_oauth_client_id: str = ""
+    poe2_client_log_path: str = ""
+    poe2_client_log_watch: bool = True
     triage_full_card: bool = False
     event_alerts: bool = True
     bridge_enabled: bool = True
@@ -130,6 +132,8 @@ class UserSettings:
                 poe2_clipboard_watch=bool(raw.get("poe2_clipboard_watch", True)),
                 poe2_league=str(raw.get("poe2_league", "Standard")).strip() or "Standard",
                 poe2_oauth_client_id=str(raw.get("poe2_oauth_client_id", "")).strip(),
+                poe2_client_log_path=str(raw.get("poe2_client_log_path", "")).strip(),
+                poe2_client_log_watch=bool(raw.get("poe2_client_log_watch", True)),
                 triage_full_card=bool(raw.get("triage_full_card", False)),
                 event_alerts=bool(raw.get("event_alerts", True)),
                 bridge_enabled=bool(raw.get("bridge_enabled", True)),
