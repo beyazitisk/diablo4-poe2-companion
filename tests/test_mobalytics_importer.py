@@ -602,3 +602,182 @@ def test_mobalytics_imported_profile_loads_in_skill_and_paragon_helpers(tmp_path
 
     skill_win.close()
     paragon_win.close()
+
+
+def test_warlock_skill_tree_2_0_clusters_soul_shards_and_no_affix_hallucination(tmp_path: Path) -> None:
+    """Regression test for Warlock / Diablo IV Skill Tree 2.0 Mobalytics text-fallback imports."""
+    warlock_text_payload = {
+        "url": "https://mobalytics.gg/diablo-4/builds/blazing-scream-warlock-levelling-build",
+        "title": "MrRonit's Blazing Scream 1-70 FAST (Best Warlock Levelling Build) - Mobalytics",
+        "text": (
+            "MrRonit's Blazing Scream 1-70 FAST (Best Warlock Levelling Build)\n"
+            "Warlock\n"
+            "Helm:\n"
+            "- Intelligence\n"
+            "- Cooldown Reduction\n"
+            "- Maximum Life\n"
+            "Boots:\n"
+            "- Movement Speed\n"
+            "- Intelligence\n"
+            "Offhand:\n"
+            "- Intelligence\n"
+            "- Cooldown Reduction\n"
+            "- Critical Strike Chance\n"
+            "Edgemaster's Aspect\n"
+            "Skills\n"
+            "Molten Bomb\n"
+            "2/15\n"
+            "Brimstone Mortar\n"
+            "Blazing Scream\n"
+            "12/15\n"
+            "Orbital Scream\n"
+            "Dark Prison\n"
+            "5/15\n"
+            "Chain Aura\n"
+            "Nether Step\n"
+            "5/15\n"
+            "Gloomwalker\n"
+            "Profane Sentinel\n"
+            "5/15\n"
+            "Focused Glare\n"
+            "Terror Swarm\n"
+            "12/15\n"
+            "Searing Infestation\n"
+            "Specialization\n"
+            "Summon Abodian\n"
+            "Warden Fragment\n"
+            "Apply Vulnerable and Fortify while running through packs.\n"
+            "Comments\n"
+            "Why not Umbral Chains to rank 6? The build calls for the Aspect of Reanimation on another guide.\n"
+        ),
+        "html": "",
+    }
+    res = import_from_bridge_payload(warlock_text_payload, tmp_path / "builds")
+    assert res.success and res.profile is not None
+    profile = res.profile
+    assert profile.class_name == "Warlock"
+
+    # FAQ/Comments prose must never leak into the last gear slot (offhand)
+    offhand = profile.slots.get("offhand")
+    assert offhand is not None
+    offhand_affix_keys = {a.key for a in offhand.affixes}
+    assert not any(k.startswith("to_rank") for k in offhand_affix_keys)
+    offhand_aspects = {asp.name for asp in offhand.preferred_aspects}
+    assert "Edgemaster's Aspect" in offhand_aspects
+    assert all("Reanimation" not in name for name in offhand_aspects)
+
+    # Exact Warlock clusters, 15-rank Skill Tree 2.0 max_points, multi-line points, and zero Passive misclassifications
+    assert profile.skills is not None
+    alloc_by_name = {a.name: a for a in profile.skills.allocations}
+    expected_clusters = {
+        "Molten Bomb": ("Basic", 2, "Brimstone Mortar"),
+        "Blazing Scream": ("Core", 12, "Orbital Scream"),
+        "Dark Prison": ("Defensive", 5, "Chain Aura"),
+        "Nether Step": ("Defensive", 5, "Gloomwalker"),
+        "Profane Sentinel": ("Archfiend", 5, "Focused Glare"),
+        "Terror Swarm": ("Ultimate", 12, "Searing Infestation"),
+    }
+    assert set(alloc_by_name.keys()) == set(expected_clusters.keys())
+    for sk_name, (exp_cluster, exp_pts, exp_capstone) in expected_clusters.items():
+        alloc = alloc_by_name[sk_name]
+        assert alloc.cluster == exp_cluster
+        assert alloc.kind == "active"
+        assert alloc.points == exp_pts
+        assert alloc.max_points == 15
+        assert exp_capstone in alloc.upgrades
+
+    # Comment mention ("Umbral Chains") and Soul Shard powers ("Summon Abodian", "Warden Fragment") must not be in skills
+    assert "Umbral Chains" not in alloc_by_name
+    assert "Summon Abodian" not in alloc_by_name
+    assert "Warden Fragment" not in alloc_by_name
+
+    # Warlock Soul Shards routed cleanly to specialization
+    assert profile.specialization is not None
+    assert profile.specialization.system_name == "Warlock Soul Shards"
+    spec_names = {c.name for c in profile.specialization.choices}
+    assert any("Abodian" in n for n in spec_names)
+    assert "Warden Fragment" in spec_names
+
+
+def test_mobalytics_nextjs_rsc_flight_extraction_and_skill_tree_2_0_modifiers(tmp_path: Path) -> None:
+    """Verify Next.js App Router self.__next_f.push([1, ...]) extraction + Skill Tree 2.0 multi-rank modifiers."""
+    rsc_doc_obj = {
+        "userGeneratedDocumentBySlug": {
+            "data": {
+                "slug": "blazing-scream-warlock-levelling-build",
+                "tags": {"data": [{"groupSlug": "class", "name": "Warlock"}]},
+                "data": {
+                    "name": "Blazing Scream Warlock RSC",
+                    "buildVariants": {
+                        "values": [
+                            {
+                                "id": "v-loh",
+                                "name": "1-70 Leveling",
+                                "activeSkills": [
+                                    {"slug": "warlock-blazing-scream", "title": "Blazing Scream"},
+                                    {"slug": "warlock-terror-swarm", "title": "Terror Swarm"},
+                                    {"slug": "warlock-dark-prison", "title": "Dark Prison"},
+                                    {"slug": "warlock-nether-step", "title": "Nether Step"},
+                                    {"slug": "warlock-profane-sentinel", "title": "Profane Sentinel"},
+                                    {"slug": "warlock-molten-bomb", "title": "Molten Bomb"},
+                                ],
+                                "skillTree": {
+                                    "nodes": [
+                                        {
+                                            "title": "Blazing Scream",
+                                            "points": 12,
+                                            "maxPoints": 15,
+                                            "modifiers": [
+                                                {"title": "Orbital Scream", "points": 1, "maxPoints": 1},
+                                                {"title": "Damage", "points": 5, "maxPoints": 5},
+                                                {"title": "Cost Reduction", "points": 5, "maxPoints": 5},
+                                            ],
+                                        },
+                                        {
+                                            "title": "Dark Prison",
+                                            "points": 5,
+                                            "maxPoints": 15,
+                                            "modifiers": [
+                                                {"title": "Chain Aura", "points": 1, "maxPoints": 1},
+                                                {"title": "Cooldown Reduction", "points": 5, "maxPoints": 5},
+                                            ],
+                                        },
+                                    ]
+                                },
+                            }
+                        ]
+                    },
+                },
+            }
+        }
+    }
+    rsc_chunk = f"12:[\"$\",\"$L1a\",null,{json.dumps(rsc_doc_obj)}]\n"
+    rsc_html = (
+        "<!doctype html><html><head><title>Blazing Scream Warlock</title></head><body>"
+        f"<script>self.__next_f=self.__next_f||[];self.__next_f.push([1,{json.dumps(rsc_chunk)}]);</script>"
+        "</body></html>"
+    )
+
+    extracted = extract_mobalytics_preloaded_state(rsc_html)
+    assert extracted is not None
+
+    res = import_from_bridge_payload(
+        {
+            "url": "https://mobalytics.gg/diablo-4/builds/blazing-scream-warlock-levelling-build",
+            "title": "Blazing Scream Warlock RSC",
+            "text": "",
+            "html": rsc_html,
+        },
+        tmp_path / "builds",
+    )
+    assert res.success and res.profile is not None
+    assert res.profile.class_name == "Warlock"
+    assert res.profile.skills is not None
+    alloc_map = {a.name: a for a in res.profile.skills.allocations}
+    assert alloc_map["Blazing Scream"].cluster == "Core"
+    assert alloc_map["Blazing Scream"].points == 12
+    assert alloc_map["Blazing Scream"].max_points == 15
+    assert "Orbital Scream" in alloc_map["Blazing Scream"].upgrades
+    assert "Damage (5/5)" in alloc_map["Blazing Scream"].upgrades
+    assert alloc_map["Dark Prison"].cluster == "Defensive"
+    assert "Cooldown Reduction (5/5)" in alloc_map["Dark Prison"].upgrades

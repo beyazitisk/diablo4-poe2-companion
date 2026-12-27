@@ -12,6 +12,7 @@ from d4companion.builds.d4builds_importer import parse_d4builds_dom
 from d4companion.builds.loader import load_build_profile
 from d4companion.builds.maxroll_importer import is_maxroll_url
 from d4companion.builds.mobalytics_importer import (
+    _extract_state_from_next_f_chunks,
     enrich_build_dict_from_mobalytics_dom_or_text,
     extract_mobalytics_preloaded_state,
     is_mobalytics_url,
@@ -44,7 +45,7 @@ def generate_bookmarklet_js(port: int = DEFAULT_BRIDGE_PORT) -> str:
         "const isMob=hn.includes('mobalytics.gg');"
         "const isMaxPoe2=hn.includes('maxroll.gg')&&location.pathname.includes('/poe2');"
         "let st=null;"
-        "if(isMob){try{st=window.__PRELOADED_STATE__||null;}catch(_){st=null;}}"
+        "if(isMob){try{st=window.__PRELOADED_STATE__||window.__APOLLO_STATE__||window.__NEXT_DATA__||(Array.isArray(window.__next_f)?{__next_f:window.__next_f}:null);}catch(_){st=null;}}"
         "else if(isMaxPoe2){try{st=window.__NEXT_DATA__||null;}catch(_){st=null;}}"
         "let h=(isD4B||isMob||isMaxPoe2)?document.documentElement.outerHTML:'';"
         "if(h.length>6000000){h=h.replace(/<svg[\\s\\S]*?<\\/svg>/gi,'');}"
@@ -119,12 +120,20 @@ def import_from_bridge_payload(
                 warnings=warns,
             )
 
-    # 3. Mobalytics structured state (__PRELOADED_STATE__) captured from user's open browser tab
+    # 3. Mobalytics structured state (__PRELOADED_STATE__, __APOLLO_STATE__, __NEXT_DATA__, or Next.js RSC __next_f)
     moba_state = raw_state
+    if isinstance(moba_state, dict) and isinstance(moba_state.get("__next_f"), list):
+        chunks = [
+            str(entry[1])
+            for entry in moba_state["__next_f"]
+            if isinstance(entry, list) and len(entry) >= 2 and isinstance(entry[1], str)
+        ]
+        moba_state = _extract_state_from_next_f_chunks(chunks)
     if moba_state is None and raw_html and (
         is_mobalytics_url(url)
-        or "userGeneratedDocumentBySlug" in raw_html
+        or "userGeneratedDocumentBy" in raw_html
         or "__PRELOADED_STATE__" in raw_html
+        or "__next_f" in raw_html
     ):
         moba_state = extract_mobalytics_preloaded_state(raw_html)
 

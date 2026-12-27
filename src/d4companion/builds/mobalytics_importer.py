@@ -18,6 +18,7 @@ _D4_CLASSES: tuple[str, ...] = (
     "Barbarian",
     "Druid",
     "Necromancer",
+    "Paladin",
     "Rogue",
     "Sorcerer",
     "Spiritborn",
@@ -26,6 +27,7 @@ _D4_CLASSES: tuple[str, ...] = (
 
 _CLASS_PRIMARY_STAT: dict[str, str] = {
     "barbarian": "Strength",
+    "paladin": "Strength",
     "sorcerer": "Intelligence",
     "necromancer": "Intelligence",
     "warlock": "Intelligence",
@@ -37,11 +39,80 @@ _CLASS_PRIMARY_STAT: dict[str, str] = {
 _CLASS_SPEC_SYSTEM_NAME: dict[str, str] = {
     "druid": "Druid Spirit Boons",
     "barbarian": "Barbarian Arsenal & Technique",
+    "paladin": "Paladin Oath",
     "rogue": "Rogue Specialization",
     "sorcerer": "Sorcerer Enchantments",
     "necromancer": "Necromancer Book of the Dead",
     "spiritborn": "Spiritborn Spirit Hall",
-    "warlock": "Warlock Specialization",
+    "warlock": "Warlock Soul Shards",
+}
+
+_WARLOCK_SHARD_SUMMONS: dict[str, str] = {
+    "summon abodian": "Vanguard Shard (Summon Abodian — Demonform)",
+    "command abodian": "Vanguard Shard (Summon Abodian — Demonform)",
+    "vanguard shard": "Vanguard Shard (Summon Abodian — Demonform)",
+    "summon ae grom": "Legion Shard (Summon Ae'grom)",
+    "command ae grom": "Legion Shard (Summon Ae'grom)",
+    "legion shard": "Legion Shard (Summon Ae'grom)",
+    "summon laalish": "Mastermind Shard (Summon Laalish)",
+    "command laalish": "Mastermind Shard (Summon Laalish)",
+    "mastermind shard": "Mastermind Shard (Summon Laalish)",
+    "summon valloch": "Ritualist Shard (Summon Valloch)",
+    "command valloch": "Ritualist Shard (Summon Valloch)",
+    "ritualist shard": "Ritualist Shard (Summon Valloch)",
+}
+
+# Generic Skill Tree 2.0 minor stat mod names that also appear in gear tables / prose and must NOT
+# match standalone without an explicit parent skill prefix.
+_AMBIGUOUS_GENERIC_SKILL_MODS: frozenset[str] = frozenset(
+    {
+        "damage",
+        "ranged damage",
+        "damage bonus",
+        "area bonus",
+        "movement speed",
+        "cast speed",
+        "attack speed",
+        "cooldown",
+        "cooldown reduction",
+        "cost reduction",
+        "maximum life",
+        "armor bonus",
+        "healing",
+        "duration",
+        "increased duration",
+        "barrier",
+        "fortify",
+        "vulnerable",
+        "unstoppable",
+        "slow",
+        "stun",
+        "pull",
+        "knock down",
+        "wrath",
+        "spirit",
+        "ferocity",
+        "resolve",
+        "dominance",
+        "blood ritual",
+        "cast range",
+        "human",
+        "werewolf",
+        "werebear",
+        "versatile",
+        "immunity",
+    }
+)
+
+_FALLBACK_SKILL_CATEGORIES_BY_CLASS: dict[str, list[str]] = {
+    "sorcerer": ["Minor Destruction", "Major Destruction", "Defensive", "Conjuration", "Mastery", "Ultimate"],
+    "druid": ["Basic", "Spirit", "Defensive", "Wrath", "Companion", "Ultimate"],
+    "barbarian": ["Basic", "Fury", "Defensive", "Brawling", "Weapon Mastery", "Ultimate"],
+    "rogue": ["Basic", "Combat", "Subterfuge", "Imbuement", "Agility", "Ultimate"],
+    "necromancer": ["Basic", "Essence", "Summoning", "Macabre", "Corruption", "Ultimate"],
+    "spiritborn": ["Basic", "Core", "Focus", "Defensive", "Potency", "Ultimate"],
+    "paladin": ["Basic", "Core", "Aura", "Valor", "Justice", "Ultimate"],
+    "warlock": ["Basic", "Core", "Defensive", "Archfiend", "Sigil", "Ultimate"],
 }
 
 _MOBALYTICS_SLOT_MAP: dict[str, str] = {
@@ -303,6 +374,9 @@ class _D4Catalog:
     active_by_norm: dict[str, dict[str, Any]] = field(default_factory=dict)
     passive_by_norm: dict[str, dict[str, Any]] = field(default_factory=dict)
     mod_to_parent: dict[str, tuple[str, str]] = field(default_factory=dict)  # norm(mod) -> (parent_skill, mod_name)
+    spec_by_norm: dict[str, tuple[str, str]] = field(default_factory=dict)  # norm(choice) -> (slot_label, display_name)
+    tree_nodes: dict[str, dict[str, Any]] = field(default_factory=dict)  # node_id_str -> tree node dict
+    power_to_name: dict[str, str] = field(default_factory=dict)
     boards_by_norm: dict[str, dict[str, Any]] = field(default_factory=dict)
     glyphs_by_norm: dict[str, str] = field(default_factory=dict)
     mercenaries_by_norm: dict[str, str] = field(default_factory=dict)
@@ -312,6 +386,28 @@ class _D4Catalog:
 _CATALOG_CACHE: dict[str, _D4Catalog] = {}
 
 
+def _infer_warlock_or_expansion_cluster(pwr_key: str, tree_map: dict[str, Any], cls_key: str) -> str:
+    cats = _FALLBACK_SKILL_CATEGORIES_BY_CLASS.get(cls_key) or []
+    # Check rewardId name in tree_map (e.g. "Warlock_Core_HellfireDemon" -> "Core", "Paladin_Unlock_Defiance_Aura" -> "Aura")
+    for ninfo in tree_map.values():
+        if isinstance(ninfo, dict) and ninfo.get("type") == 0 and str(ninfo.get("power")) == pwr_key:
+            rid_low = str(ninfo.get("reward") or "").lower()
+            for cname in cats:
+                if f"_{cname.lower()}_" in rid_low or rid_low.endswith(f"_{cname.lower()}"):
+                    return cname
+            if cls_key == "paladin":
+                if any(t in rid_low for t in ("fallingstar", "shieldcharge", "rally", "aegis")):
+                    return "Valor"
+                if any(t in rid_low for t in ("consecration", "condemn", "spearoftheheavens", "purify")):
+                    return "Justice"
+                if any(t in rid_low for t in ("heavensfury", "zenith", "fortress", "arbiter")):
+                    return "Ultimate"
+                if any(t in rid_low for t in ("blessed", "zeal", "shieldbash", "divinelance")):
+                    return "Core"
+                return "Basic"
+    return "Core"
+
+
 def _load_d4_catalog(class_name: str) -> _D4Catalog:
     cls_key = (class_name or "").strip().lower()
     if cls_key in _CATALOG_CACHE:
@@ -319,6 +415,9 @@ def _load_d4_catalog(class_name: str) -> _D4Catalog:
 
     cat = _D4Catalog()
     cat.mercenaries_by_norm.update(_KNOWN_MERCENARIES)
+    if cls_key == "warlock":
+        for wk, wdisp in _WARLOCK_SHARD_SUMMONS.items():
+            cat.spec_by_norm[wk] = ("Soul Shard", wdisp)
 
     cache_candidates = [
         get_runtime_root() / ".cache" / "maxroll_d4_lookup.json",
@@ -340,50 +439,119 @@ def _load_d4_catalog(class_name: str) -> _D4Catalog:
         skills_lu = raw.get("skills") or {}
         trees_lu = raw.get("skill_trees") or {}
         cls_title = cls_key.title()
-        tree_map = trees_lu.get(cls_title) or {}
+        tree_map = trees_lu.get(cls_title) or (trees_lu.get("Paladin_NEW") if cls_key == "paladin" else {}) or {}
+        cat.tree_nodes = {str(k): v for k, v in tree_map.items() if isinstance(v, dict)}
 
-        # Determine active skill powers from the class skill tree (ntype == 0)
+        # Determine active skill powers + max ranks from the class skill tree (ntype == 0)
         active_powers: set[str] = set()
+        tree_powers: set[str] = set()
+        power_max_ranks: dict[str, int] = {}
         for ninfo in tree_map.values():
-            if isinstance(ninfo, dict) and ninfo.get("type") == 0 and ninfo.get("power"):
-                active_powers.add(str(ninfo["power"]))
+            if isinstance(ninfo, dict) and ninfo.get("power"):
+                p_str = str(ninfo["power"])
+                tree_powers.add(p_str)
+                if ninfo.get("type") == 0:
+                    active_powers.add(p_str)
+                    mr = int(ninfo.get("max_ranks") or 5)
+                    power_max_ranks[p_str] = max(power_max_ranks.get(p_str, 5), mr)
 
         cls_prefix = f"{cls_key}_" if cls_key else ""
+        # Pre-count mod occurrences across active skills in this class so shared generic mods never hijack text scans
+        mod_parent_counts: dict[str, int] = {}
         for pwr, meta in skills_lu.items():
             if not isinstance(meta, dict):
                 continue
-            name = _as_text(meta.get("name"))
-            if not name:
-                continue
             if cls_prefix and not str(pwr).lower().startswith(cls_prefix):
                 continue
+            if str(pwr) in active_powers:
+                seen_for_skill: set[str] = set()
+                for mname in (meta.get("mods") or {}).values():
+                    mn_k = _norm_key(_as_text(mname))
+                    if mn_k and mn_k not in seen_for_skill:
+                        seen_for_skill.add(mn_k)
+                        mod_parent_counts[mn_k] = mod_parent_counts.get(mn_k, 0) + 1
+
+        for pwr, meta in skills_lu.items():
+            if not isinstance(meta, dict):
+                continue
+            pwr_str = str(pwr)
+            pwr_low = pwr_str.lower()
+            name = _as_text(meta.get("name"))
+            if not name or name.startswith("(PH)") or "[WIP]" in name:
+                continue
+            if cls_prefix and not pwr_low.startswith(cls_prefix):
+                continue
+            cat.power_to_name[pwr_str] = name
             nk = _norm_key(name)
-            cluster = _as_text(meta.get("cluster")) or "Core"
+            raw_cluster = _as_text(meta.get("cluster")) or "Core"
             stype = meta.get("type", 0)
-            is_active = (pwr in active_powers) or (
-                cluster not in ("Passive", "Key Passive") and "passive" not in str(pwr).lower()
+
+            # Index Class Specialization mechanics separately so they never pollute Skill Tree allocations
+            if (
+                raw_cluster == "Specialization"
+                or "classmechanic" in pwr_low
+                or "paladin_oath" in pwr_low
+                or pwr_low.endswith("_demon")
+                or pwr_low == "warlock_demonform"
+            ):
+                if cls_key == "warlock":
+                    if nk in _WARLOCK_SHARD_SUMMONS:
+                        cat.spec_by_norm[nk] = ("Soul Shard", _WARLOCK_SHARD_SUMMONS[nk])
+                    elif "fragment" in nk:
+                        cat.spec_by_norm[nk] = ("Shard Fragment", name)
+                elif cls_key == "paladin" and "oath" in pwr_low:
+                    cat.spec_by_norm[nk] = ("Oath", name)
+                continue
+
+            if pwr_low.endswith("_override"):
+                continue
+
+            is_active = (pwr_str in active_powers) or (
+                not tree_map
+                and raw_cluster not in ("Passive", "Key Passive", "Specialization")
+                and "passive" not in pwr_low
             )
             if is_active:
+                cluster = raw_cluster
+                if cluster in ("Passive", "Specialization", "") and pwr_str in active_powers:
+                    cluster = _infer_warlock_or_expansion_cluster(pwr_str, tree_map, cls_key)
+                # Prefer real tree power over non-tree duplicate name
+                if nk in cat.active_by_norm and pwr_str not in active_powers:
+                    continue
                 cat.active_by_norm[nk] = {
                     "name": name,
+                    "power": pwr_str,
                     "cluster": cluster,
                     "kind": "active",
-                    "max_points": 5,
+                    "max_points": power_max_ranks.get(pwr_str, 5),
                     "mods": dict(meta.get("mods") or {}),
                 }
                 for mname in (meta.get("mods") or {}).values():
                     mn = _as_text(mname)
                     if mn:
-                        # Map both "Hero of the Storm" and "Lightning Storm Hero of the Storm"
                         mn_k = _norm_key(mn)
-                        if mn_k and mn_k not in cat.active_by_norm:
+                        if (
+                            mn_k
+                            and mn_k not in cat.active_by_norm
+                            and mn_k not in _AMBIGUOUS_GENERIC_SKILL_MODS
+                            and mod_parent_counts.get(mn_k, 0) == 1
+                        ):
                             cat.mod_to_parent.setdefault(mn_k, (name, mn))
                         cat.mod_to_parent[_norm_key(f"{name} {mn}")] = (name, mn)
             else:
-                kind = "key_passive" if (stype == 2 or cluster.lower() == "key passive") else "passive"
+                # Only register true Skill Tree passives (present in tree_map, `_talent_` nodes, or Key Passives)
+                is_real_passive = (
+                    (pwr_str in tree_powers)
+                    or ("_talent_" in pwr_low)
+                    or (stype == 2)
+                    or (raw_cluster.lower() == "key passive")
+                )
+                if not is_real_passive:
+                    continue
+                kind = "key_passive" if (stype == 2 or raw_cluster.lower() == "key passive") else "passive"
                 cat.passive_by_norm[nk] = {
                     "name": name,
-                    "cluster": "Key Passive" if kind == "key_passive" else cluster,
+                    "cluster": "Key Passive" if kind == "key_passive" else (raw_cluster or "Passive"),
                     "kind": kind,
                     "max_points": 1 if kind == "key_passive" else 3,
                 }
@@ -429,21 +597,63 @@ def _load_d4_catalog(class_name: str) -> _D4Catalog:
     return cat
 
 
+def _extract_state_from_next_f_chunks(chunks: Sequence[str]) -> dict[str, Any] | None:
+    """Reassemble Next.js App Router RSC flight chunks (`self.__next_f.push([1, "..."])`) into a state dict."""
+    if not chunks:
+        return None
+    joined = "".join(chunks)
+    if not any(
+        marker in joined
+        for marker in ("buildVariants", "userGeneratedDocumentBy", "genericBuilder", "skillTree")
+    ):
+        return None
+
+    decoder = json.JSONDecoder()
+    collected: list[dict[str, Any]] = []
+    for needle in (
+        '"userGeneratedDocumentBySlug"',
+        '"userGeneratedDocumentBySlugifiedName"',
+        '"userGeneratedDocumentById"',
+        '"buildVariants"',
+    ):
+        pos = 0
+        while True:
+            hit = joined.find(needle, pos)
+            if hit < 0:
+                break
+            pos = hit + len(needle)
+            # Walk left up to 256 chars to find the enclosing '{' of this JSON object
+            brace = joined.rfind("{", max(0, hit - 256), hit)
+            while brace >= 0:
+                try:
+                    obj, _end = decoder.raw_decode(joined, brace)
+                    if isinstance(obj, dict):
+                        collected.append(obj)
+                        break
+                except Exception:
+                    brace = joined.rfind("{", max(0, hit - 1024), brace)
+                    if brace < 0:
+                        break
+    if not collected:
+        return None
+    return {"__rsc_extracted__": collected}
+
+
 def extract_mobalytics_preloaded_state(html_text: str) -> dict[str, Any] | None:
-    """Extract Mobalytics's embedded `window.__PRELOADED_STATE__` (or `__NEXT_DATA__`) JSON object from HTML."""
+    """Extract Mobalytics's embedded state (`__PRELOADED_STATE__`, `__NEXT_DATA__`, `__APOLLO_STATE__`, or Next.js RSC `__next_f`)."""
     if not html_text:
         return None
     decoder = json.JSONDecoder()
 
     for pattern in (
         r"window\.__PRELOADED_STATE__\s*=\s*",
+        r"window\.__APOLLO_STATE__\s*=\s*",
         r"<script[^>]+id=[\"']__NEXT_DATA__[\"'][^>]*>\s*",
     ):
         m = re.search(pattern, html_text, re.I)
         if not m:
             continue
         start = m.end()
-        # Skip leading whitespace
         while start < len(html_text) and html_text[start] in " \t\r\n":
             start += 1
         if start >= len(html_text) or html_text[start] != "{":
@@ -453,7 +663,6 @@ def extract_mobalytics_preloaded_state(html_text: str) -> dict[str, Any] | None:
             if isinstance(obj, dict):
                 return obj
         except json.JSONDecodeError:
-            # Handle occasional JS `undefined` literal inside preloaded state script
             end_script = html_text.find("</script>", start)
             snippet = html_text[start : end_script if end_script > start else start + 4_000_000].strip()
             snippet = snippet.rstrip(";").strip()
@@ -464,6 +673,20 @@ def extract_mobalytics_preloaded_state(html_text: str) -> dict[str, Any] | None:
                     return obj
             except Exception:
                 continue
+
+    # Next.js 14/15 App Router RSC payload: self.__next_f.push([1, "..."])
+    if "__next_f" in html_text:
+        rsc_chunks: list[str] = []
+        for m_rsc in re.finditer(r'__next_f\.push\(\s*\[\s*\d+\s*,\s*("(?:[^"\\]|\\.)*")\s*\]\s*\)', html_text, re.S):
+            try:
+                unescaped = json.loads(m_rsc.group(1))
+                if isinstance(unescaped, str):
+                    rsc_chunks.append(unescaped)
+            except Exception:
+                continue
+        extracted = _extract_state_from_next_f_chunks(rsc_chunks)
+        if extracted is not None:
+            return extracted
     return None
 
 
@@ -1093,7 +1316,7 @@ def _classify_skill_node(
 
     raw_max = meta_hit.get("max_points")
     if isinstance(raw_max, int) and 1 <= raw_max <= 15:
-        max_pts = min(raw_max, 5 if kind == "active" else raw_max)
+        max_pts = raw_max
 
     return {
         "is_upgrade": False,
@@ -1129,6 +1352,7 @@ def _extract_skill_entries_from_obj(
             "levelingOrder",
             "progression",
             "selectedNodes",
+            "skillNodes",
             "nodes",
             "allocations",
             "skills",
@@ -1227,6 +1451,13 @@ def _extract_skill_entries_from_obj(
                     repeated_slug = True
                 seen_slugs.add(key_id)
 
+                raw_ups = (
+                    el.get("upgrades")
+                    or el.get("modifiers")
+                    or el.get("selectedUpgrades")
+                    or el.get("selectedModifiers")
+                    or el.get("children")
+                )
                 entries.append(
                     {
                         "slug": slug,
@@ -1236,7 +1467,7 @@ def _extract_skill_entries_from_obj(
                         "kind": _as_text(el.get("kind")) or _as_text(el.get("type")) or _as_text(inner.get("type")),
                         "cluster": _as_text(el.get("cluster")) or _as_text(el.get("category")) or _as_text(inner.get("category")),
                         "parent": _as_text(el.get("parent")) or _as_text(el.get("parentSkill")) or _as_text(inner.get("parent")),
-                        "upgrades": el.get("upgrades") if isinstance(el.get("upgrades"), list) else [],
+                        "upgrades": raw_ups if isinstance(raw_ups, list) else [],
                     }
                 )
 
@@ -1440,13 +1671,24 @@ def _extract_mobalytics_skills(
             al["points"] = max(al["points"], pts)
             al["max_points"] = max(int(al["max_points"]), al["points"])
 
-        # Attach inline upgrades if provided on the allocation dict
+        # Attach inline upgrades if provided on the allocation dict (supports Skill Tree 2.0 ranked modifiers too!)
         for raw_up in item.get("upgrades") or []:
-            up_str = (
-                _as_text(raw_up)
-                if isinstance(raw_up, str)
-                else (_as_text(_as_dict(raw_up).get("name")) or _as_text(_as_dict(raw_up).get("title")) or _slug_to_title(_as_text(_as_dict(raw_up).get("slug")), strip_class=class_name))
-            )
+            if isinstance(raw_up, str):
+                up_str = _as_text(raw_up)
+            else:
+                ud = _as_dict(raw_up)
+                u_inner = _as_dict(ud.get("gameEntity")) or _as_dict(ud.get("modifier")) or _as_dict(ud.get("entity"))
+                up_str = (
+                    _as_text(ud.get("name"))
+                    or _as_text(ud.get("title"))
+                    or _as_text(u_inner.get("title"))
+                    or _as_text(u_inner.get("name"))
+                    or _slug_to_title(_as_text(ud.get("slug") or u_inner.get("slug")), strip_class=class_name)
+                )
+                u_pts = ud.get("points") or ud.get("rank") or ud.get("ranks") or ud.get("value")
+                u_max = ud.get("maxPoints") or ud.get("maxRank") or ud.get("maxRanks")
+                if up_str and isinstance(u_pts, (int, float)) and int(u_pts) > 1:
+                    up_str = f"{up_str} ({int(u_pts)}/{int(u_max)})" if isinstance(u_max, (int, float)) and int(u_max) >= int(u_pts) else f"{up_str} ({int(u_pts)})"
             if up_str and up_str not in al["upgrades"]:
                 al["upgrades"].append(up_str)
 
@@ -1764,12 +2006,19 @@ def _extract_mobalytics_specialization(
                         nm = _as_text(item.get("name")) or _as_text(item.get("title")) or (mstate.slug_meta.get(sl, {}).get("name") if sl else "") or (_slug_to_title(sl, strip_class=class_name) if sl else "")
                         _add_choice(_humanize_spec_slot(k, nm, class_name), nm, bonded=is_b or bool(item.get("isBonded")))
 
-    # Text fallback for Druid Spirit Boons (e.g. "Deer: Prickleskin", "Wolf: Energize")
-    if not choices and class_name.lower() == "druid" and fallback_text:
-        low_txt = fallback_text.lower()
-        for boon_low, animal in _DRUID_SPIRIT_BOONS.items():
-            if re.search(rf"\b{re.escape(boon_low)}\b", low_txt):
-                _add_choice(animal, _slug_to_title(boon_low))
+    # Text fallback for Druid Spirit Boons & Warlock Soul Shards / Paladin Oaths
+    if not choices and fallback_text:
+        clean_fb = _truncate_before_comments_or_faq(fallback_text)
+        low_txt = clean_fb.lower()
+        if class_name.lower() == "druid":
+            for boon_low, animal in _DRUID_SPIRIT_BOONS.items():
+                if re.search(rf"\b{re.escape(boon_low)}\b", low_txt):
+                    _add_choice(animal, _slug_to_title(boon_low))
+        else:
+            cat = _load_d4_catalog(class_name)
+            for spec_nk, (slot_lbl, disp_name) in cat.spec_by_norm.items():
+                if re.search(rf"\b{re.escape(spec_nk)}\b", _norm_key(clean_fb)):
+                    _add_choice(slot_lbl, disp_name)
 
     if not choices:
         return None
@@ -1832,6 +2081,21 @@ def _extract_mobalytics_mercenary(
 # ---------------------------------------------------------------------------
 
 
+def _truncate_before_comments_or_faq(raw: str) -> str:
+    """Cut guide prose before bottom FAQ / User Comments / Similar Builds so user questions never pollute Gear or Skills."""
+    if not raw:
+        return ""
+    for m in re.finditer(
+        r"\n\s*(?:frequently\s+asked\s+questions|f\.?a\.?q\.?|comments?\s*(?:\(\d+\))?|leave\s+a\s+comment|similar\s+builds|more\s+builds\s+like\s+this)\s*\n",
+        raw,
+        re.I,
+    ):
+        # Skip top-of-page navbar links; only cut once past header chrome
+        if m.start() >= min(800, max(120, len(raw) // 5)):
+            return raw[: m.start()]
+    return raw
+
+
 def extract_skills_from_text_or_html(
     text: str = "",
     html_text: str = "",
@@ -1842,17 +2106,18 @@ def extract_skills_from_text_or_html(
     Strictly validates candidate names against the canonical Diablo IV class catalog so UI chrome never leaks in.
     """
     catalog = _load_d4_catalog(class_name)
+    clean_text = _truncate_before_comments_or_faq(text)
     combined_lines: list[str] = []
-    if text:
-        combined_lines.extend(ln.strip() for ln in text.splitlines() if ln.strip())
+    if clean_text:
+        combined_lines.extend(ln.strip() for ln in clean_text.splitlines() if ln.strip())
     if html_text:
-        # Pull img alt / title attributes (Mobalytics skill icons often carry alt="Lightning Storm")
         for m_alt in re.finditer(r'(?:alt|title)=["\']([^"\']{3,60})["\']', html_text, re.I):
             val = html_lib.unescape(m_alt.group(1)).strip()
             if val:
                 combined_lines.append(val)
         stripped = re.sub(r"<(script|style|svg)[^>]*>.*?</\1>", "\n", html_text, flags=re.I | re.S)
         stripped = html_lib.unescape(re.sub(r"<[^>]+>", "\n", stripped))
+        stripped = _truncate_before_comments_or_faq(stripped)
         combined_lines.extend(ln.strip() for ln in stripped.splitlines() if ln.strip())
 
     if not combined_lines:
@@ -1861,9 +2126,12 @@ def extract_skills_from_text_or_html(
     skill_bar: list[str] = []
     alloc_order: list[str] = []
     alloc_map: dict[str, dict[str, Any]] = {}
+    last_upserted_skill: str | None = None
 
     def _upsert(name: str, cluster: str, kind: str, pts: int, max_pts: int, upgrade: str | None = None) -> None:
+        nonlocal last_upserted_skill
         k = name.lower()
+        last_upserted_skill = k
         if k not in alloc_map:
             alloc_map[k] = {
                 "name": name,
@@ -1882,8 +2150,26 @@ def extract_skills_from_text_or_html(
 
     for line in combined_lines:
         if len(line) > 90:
+            last_upserted_skill = None
             continue
-        # Pattern 1: "Skill Name (3/5)" or "Skill Name 5/5"
+
+        # Multi-line rank badge immediately following a skill card line (e.g. "5/5", "12 / 15", "Rank 5")
+        if last_upserted_skill and last_upserted_skill in alloc_map:
+            m_standalone_rank = re.match(r"^(?:\(?(\d{1,2})\s*/\s*(\d{1,2})\)?|(?:rank|ranks|pts|points)\s*[:\-]?\s*(\d{1,2}))$", line, re.I)
+            if m_standalone_rank:
+                if m_standalone_rank.group(1) and m_standalone_rank.group(2):
+                    pts_b = int(m_standalone_rank.group(1))
+                    max_b = int(m_standalone_rank.group(2))
+                else:
+                    pts_b = int(m_standalone_rank.group(3))
+                    max_b = alloc_map[last_upserted_skill]["max_points"]
+                if 1 <= pts_b <= 15 and 1 <= max_b <= 15 and pts_b <= max_b:
+                    alloc_map[last_upserted_skill]["points"] = max(alloc_map[last_upserted_skill]["points"], pts_b)
+                    alloc_map[last_upserted_skill]["max_points"] = max(alloc_map[last_upserted_skill]["max_points"], max_b)
+                last_upserted_skill = None
+                continue
+
+        # Pattern 1: "Skill Name (3/5)" or "Skill Name 12/15"
         m_rank = re.match(r"^(?:\d+[\.\)]\s*)?([A-Za-z][A-Za-z' \-]{2,45}?)\s*\(?(\d+)\s*/\s*(\d+)\)?$", line)
         if m_rank:
             cand = m_rank.group(1).strip()
@@ -1891,9 +2177,12 @@ def extract_skills_from_text_or_html(
             mpts = int(m_rank.group(3))
             if 1 <= pts <= 15 and 1 <= mpts <= 15:
                 nk = _norm_key(cand)
+                if nk in catalog.spec_by_norm:
+                    last_upserted_skill = None
+                    continue
                 if nk in catalog.active_by_norm:
                     info = catalog.active_by_norm[nk]
-                    _upsert(info["name"], info["cluster"], "active", pts, min(mpts, 5))
+                    _upsert(info["name"], info["cluster"], "active", pts, max(mpts, pts))
                     if info["name"] not in skill_bar and len(skill_bar) < 6:
                         skill_bar.append(info["name"])
                     continue
@@ -1903,11 +2192,13 @@ def extract_skills_from_text_or_html(
                     continue
                 if nk in catalog.mod_to_parent:
                     p_name, mod_name = catalog.mod_to_parent[nk]
-                    p_cluster = catalog.active_by_norm.get(_norm_key(p_name), {}).get("cluster", "Core")
-                    _upsert(p_name, p_cluster, "active", 1, 5, upgrade=mod_name)
+                    p_info = catalog.active_by_norm.get(_norm_key(p_name), {})
+                    p_cluster = p_info.get("cluster", "Core")
+                    up_lbl = f"{mod_name} ({pts}/{mpts})" if pts > 1 else mod_name
+                    _upsert(p_name, p_cluster, "active", 1, p_info.get("max_points", 5), upgrade=up_lbl)
                     continue
 
-        # Pattern 2: Season 12 Mobalytics format "Lightning Storm: Hero of the Storm" / "Hydra: Frigid Hydra"
+        # Pattern 2: Season 12 / LoH Mobalytics format "Blazing Scream: Orbital Scream"
         m_colon = re.match(r"^([A-Za-z][A-Za-z' \-]{2,35})\s*:\s*([A-Za-z][A-Za-z' \-]{2,40})$", line)
         if m_colon:
             left = m_colon.group(1).strip()
@@ -1915,16 +2206,19 @@ def extract_skills_from_text_or_html(
             lk = _norm_key(left)
             if lk in catalog.active_by_norm:
                 info = catalog.active_by_norm[lk]
-                _upsert(info["name"], info["cluster"], "active", 1, 5, upgrade=right)
+                _upsert(info["name"], info["cluster"], "active", 1, info.get("max_points", 5), upgrade=right)
                 if info["name"] not in skill_bar and len(skill_bar) < 6:
                     skill_bar.append(info["name"])
                 continue
 
         # Pattern 3: Exact bare skill name matching canonical catalog
         nk = _norm_key(line)
+        if nk in catalog.spec_by_norm:
+            last_upserted_skill = None
+            continue
         if nk in catalog.active_by_norm:
             info = catalog.active_by_norm[nk]
-            _upsert(info["name"], info["cluster"], "active", 1, 5)
+            _upsert(info["name"], info["cluster"], "active", 1, info.get("max_points", 5))
             if info["name"] not in skill_bar and len(skill_bar) < 6:
                 skill_bar.append(info["name"])
         elif nk in catalog.passive_by_norm and line.lower() not in _DRUID_SPIRIT_BOONS:
@@ -1932,8 +2226,25 @@ def extract_skills_from_text_or_html(
             _upsert(info["name"], info["cluster"], info["kind"], 1, info.get("max_points", 3))
         elif nk in catalog.mod_to_parent:
             p_name, mod_name = catalog.mod_to_parent[nk]
-            p_cluster = catalog.active_by_norm.get(_norm_key(p_name), {}).get("cluster", "Core")
-            _upsert(p_name, p_cluster, "active", 1, 5, upgrade=mod_name)
+            p_info = catalog.active_by_norm.get(_norm_key(p_name), {})
+            p_cluster = p_info.get("cluster", "Core")
+            _upsert(p_name, p_cluster, "active", 1, p_info.get("max_points", 5), upgrade=mod_name)
+        else:
+            last_upserted_skill = None
+
+    # Prune accidental 0-upgrade non-skillbar active skills mentioned only once in prose when we already have a full 6-skill bar
+    if len(skill_bar) >= 6:
+        bar_low = {s.lower() for s in skill_bar[:6]}
+        alloc_order = [
+            k
+            for k in alloc_order
+            if (
+                alloc_map[k]["kind"] != "active"
+                or k in bar_low
+                or alloc_map[k]["points"] > 1
+                or bool(alloc_map[k]["upgrades"])
+            )
+        ]
 
     allocations = [alloc_map[k] for k in alloc_order]
     if not skill_bar and not allocations:
@@ -2218,17 +2529,33 @@ def enrich_build_dict_from_mobalytics_dom_or_text(
         par = extract_paragon_from_text_or_html(text=text, html_text=html_text, class_name=class_name)
         if par:
             data["paragon"] = par
-    if not data.get("specialization") and class_name.lower() == "druid" and text:
-        low_txt = text.lower()
-        choices: list[dict[str, Any]] = []
-        for boon_low, animal in _DRUID_SPIRIT_BOONS.items():
-            if re.search(rf"\b{re.escape(boon_low)}\b", low_txt):
-                choices.append({"slot": animal, "name": _slug_to_title(boon_low), "is_bonded": False})
-        if choices:
-            data["specialization"] = {
-                "system_name": _CLASS_SPEC_SYSTEM_NAME["druid"],
-                "choices": choices,
-            }
+    if not data.get("specialization") and text:
+        clean_fb = _truncate_before_comments_or_faq(text)
+        if class_name.lower() == "druid":
+            low_txt = clean_fb.lower()
+            choices: list[dict[str, Any]] = []
+            for boon_low, animal in _DRUID_SPIRIT_BOONS.items():
+                if re.search(rf"\b{re.escape(boon_low)}\b", low_txt):
+                    choices.append({"slot": animal, "name": _slug_to_title(boon_low), "is_bonded": False})
+            if choices:
+                data["specialization"] = {
+                    "system_name": _CLASS_SPEC_SYSTEM_NAME["druid"],
+                    "choices": choices,
+                }
+        else:
+            cat = _load_d4_catalog(class_name)
+            norm_fb = _norm_key(clean_fb)
+            seen_sp: set[str] = set()
+            sp_choices: list[dict[str, Any]] = []
+            for spec_nk, (slot_lbl, disp_name) in cat.spec_by_norm.items():
+                if disp_name.lower() not in seen_sp and re.search(rf"\b{re.escape(spec_nk)}\b", norm_fb):
+                    seen_sp.add(disp_name.lower())
+                    sp_choices.append({"slot": slot_lbl, "name": disp_name, "is_bonded": False})
+            if sp_choices:
+                data["specialization"] = {
+                    "system_name": _CLASS_SPEC_SYSTEM_NAME.get(class_name.lower(), f"{class_name} Specialization"),
+                    "choices": sp_choices,
+                }
     return data
 
 

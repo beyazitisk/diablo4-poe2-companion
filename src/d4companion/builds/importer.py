@@ -79,6 +79,7 @@ _ABBREV_MAP: dict[str, str] = {
 
 _CLASS_PRIMARY_STAT: dict[str, str] = {
     "barbarian": "Strength",
+    "paladin": "Strength",
     "sorcerer": "Intelligence",
     "necromancer": "Intelligence",
     "warlock": "Intelligence",
@@ -146,10 +147,41 @@ _CLASS_NAMES = (
     "Barbarian",
     "Druid",
     "Necromancer",
+    "Paladin",
     "Rogue",
     "Sorcerer",
     "Spiritborn",
     "Warlock",
+)
+
+_SECTION_STOP_HEADERS: frozenset[str] = frozenset(
+    {
+        "skills",
+        "skill tree",
+        "skill bar",
+        "skill rotation",
+        "rotation",
+        "leveling progression",
+        "leveling guide",
+        "paragon",
+        "paragon boards",
+        "paragon board",
+        "specialization",
+        "class mechanic",
+        "spirit boons",
+        "soul shards",
+        "mercenaries",
+        "mercenary",
+        "gameplay",
+        "how to play",
+        "faq",
+        "frequently asked questions",
+        "comments",
+        "leave a comment",
+        "similar builds",
+        "more builds",
+        "changelog",
+    }
 )
 
 _BOT_BLOCK_MARKERS = (
@@ -290,6 +322,8 @@ def _looks_like_known_unique_or_aspect(label: str) -> tuple[str, str] | None:
     """Strict matcher used for bare lines copied straight from a website without 'Aspect:'/'Unique:' prefixes."""
     cleaned = label.strip()
     low = cleaned.lower()
+    if len(cleaned) > 62 or "?" in cleaned or "cannot farm" in low or "no longer exists" in low:
+        return None
     if "aspect" in low or re.search(r"\((?:unique|mythic)\)", low):
         return _classify_item_or_aspect(cleaned)
     cat = _load_catalog()
@@ -439,7 +473,18 @@ def parse_build_text(
 
     for raw_line in text.splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("#") or line.lower() in _NOISE_PASTE_LINES:
+        if not line or line.startswith("#"):
+            continue
+        low_heading = re.sub(r"\s*\(\d+\)\s*$", "", line.lower().strip(": -•*"))
+        if low_heading in ("faq", "frequently asked questions", "comments", "leave a comment", "similar builds"):
+            if len(slots_acc) >= 3:
+                break
+            current_slot = None
+            continue
+        if low_heading in _SECTION_STOP_HEADERS:
+            current_slot = None
+            continue
+        if line.lower() in _NOISE_PASTE_LINES:
             continue
 
         # Top-level metadata
@@ -587,9 +632,9 @@ def parse_build_text(
                 continue
 
             # Bare known affix line copied from browser (e.g. 'Strength', 'Cooldown Reduction', 'Primary Core Stat')
-            if len(line) <= 65:
+            if len(line) <= 65 and not re.match(r"^to\s+rank\s+\d+$", line, re.I):
                 k, d, ok = _normalize_affix_token(line, primary_stat=primary_stat)
-                if k and ok:
+                if k and ok and not k.startswith("to_rank_"):
                     bucket["affixes"].append((k, d))
                     continue
 

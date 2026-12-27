@@ -92,6 +92,18 @@ _RESOURCE_PARAM_NAMES = {
     6: "Vigor",
 }
 
+# Fallback skill category names per class ID when data.enus.json omits expansion classes (5=Spiritborn, 6=Paladin, 7=Warlock)
+_FALLBACK_SKILL_CATEGORIES: dict[str, list[str]] = {
+    "0": ["Minor Destruction", "Major Destruction", "Defensive", "Conjuration", "Mastery", "Ultimate"],
+    "1": ["Basic", "Spirit", "Defensive", "Wrath", "Companion", "Ultimate"],
+    "2": ["Basic", "Fury", "Defensive", "Brawling", "Weapon Mastery", "Ultimate"],
+    "3": ["Basic", "Combat", "Subterfuge", "Imbuement", "Agility", "Ultimate"],
+    "4": ["Basic", "Essence", "Summoning", "Macabre", "Corruption", "Ultimate"],
+    "5": ["Basic", "Core", "Focus", "Defensive", "Potency", "Ultimate"],
+    "6": ["Basic", "Core", "Aura", "Valor", "Justice", "Ultimate"],
+    "7": ["Basic", "Core", "Defensive", "Archfiend", "Sigil", "Ultimate"],
+}
+
 
 def _cache_path() -> Path:
     return get_runtime_root() / ".cache" / "maxroll_d4_lookup.json"
@@ -166,7 +178,7 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
     if not force_refresh and cp.exists():
         try:
             cached = json.loads(cp.read_text(encoding="utf-8"))
-            if isinstance(cached, dict) and cached.get("version") == 6 and cached.get("nids"):
+            if isinstance(cached, dict) and cached.get("version") == 7 and cached.get("nids"):
                 return cached
         except Exception:
             pass
@@ -243,31 +255,44 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
 
         cls_id = str(sk_obj.get("class", ""))
         cat_idx = sk_obj.get("category")
-        cat_list = skill_cats_en.get(cls_id) or []
+        cat_list = skill_cats_en.get(cls_id) or _FALLBACK_SKILL_CATEGORIES.get(cls_id) or []
         cluster_name = (
             str(cat_list[cat_idx])
             if isinstance(cat_idx, int) and 0 <= cat_idx < len(cat_list)
             else ("Key Passive" if sk_obj.get("type") == 2 else "Passive")
         )
-        is_spec_or_wp = any(
+        is_class_mech = any(
             tok in sk_key.lower()
             for tok in (
-                "warplans_",
                 "talent_mechanic",
                 "enchantment",
-                "spiritborn_",
+                "spiritborn_jaguar_",
+                "spiritborn_eagle_",
+                "spiritborn_gorilla_",
+                "spiritborn_centipede_",
                 "paladin_oath",
                 "warlock_classmechanic",
+                "warlock_summon_legion_demon",
+                "warlock_summon_vanguard_demon",
+                "warlock_summon_mastermind_demon",
+                "warlock_summon_ritualist_demon",
+                "warlock_command_legion_demon",
+                "warlock_command_vanguard_demon",
+                "warlock_command_mastermind_demon",
+                "warlock_command_ritualist_demon",
+                "warlock_demonform",
+                "_override",
                 "weaponexpertise",
                 "druid_passive_",
                 "necromancer_skeleton",
                 "necromancer_golem",
             )
         )
+        is_spec_or_wp = is_class_mech or ("warplans_" in sk_key.lower())
         if sname or (is_spec_or_wp and sdesc):
             entry_sk: dict[str, Any] = {
                 "name": sname,
-                "cluster": cluster_name,
+                "cluster": "Specialization" if is_class_mech else cluster_name,
                 "type": sk_obj.get("type", 0),
                 "mods": mod_map,
             }
@@ -456,7 +481,7 @@ def load_maxroll_lookup(timeout_s: float = 20.0, force_refresh: bool = False) ->
         war_plans_seasonal = list(war_plans_base)
 
     distilled = {
-        "version": 6,
+        "version": 7,
         "classes": classes,
         "nids": nids,
         "items": items_lookup,
