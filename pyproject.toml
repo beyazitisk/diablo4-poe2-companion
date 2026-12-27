@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sanctumforge"
-version = "1.1.0"
+version = "1.2.0"
 description = "SanctumForge — 100% Read-Only Diablo IV & Path of Exile 2 loot filter overlay, tooltip OCR item scanner, 2-point Paragon overlay, No-DLC build converter, and PoE 2 Ctrl+C / Waystone companion."
 readme = "README.md"
 license = { text = "MIT" }
